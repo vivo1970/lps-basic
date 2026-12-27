@@ -41,7 +41,8 @@ Ready-made files for Windows and Android: see [Download](#download).
 5. Shoot: every new photo appears on the screen. **Esc** quits.
 
 * if there is any DHCP server on your network, you can enable the DHCP server inside LPS Basic.
-instructions in the [Windows guide]
+
+Instructions in the [Windows guide]
 
 ## Quick start (Android)
 
