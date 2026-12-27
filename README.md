@@ -34,11 +34,14 @@ Ready-made files for Windows and Android: see [Download](#download).
 
 ## Quick start (Windows)
 
-1. Connect a Wi-Fi access point (with its DHCP switched off) to the PC by cable.
+1. Connect a Wi-Fi Router (using its external DHCP server*) to the PC (better by cable).
 2. Run `setup-network.ps1` once as administrator (firewall, fixed address 192.168.50.1).
 3. Start `LPS-Basic.exe`: it creates `lps-basic.ini` on first start; start it again.
 4. In the camera's FTP profile enter the server address, port, user and password shown on the Live Photo Show Basic screen.
 5. Shoot: every new photo appears on the screen. **Esc** quits.
+
+* if there is any DHCP server on your network, you can enable the DHCP server inside LPS Basic.
+instructions in the [Windows guide]
 
 ## Quick start (Android)
 
