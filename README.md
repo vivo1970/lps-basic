@@ -42,11 +42,11 @@ Ready-made files for Windows and Android: see [Download](#download).
 
 * if there is any DHCP server on your network, you can enable the DHCP server inside LPS Basic.
 
-Instructions in the [Windows guide]
+Step by step instructions in the [Windows guide]
 
 ## Quick start (Android)
 
-Install the APK and an FTP server app such as Camera Port, connect camera and phone to the same Wi-Fi (or the camera
+Install the APK and an FTP server app such as [Camera Port](https://play.google.com/store/apps/details?id=com.mbjztech.cameraport), connect camera and phone to the same Wi-Fi (or the camera
 to the phone's hotspot), point the camera's FTP profile to Camera Port and open **LPS Basic**: step-by-step
 instructions in the [Android guide](docs/ANDROID-USER-GUIDE.md#how-to-use).
 
@@ -84,8 +84,8 @@ Live Photo Show Basic was conceived, designed and directed by Andrea Vivoda.
 
 The software was developed with the assistance of artificial intelligence tools, including:
 
-- OpenAI Codex — software development, architecture, debugging, testing and distribution.
-- Anthropic Claude — software development, feature implementation and code analysis.
+- Anthropic Claude — software development, architecture, debugging, testing and distribution.
+- OpenAI Codex — software development, feature implementation and code analysis.
 
 Project direction, design decisions, functional validation and release approval remain under the responsibility of
 Andrea Vivoda.
