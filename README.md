@@ -40,12 +40,25 @@ There are no published release files yet: build from source as described below.
 4. In the camera's FTP profile enter the server address, port, user and password shown on the Live Photo Show Basic screen.
 5. Shoot: every new photo appears on the screen. **Esc** quits.
 
+## Download
+
+Ready-made files are on the [Releases](../../releases) page: `LPS-Basic-<version>-windows.zip` and
+`LPS-Basic-<version>-android.apk`, each with a `.sha256` checksum. They are built from this repository by GitHub
+Actions (`.github/workflows/release.yml`).
+
+The Android APK is signed with the release key of Andrea Vivoda; certificate SHA-256 fingerprint:
+`50:4D:92:CF:91:28:05:0B:8B:1E:13:69:4C:E4:56:2C:9E:F5:2D:25:68:4E:9E:09:E8:A5:D2:F3:22:61:1E:88`
+(check with `apksigner verify --print-certs`). An APK built by yourself, or an earlier test build, has another
+signature: uninstall it before installing a release APK (the settings file is removed with it).
+
 ## Build from source
 
 - **Windows:** `windows\build.ps1` (add `-Test` for the automated checks). Uses only the C# compiler included in
   Windows; output `windows\dist\`.
 - **Android:** JDK 17 and Android SDK (platform 36, build tools 36.0.0); then `.\gradlew.bat :app:assembleDebug`;
   output `app/build/outputs/apk/debug/app-debug.apk`. Host-side logic checks: `scripts\run-host-checks.ps1`.
+- **Signed Android release:** set `LPS_KEYSTORE_FILE`, `LPS_KEYSTORE_PASSWORD`, `LPS_KEY_ALIAS`, `LPS_KEY_PASSWORD` and run
+  `assembleRelease`; without them the release APK is unsigned. The release key is not part of the repository.
 - **Icons:** `branding\make-icons.ps1` builds the Windows and Android icons from `assets/LPS logo quadro 256.png`.
 
 ## Source layout

@@ -1,0 +1,148 @@
+# Builds Live Photo Show Basic for Windows and Android and attaches the files to a DRAFT GitHub Release.
+# The draft is visible only to the repository owner; publishing it is a manual step
+# (Releases page > Edit > Publish release, or: gh release edit vX.Y.Z --draft=false).
+#
+# Start it by pushing a tag (git tag v0.1.0 && git push origin v0.1.0)
+# or by hand: Actions > Release > Run workflow (version without "v", e.g. 0.1.0).
+#
+# Android signing uses the repository secrets LPS_KEYSTORE_BASE64, LPS_KEYSTORE_PASSWORD, LPS_KEY_ALIAS and
+# LPS_KEY_PASSWORD. The key itself is never stored in the repository.
+
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version without "v" (e.g. 0.1.0)'
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}-${{ inputs.version }}
+  cancel-in-progress: false
+
+env:
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      tag: ${{ steps.v.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Determine version
+        id: v
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then v="${GITHUB_REF_NAME#v}"; else v="${INPUT_VERSION#v}"; fi
+          if ! echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then echo "::error::'$v' is not a version like 0.1.0"; exit 1; fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "tag=v$v" >> "$GITHUB_OUTPUT"
+
+      - name: Check that the sources carry this version
+        env:
+          V: ${{ steps.v.outputs.version }}
+        run: |
+          grep -q "versionName = \"$V\"" app/build.gradle.kts || { echo "::error::app/build.gradle.kts versionName is not $V"; exit 1; }
+          grep -q "Version = \"$V\"" windows/src/Config.cs || { echo "::error::windows/src/Config.cs AppInfo.Version is not $V"; exit 1; }
+
+      - name: Create the draft release
+        env:
+          V: ${{ steps.v.outputs.version }}
+          TAG: ${{ steps.v.outputs.tag }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists: files will be replaced."
+            exit 0
+          fi
+          # Release notes = the section of CHANGELOG.md for this version
+          awk -v v="$V" '
+            $0 ~ "^## \\[" v "\\]" { on = 1; next }
+            on && /^## \[/ { exit }
+            on { print }
+          ' CHANGELOG.md > notes.md
+          {
+            echo
+            echo "### Files"
+            echo
+            echo "- \`LPS-Basic-$V-windows.zip\`: Windows 10/11 program (unzip, then see README.md inside)."
+            echo "- \`LPS-Basic-$V-android.apk\`: Android 10 or later (install from the file; allow installing unknown apps)."
+            echo "- \`.sha256\` files: checksums."
+          } >> notes.md
+          prerelease=""
+          case "$V" in 0.*) prerelease="--prerelease";; esac
+          gh release create "$TAG" --draft $prerelease --target "$GITHUB_SHA" \
+            --title "Live Photo Show Basic $V" --notes-file notes.md
+
+  android:
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build the signed APK
+        env:
+          LPS_KEYSTORE_BASE64: ${{ secrets.LPS_KEYSTORE_BASE64 }}
+          LPS_KEYSTORE_PASSWORD: ${{ secrets.LPS_KEYSTORE_PASSWORD }}
+          LPS_KEY_ALIAS: ${{ secrets.LPS_KEY_ALIAS }}
+          LPS_KEY_PASSWORD: ${{ secrets.LPS_KEY_PASSWORD }}
+        run: |
+          if [ -z "$LPS_KEYSTORE_BASE64" ]; then echo "::error::signing secrets are missing"; exit 1; fi
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export LPS_KEYSTORE_FILE="$RUNNER_TEMP/release.jks"
+          echo "$LPS_KEYSTORE_BASE64" | base64 -d > "$LPS_KEYSTORE_FILE"
+          ./gradlew --no-daemon assembleRelease
+          rm -f "$LPS_KEYSTORE_FILE"
+
+      - name: Verify the signature
+        run: |
+          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner"
+          "$apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk | tee signer.txt
+          grep -q "CN=Andrea Vivoda" signer.txt || { echo "::error::APK is not signed with the release key"; exit 1; }
+
+      - name: Upload to the release
+        env:
+          V: ${{ needs.prepare.outputs.version }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          f="LPS-Basic-$V-android.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$f"
+          sha256sum "$f" > "$f.sha256"
+          gh release upload "$TAG" "$f" "$f.sha256" --clobber
+
+  windows:
+    needs: prepare
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build and test
+        shell: powershell
+        run: .\windows\build.ps1 -Test
+
+      - name: Upload to the release
+        shell: powershell
+        env:
+          V: ${{ needs.prepare.outputs.version }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $name = "LPS-Basic-$env:V-windows"
+          $pkg = Join-Path $env:RUNNER_TEMP $name
+          New-Item -ItemType Directory -Force $pkg | Out-Null
+          Copy-Item windows\dist\LPS-Basic.exe, windows\dist\README.md, windows\dist\setup-network.ps1, LICENSE $pkg
+          $zip = "$name.zip"
+          Compress-Archive -Path "$pkg\*" -DestinationPath $zip -Force
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          [System.IO.File]::WriteAllText("$zip.sha256", "$hash  $zip`n")
+          gh release upload $env:TAG $zip "$zip.sha256" --clobber
+          if ($LASTEXITCODE -ne 0) { throw 'upload failed' }

@@ -16,6 +16,28 @@ android {
         versionName = "0.1.0"
     }
 
+    // Release signing: the key never lives in the repository. It is read from environment variables
+    // (GitHub Actions secrets, or set by hand for a local release build). Without them assembleRelease
+    // produces an unsigned APK.
+    val keystoreFile = System.getenv("LPS_KEYSTORE_FILE")
+    signingConfigs {
+        if (!keystoreFile.isNullOrBlank()) {
+            create("release") {
+                storeFile = file(keystoreFile)
+                storePassword = System.getenv("LPS_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("LPS_KEY_ALIAS")
+                keyPassword = System.getenv("LPS_KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            signingConfigs.findByName("release")?.let { signingConfig = it }
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
