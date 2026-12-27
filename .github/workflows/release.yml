@@ -79,13 +79,13 @@ jobs:
             echo
             echo "Full Android guide: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/docs/ANDROID-USER-GUIDE.md"
             echo
-            echo "Windows guide: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/windows/README.md"
+            echo "Windows guide: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/docs/WINDOWS-USER-GUIDE.md"
           } >> notes.md
           {
             echo
             echo "### Files"
             echo
-            echo "- \`LPS-Basic-$V-windows.zip\`: Windows 10/11 program (unzip, then see README.md inside)."
+            echo "- \`LPS-Basic-$V-windows.zip\`: Windows 10/11 program (unzip, then follow WINDOWS-USER-GUIDE.md inside)."
             echo "- \`LPS-Basic-$V-android.apk\`: Android 10 or later (install from the file; allow installing unknown apps)."
             echo "- \`.sha256\` files: checksums."
           } >> notes.md
@@ -150,7 +150,7 @@ jobs:
           $name = "LPS-Basic-$env:V-windows"
           $pkg = Join-Path $env:RUNNER_TEMP $name
           New-Item -ItemType Directory -Force $pkg | Out-Null
-          Copy-Item windows\dist\LPS-Basic.exe, windows\dist\README.md, windows\dist\setup-network.ps1, LICENSE $pkg
+          Copy-Item windows\dist\LPS-Basic.exe, windows\dist\WINDOWS-USER-GUIDE.md, windows\dist\setup-network.ps1, LICENSE $pkg
           $zip = "$name.zip"
           Compress-Archive -Path "$pkg\*" -DestinationPath $zip -Force
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()

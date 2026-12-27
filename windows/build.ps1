@@ -23,7 +23,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
 # No copy of the default ini: the program writes lps-basic.ini next to itself on first start
 # (a second, similar file would invite editing the wrong one).
 Copy-Item "$root\setup-network.ps1" "$dist\setup-network.ps1" -Force
-Copy-Item "$root\README.md" "$dist\README.md" -Force
+Copy-Item "$root\..\docs\WINDOWS-USER-GUIDE.md" "$dist\WINDOWS-USER-GUIDE.md" -Force
 Write-Host "Built $dist\LPS-Basic.exe"
 
 if ($Test) {

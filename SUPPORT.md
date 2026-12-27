@@ -2,7 +2,7 @@
 
 | What you need | Where to go |
 |---|---|
-| Windows setup and use | [Windows guide](windows/README.md) |
+| Windows setup and use | [Windows guide](docs/WINDOWS-USER-GUIDE.md) |
 | Android setup and use | [Android guide](docs/ANDROID-USER-GUIDE.md) |
 | Known problems and feature requests | Search the public GitHub Issues of this repository |
 | Reproducible, non-sensitive bug | Open a new GitHub issue |
@@ -16,7 +16,7 @@ private information. Never send passwords.
 
 1. Read the start screen of Live Photo Show Basic: it shows the address to enter in the camera, the state of the services and
    configuration problems (lines starting with `!`).
-2. Check the troubleshooting table of the [Windows guide](windows/README.md#troubleshooting) or the
+2. Check the troubleshooting table of the [Windows guide](docs/WINDOWS-USER-GUIDE.md#troubleshooting) or the
    [Android guide](docs/ANDROID-USER-GUIDE.md#troubleshooting).
 3. Try with one small JPEG photo from the camera.
 

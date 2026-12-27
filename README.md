@@ -26,7 +26,7 @@ PC or phone screen:
 
 | Platform | Network for the camera | Status | Guide |
 | --- | --- | --- | --- |
-| Windows 10 / 11 | External Wi-Fi access point; Live Photo Show Basic runs the FTP and DHCP servers itself | 0.1, field test | [windows/README.md](windows/README.md) |
+| Windows 10 / 11 | External Wi-Fi router or access point; Live Photo Show Basic runs the FTP server (and, if needed, a DHCP server) itself | 0.1, field test | [docs/WINDOWS-USER-GUIDE.md](docs/WINDOWS-USER-GUIDE.md) |
 | Android 10+ | Phone hotspot ("Router Wi-Fi") and the Camera Port FTP app | 0.1, field test | [docs/ANDROID-USER-GUIDE.md](docs/ANDROID-USER-GUIDE.md) |
 | macOS, Raspberry Pi 3B, Linux (Ubuntu Studio) | | planned | |
 
@@ -35,14 +35,15 @@ Ready-made files for Windows and Android: see [Download](#download).
 ## Quick start (Windows)
 
 1. Connect a Wi-Fi Router (using its external DHCP server*) to the PC (better by cable).
-2. Run `setup-network.ps1` once as administrator (firewall, fixed address 192.168.50.1).
+2. Run `setup-network.ps1` once as administrator (firewall rule).
 3. Start `LPS-Basic.exe`: it creates `lps-basic.ini` on first start; start it again.
 4. In the camera's FTP profile enter the server address, port, user and password shown on the Live Photo Show Basic screen.
 5. Shoot: every new photo appears on the screen. **Esc** quits.
 
-* if there is any DHCP server on your network, you vave to enable the DHCP server inside LPS Basic.
+\* If there is no DHCP server on your network (for example an access point with its DHCP off), enable the DHCP server
+inside Live Photo Show Basic (`dhcp_server = builtin`, with a fixed PC address): see Setup B in the guide.
 
-Step by step instructions in the [Windows guide]
+Step by step instructions in the [Windows guide](docs/WINDOWS-USER-GUIDE.md).
 
 ## Quick start (Android)
 
@@ -69,14 +70,14 @@ signature: uninstall it before installing a release APK (the settings file is re
   output `app/build/outputs/apk/debug/app-debug.apk`. Host-side logic checks: `scripts\run-host-checks.ps1`.
 - **Signed Android release:** set `LPS_KEYSTORE_FILE`, `LPS_KEYSTORE_PASSWORD`, `LPS_KEY_ALIAS`, `LPS_KEY_PASSWORD` and run
   `assembleRelease`; without them the release APK is unsigned. The release key is not part of the repository.
-- **Icons:** `branding\make-icons.ps1` builds the Windows and Android icons from `assets/LPS logo quadro 256.png`.
+- **Icons:** `scripts\make-icons.ps1` builds the Windows and Android icons from `assets/LPS logo quadro 256.png`.
 
 ## Source layout
 
 - `windows/` - Windows player (WPF, .NET Framework 4.8) with FTP and DHCP servers, tests, setup script.
 - `app/` - Android player (Kotlin, native Views); `app/src/test` holds host-side logic checks.
-- `docs/` - scope and decisions per platform, Android user guide.
-- `assets/`, `branding/` - logo and icon generator.
+- `docs/` - user guides and scope documents per platform; `docs/legal/` - privacy, terms, disclaimer, third-party notices.
+- `assets/` - logo; `scripts/` - icon generator and host-side check runner.
 
 ## Development and acknowledgements
 
@@ -92,10 +93,10 @@ Andrea Vivoda.
 
 ## Documentation, support and legal information
 
-- [Windows guide](windows/README.md) and [scope](docs/WINDOWS-V01-SCOPE.md)
+- [Windows guide](docs/WINDOWS-USER-GUIDE.md) and [scope](docs/WINDOWS-V01-SCOPE.md)
 - [Android guide](docs/ANDROID-USER-GUIDE.md) and [scope](docs/ANDROID-V01-SCOPE.md)
 - [Changelog](CHANGELOG.md)
-- [Support](SUPPORT.md) · [Security](SECURITY.md) · [Privacy](PRIVACY.md) · [Terms of use](TERMS.md)
-- [Disclaimer](DISCLAIMER.md) · [Third-party notices](LICENSE-NOTICE.md)
+- [Support](SUPPORT.md) · [Security](SECURITY.md) · [Privacy](docs/legal/PRIVACY.md) · [Terms of use](docs/legal/TERMS.md)
+- [Disclaimer](docs/legal/DISCLAIMER.md) · [Third-party notices](docs/legal/LICENSE-NOTICE.md)
 
 Live Photo Show Basic is distributed under the [MIT License](LICENSE). Copyright (c) 2026 Andrea Vivoda.

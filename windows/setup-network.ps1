@@ -54,7 +54,7 @@ if ($Adapter -ne "") {
     Write-Host "2. Address: not changed. Network adapters of this PC:"
     Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -notlike '127.*' } |
         Select-Object InterfaceAlias, IPAddress, PrefixLength, @{n='Origin'; e={ $_.PrefixOrigin }} | Format-Table -AutoSize | Out-Host
-    Write-Host "   To give the adapter connected to the access point a fixed address, run for example:"
+    Write-Host "   Only for the built-in DHCP (access point with its DHCP off), give the adapter connected to it a fixed address:"
     Write-Host "   setup-network.ps1 -Adapter `"Ethernet 2`" -Address $Address"
 }
 

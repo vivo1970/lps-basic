@@ -167,6 +167,7 @@ namespace LpsBasic.Tests
             Check(c.Extensions.Contains("heic") && c.Extensions.Contains("jpg"), "default extensions");
             Check(!c.ShowExistingAtStart, "default show_existing_at_start false");
             Check(!text.Contains("ap_wifi") && !c.BuiltinApWifi, "default ini has no ap_wifi line; access point external");
+            Check(c.BuiltinFtpServer && !c.BuiltinDhcpServer && c.ServerAddress == "", "default: built-in FTP, external DHCP, any address");
             w.Clear();
             Config.Parse("[Services]\nap_wifi = external\nftp_server = builtin\n", w);
             Check(w.Count == 0, "ap_wifi = external still accepted without warnings");

@@ -26,8 +26,9 @@ by FTP, and a screen.
 - Built-in network services for the camera (each one `builtin` or `external` in `[Services]`):
   - **FTP server**: one user, plain FTP, passive and active mode, sub-folders, uploads written under a hidden
     temporary name and renamed when complete (the watcher is woken immediately);
-  - **DHCP server**: address pool on the access point's network, leases kept in memory; it only starts on an
-    adapter with a fixed address, so it never competes with an existing DHCP server;
+  - **DHCP server** (off by default: `dhcp_server = external`, the router gives the addresses): address pool on
+    the access point's network, leases kept in memory; it only starts on an adapter with a fixed address, so it
+    never competes with an existing DHCP server;
 
 ## What 0.1 deliberately does not do
 
