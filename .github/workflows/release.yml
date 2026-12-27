@@ -76,6 +76,7 @@ jobs:
             echo "### Android: how to use"
             sed -n '/<!-- quick-start/,/<!-- \/quick-start -->/p' docs/ANDROID-USER-GUIDE.md \
               | grep -v -e '^<!--' -e '^## How to use'
+            echo
             echo "Full Android guide: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/docs/ANDROID-USER-GUIDE.md"
             echo
             echo "Windows guide: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/windows/README.md"
