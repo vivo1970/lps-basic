@@ -40,7 +40,7 @@ Ready-made files for Windows and Android: see [Download](#download).
 4. In the camera's FTP profile enter the server address, port, user and password shown on the Live Photo Show Basic screen.
 5. Shoot: every new photo appears on the screen. **Esc** quits.
 
-* if there is any DHCP server on your network, you can enable the DHCP server inside LPS Basic.
+* if there is any DHCP server on your network, you vave to enable the DHCP server inside LPS Basic.
 
 Step by step instructions in the [Windows guide]
 
