@@ -1,6 +1,6 @@
 # Live Photo Show Basic
 
-**Live photo presentation: the camera sends each photo over Wi-Fi, Live Photo Show Basic shows the newest one full screen.**
+**A presentation of your live shooting: the camera sends each photo over Wi-Fi, Live Photo Show Basic shows the newest one on a screen.**
 
 | | |
 |---|---|
