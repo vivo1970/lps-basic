@@ -1,0 +1,66 @@
+# Live Photo Show Basic
+
+**Live photo presentation: the camera sends each photo over Wi-Fi, Live Photo Show Basic shows the newest one full screen.**
+
+| | |
+|---|---|
+| Name | **Live Photo Show** |
+| Acronym | **LPS**: used in folder and file names (`LPS-Basic.exe`, `lps-basic.ini`, `Pictures\LPS-Basic`) and where the full name does not fit (the label under the Android icon) |
+| Edition | **Basic** (free, open source) |
+| Release | **0.1.0** |
+
+<img src="assets/LPS%20logo%20quadro%20256.png" width="96" alt="Live Photo Show Basic logo">
+
+Live Photo Show (LPS) Basic is a free, open-source application for photographers and events. While you shoot, the camera uploads
+each photo by FTP; Live Photo Show Basic picks the newest **completely received** photo and shows it on a monitor, projector,
+PC or phone screen:
+
+- never a half-received or corrupt photo (stability check plus JPEG/HEIC structure validation);
+- always the newest photo: after a burst it jumps to the last one, no backlog;
+- upright according to the camera's orientation data, fitted to the screen with its original proportions;
+- transitions CUT, FADE, SLIDE_LEFT, SLIDE_RIGHT, SLIDE_UP, SLIDE_DOWN or RANDOM;
+- every setting in one commented text file, `lps-basic.ini`;
+- no Internet connection, no account, no web server.
+
+## Platforms
+
+| Platform | Network for the camera | Status | Guide |
+| --- | --- | --- | --- |
+| Windows 10 / 11 | External Wi-Fi access point; Live Photo Show Basic runs the FTP and DHCP servers itself | 0.1, field test | [windows/README.md](windows/README.md) |
+| Android 10+ | Phone hotspot ("Router Wi-Fi") and the Camera Port FTP app | 0.1, field test | [docs/ANDROID-USER-GUIDE.md](docs/ANDROID-USER-GUIDE.md) |
+| macOS, Raspberry Pi 3B, Linux (Ubuntu Studio) | | planned | |
+
+There are no published release files yet: build from source as described below.
+
+## Quick start (Windows)
+
+1. Connect a Wi-Fi access point (with its DHCP switched off) to the PC by cable.
+2. Run `setup-network.ps1` once as administrator (firewall, fixed address 192.168.50.1).
+3. Start `LPS-Basic.exe`: it creates `lps-basic.ini` on first start; start it again.
+4. In the camera's FTP profile enter the server address, port, user and password shown on the Live Photo Show Basic screen.
+5. Shoot: every new photo appears on the screen. **Esc** quits.
+
+## Build from source
+
+- **Windows:** `windows\build.ps1` (add `-Test` for the automated checks). Uses only the C# compiler included in
+  Windows; output `windows\dist\`.
+- **Android:** JDK 17 and Android SDK (platform 36, build tools 36.0.0); then `.\gradlew.bat :app:assembleDebug`;
+  output `app/build/outputs/apk/debug/app-debug.apk`. Host-side logic checks: `scripts\run-host-checks.ps1`.
+- **Icons:** `branding\make-icons.ps1` builds the Windows and Android icons from `assets/LPS logo quadro 256.png`.
+
+## Source layout
+
+- `windows/` - Windows player (WPF, .NET Framework 4.8) with FTP and DHCP servers, tests, setup script.
+- `app/` - Android player (Kotlin, native Views); `app/src/test` holds host-side logic checks.
+- `docs/` - scope and decisions per platform, Android user guide.
+- `assets/`, `branding/` - logo and icon generator.
+
+## Documentation, support and legal information
+
+- [Windows guide](windows/README.md) and [scope](docs/WINDOWS-V01-SCOPE.md)
+- [Android guide](docs/ANDROID-USER-GUIDE.md) and [scope](docs/ANDROID-V01-SCOPE.md)
+- [Changelog](CHANGELOG.md)
+- [Support](SUPPORT.md) · [Security](SECURITY.md) · [Privacy](PRIVACY.md) · [Terms of use](TERMS.md)
+- [Disclaimer](DISCLAIMER.md) · [Third-party notices](LICENSE-NOTICE.md)
+
+Live Photo Show Basic is distributed under the [MIT License](LICENSE). Copyright (c) 2026 Andrea Vivoda.

@@ -1,0 +1,387 @@
+package local.lpsbasic.poc
+
+import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.os.Build
+import android.os.Bundle
+import android.util.Log
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.view.WindowManager
+import android.view.animation.AccelerateDecelerateInterpolator
+import android.view.animation.LinearInterpolator
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.TextView
+import java.io.File
+import kotlin.random.Random
+
+/** Full-screen player: shows the newest complete photo that arrives in the watched MediaStore folder. */
+class MainActivity : Activity() {
+    private lateinit var cfg: Config
+    private var configErrors: List<String> = emptyList()   // blocking: nothing is shown until the file is corrected
+    private var loadedConfigStamp = -1L
+    private var editorOpenedForStamp = -2L
+
+    private lateinit var stage: FrameLayout
+    private lateinit var imgA: ImageView
+    private lateinit var imgB: ImageView
+    private lateinit var status: TextView
+    private var current: ImageView? = null
+    private var imageShown = false
+    private var sourceStatus = ""
+    private var lastRandom: Transition? = null
+
+    private var watcher: Watcher<Bitmap>? = null
+    private var finishTransition: (() -> Unit)? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        loadConfig()
+        buildViews()
+        applyWindowSettings()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (configFile(this).lastModified() != loadedConfigStamp) { // edited meanwhile
+            stopWatcher()
+            watcher = null          // the next watcher uses the new settings
+            sourceStatus = ""
+            loadConfig()
+            applyWindowSettings()
+            resetStage()
+        }
+        status.removeCallbacks(refreshStatus)
+        refreshStatus.run()
+        if (configErrors.isNotEmpty()) {
+            // Wrong file: do not play. Open the editor once for this version of the file; after Cancel the
+            // errors stay on screen and a long-press opens the editor again.
+            if (editorOpenedForStamp != loadedConfigStamp) {
+                editorOpenedForStamp = loadedConfigStamp
+                openEditor()
+            }
+            return
+        }
+        if (hasPermission()) startWatcher()
+        else requestPermissions(arrayOf(mediaPermission()), REQUEST_MEDIA)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        status.removeCallbacks(refreshStatus)
+        finishTransitionNow()
+        stopWatcher()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideSystemBars()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        current?.let { v -> (v.tag as? Bitmap)?.let { layoutFor(v, it) } }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQUEST_MEDIA) return
+        if (hasPermission() && configErrors.isEmpty()) startWatcher() else updateStatus()
+    }
+
+    // ---- configuration
+
+    private fun loadConfig() {
+        val file = configFile(this)
+        if (!file.exists()) {
+            try { file.writeText(DEFAULT_INI) } catch (e: Exception) { Log.w(TAG, "cannot create $file: $e") }
+        }
+        val errors = ArrayList<String>()
+        val parsed = try { Config.parse(file.readText(), errors) } catch (e: Exception) {
+            errors.add("The file cannot be read: $e")
+            null
+        }
+        cfg = if (errors.isEmpty() && parsed != null) parsed else Config() // with errors only the defaults are used for the screen
+        configErrors = errors
+        loadedConfigStamp = file.lastModified()
+        errors.forEach { Log.w(TAG, "config error: $it") }
+        if (errors.isEmpty()) Log.i(TAG, "config loaded from $file; folder=${cfg.relativePath}")
+        else Log.w(TAG, "config $file has ${errors.size} error(s): not playing")
+    }
+
+    private fun openEditor() {
+        val i = Intent(this, ConfigActivity::class.java)
+        if (configErrors.isNotEmpty()) i.putStringArrayListExtra(ConfigActivity.EXTRA_ERRORS, ArrayList(configErrors))
+        startActivity(i)
+    }
+
+    private fun applyWindowSettings() {
+        requestedOrientation = when (cfg.screenOrientation) {
+            ScreenOrientation.AUTO -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+            ScreenOrientation.LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            ScreenOrientation.PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            ScreenOrientation.LANDSCAPE_REVERSE -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+            ScreenOrientation.PORTRAIT_REVERSE -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT
+        }
+        if (cfg.keepAwake) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        window.attributes = window.attributes.also {
+            it.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(cfg.backgroundColor))
+        stage.setBackgroundColor(cfg.backgroundColor)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun hideSystemBars() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.setDecorFitsSystemWindows(false)
+            window.insetsController?.let {
+                it.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+                it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+        } else {
+            window.decorView.systemUiVisibility = (View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION)
+        }
+    }
+
+    // ---- views
+
+    private fun buildViews() {
+        stage = FrameLayout(this)
+        stage.clipChildren = true
+        fun newImage() = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            visibility = View.GONE
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        }
+        imgA = newImage()
+        imgB = newImage()
+        status = TextView(this).apply {
+            setTextColor(Color.rgb(150, 150, 150))
+            textSize = 18f
+            gravity = Gravity.CENTER
+            setPadding(48, 48, 48, 48)
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        stage.addView(imgA)
+        stage.addView(imgB)
+        stage.addView(status)
+        stage.setOnLongClickListener {
+            openEditor()
+            true
+        }
+        setContentView(stage)
+    }
+
+    private fun resetStage() {
+        for (v in listOf(imgA, imgB)) {
+            v.animate().cancel()
+            v.setImageDrawable(null)
+            v.tag = null
+            v.visibility = View.GONE
+        }
+        current = null
+        imageShown = false
+    }
+
+    // The phone's address can change (Wi-Fi reconnects, hotspot starts): refresh the start screen every few seconds.
+    private val refreshStatus = object : Runnable {
+        override fun run() {
+            updateStatus()
+            if (!imageShown) status.postDelayed(this, 3000)
+        }
+    }
+
+    private fun updateStatus() {
+        if (configErrors.isNotEmpty()) {
+            val sb = StringBuilder("Live Photo Show Basic ${BuildConfigInfo.version(this)}\n\n")
+            sb.append("The settings file ${Config.FILE_NAME} has errors. Photos are not shown until it is corrected.\n")
+            configErrors.take(8).forEach { sb.append("\n").append(it) }
+            if (configErrors.size > 8) sb.append("\n... and ${configErrors.size - 8} more")
+            sb.append("\n\nLong-press the screen to correct the settings.")
+            status.text = sb.toString()
+            status.visibility = View.VISIBLE
+            return
+        }
+        if (imageShown || !cfg.showStatusText) { status.visibility = View.GONE; return }
+        val sb = StringBuilder("Live Photo Show Basic ${BuildConfigInfo.version(this)}\n\n")
+        when {
+            !hasPermission() -> sb.append("Photo access is needed to read ${cfg.relativePath}.\nAllow it when asked, or in Settings > Apps > LPS Basic > Permissions (allow all photos).")
+            sourceStatus.isNotEmpty() -> sb.append(sourceStatus)
+            else -> sb.append("Waiting for the first photo in ${cfg.relativePath}")
+        }
+        sb.append("\n\n").append(NetworkAddresses.describe(this))
+        sb.append("\n\nLong-press the screen to change the settings.")
+        status.text = sb.toString()
+        status.visibility = View.VISIBLE
+    }
+
+    // ---- watcher
+
+    private fun mediaPermission() =
+        if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE
+
+    private fun hasPermission() = checkSelfPermission(mediaPermission()) == PackageManager.PERMISSION_GRANTED
+
+    private fun startWatcher() {
+        if (watcher == null) {
+            watcher = Watcher(
+                cfg, MediaStoreSource(contentResolver, cfg),
+                decode = { _, data -> ImageDecoding.decode(data, cfg, screenLongSide()) },
+                onItem = { c, bmp -> runOnUiThread { present(c.name, bmp) } },
+                onStatus = { s -> runOnUiThread { sourceStatus = s; updateStatus() } },
+                log = { Log.i(TAG, it) }
+            )
+        }
+        watcher?.signalIdle()
+        watcher?.start()
+    }
+
+    private fun stopWatcher() {
+        watcher?.stop()
+    }
+
+    private fun screenLongSide(): Int {
+        val m = resources.displayMetrics
+        return maxOf(m.widthPixels, m.heightPixels)
+    }
+
+    // ---- presentation
+
+    private fun chooseTransition(): Transition {
+        if (cfg.transition != Transition.RANDOM) return cfg.transition
+        val set = cfg.randomSet
+        if (set.size == 1) return set[0]
+        var t: Transition
+        do { t = set[Random.nextInt(set.size)] } while (t == lastRandom)
+        lastRandom = t
+        return t
+    }
+
+    /** Fits the view to the stage; turns it by 90 degrees when match_screen_orientation asks for it. */
+    private fun layoutFor(v: ImageView, bmp: Bitmap) {
+        val sw = stage.width
+        val sh = stage.height
+        var rotate = 0f
+        if (cfg.matchScreenOrientation && sw > 0 && sh > 0) {
+            val imagePortrait = bmp.height > bmp.width
+            val imageLandscape = bmp.width > bmp.height
+            val screenPortrait = sh > sw
+            if ((imagePortrait && !screenPortrait) || (imageLandscape && screenPortrait))
+                rotate = if (cfg.matchRotationClockwise) 90f else -90f
+        }
+        val lp = v.layoutParams as FrameLayout.LayoutParams
+        if (rotate != 0f) { lp.width = sh; lp.height = sw } else { lp.width = ViewGroup.LayoutParams.MATCH_PARENT; lp.height = ViewGroup.LayoutParams.MATCH_PARENT }
+        lp.gravity = Gravity.CENTER
+        v.layoutParams = lp
+        v.rotation = rotate
+    }
+
+    private fun reset(v: ImageView) {
+        v.animate().cancel()
+        v.translationX = 0f
+        v.translationY = 0f
+        v.alpha = 1f
+    }
+
+    private fun present(name: String, bmp: Bitmap) {
+        val prev = current
+        val next = if (prev === imgA) imgB else imgA
+        val t = chooseTransition()
+
+        reset(next)
+        if (prev != null) reset(prev)
+        next.setImageBitmap(bmp)
+        next.tag = bmp
+        layoutFor(next, bmp)
+        next.visibility = View.VISIBLE
+        next.bringToFront()
+        current = next
+        imageShown = true
+        status.visibility = View.GONE
+
+        var done = false
+        val finish = {
+            if (!done) {
+                done = true
+                finishTransition = null
+                reset(next)
+                if (prev != null) {
+                    reset(prev)
+                    prev.setImageDrawable(null)
+                    prev.tag = null
+                    prev.visibility = View.GONE
+                }
+                watcher?.signalIdle()
+            }
+        }
+        finishTransition = finish
+
+        val ms = cfg.transitionMs.toLong()
+        if (t == Transition.CUT || ms <= 0L) { finish(); return }
+        val w = stage.width.toFloat()
+        val h = stage.height.toFloat()
+        val ease = AccelerateDecelerateInterpolator()
+        when (t) {
+            Transition.FADE -> {
+                next.alpha = 0f
+                next.animate().alpha(1f).setDuration(ms).setInterpolator(LinearInterpolator()).withEndAction(finish).start()
+            }
+            Transition.SLIDE_LEFT -> slide(next, prev, true, w, -w, ms, ease, finish)
+            Transition.SLIDE_RIGHT -> slide(next, prev, true, -w, w, ms, ease, finish)
+            Transition.SLIDE_UP -> slide(next, prev, false, h, -h, ms, ease, finish)
+            Transition.SLIDE_DOWN -> slide(next, prev, false, -h, h, ms, ease, finish)
+            else -> finish()
+        }
+        Log.i(TAG, "presented $name with $t")
+    }
+
+    // The new image enters from 'from' while the old one is pushed out to 'prevTo'.
+    private fun slide(next: ImageView, prev: ImageView?, horizontal: Boolean, from: Float, prevTo: Float, ms: Long,
+                      ease: android.view.animation.Interpolator, finish: () -> Unit) {
+        if (horizontal) next.translationX = from else next.translationY = from
+        val inAnim = next.animate().setDuration(ms).setInterpolator(ease).withEndAction(finish)
+        if (horizontal) inAnim.translationX(0f) else inAnim.translationY(0f)
+        inAnim.start()
+        if (prev != null) {
+            val outAnim = prev.animate().setDuration(ms).setInterpolator(ease)
+            if (horizontal) outAnim.translationX(prevTo) else outAnim.translationY(prevTo)
+            outAnim.start()
+        }
+    }
+
+    private fun finishTransitionNow() {
+        finishTransition?.invoke()
+    }
+
+    companion object {
+        private const val TAG = "LPS"
+        private const val REQUEST_MEDIA = 1
+
+        /** lps-basic.ini in the app's external files folder (readable and editable over USB), else internal storage. */
+        fun configFile(context: Context): File {
+            val dir = context.getExternalFilesDir(null) ?: context.filesDir
+            return File(dir, Config.FILE_NAME)
+        }
+    }
+}
+
+object BuildConfigInfo {
+    fun version(context: Context): String =
+        try { context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "" } catch (e: Exception) { "" }
+}
