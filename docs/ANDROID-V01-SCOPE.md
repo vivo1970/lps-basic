@@ -28,7 +28,7 @@ Receive order is the MediaStore `_id` (grows with every insertion), which is mor
   (turn photos 90 degrees to fill the screen), same meaning as on Windows.
 - Backgrounded: polling stops; on return only the newest new photo is shown.
 - Configuration: plain text `lps-basic.ini` in the app's external files folder
-  (`/sdcard/Android/data/local.lpsbasic.poc/files/`), created with commented defaults on first run; editable from a PC over
+  (`/sdcard/Android/data/com.andreavivoda.lps.basic/files/`), created with commented defaults on first run; editable from a PC over
   USB / `adb push`, or in the app (long-press the screen).
 - Configuration check, same rules as Windows: unknown sections and names (with a suggestion), repeated settings,
   malformed lines and wrong or out-of-range values are blocking errors with line numbers. The editor does not save a

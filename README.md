@@ -59,8 +59,9 @@ Actions (`.github/workflows/release.yml`).
 
 The Android APK is signed with the release key of Andrea Vivoda; certificate SHA-256 fingerprint:
 `50:4D:92:CF:91:28:05:0B:8B:1E:13:69:4C:E4:56:2C:9E:F5:2D:25:68:4E:9E:09:E8:A5:D2:F3:22:61:1E:88`
-(check with `apksigner verify --print-certs`). An APK built by yourself, or an earlier test build, has another
-signature: uninstall it before installing a release APK (the settings file is removed with it).
+(check with `apksigner verify --print-certs`). Android application id: `com.andreavivoda.lps.basic`.
+An APK built by yourself has another signature: uninstall it before installing a release APK (the settings file is
+removed with it). Test builds made before 0.1.0 (id `local.lpsbasic.poc`) are a separate app: uninstall them.
 
 ## Build from source
 

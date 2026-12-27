@@ -4,12 +4,12 @@ plugins {
 }
 
 android {
-    namespace = "local.lpsbasic.poc"
+    namespace = "local.lpsbasic.poc" // Kotlin package of the sources (internal); the app identity is applicationId
     compileSdk = 36
     buildToolsVersion = "36.0.0"
 
     defaultConfig {
-        applicationId = "local.lpsbasic.poc"
+        applicationId = "com.andreavivoda.lps.basic"
         minSdk = 29
         targetSdk = 36
         versionCode = 3

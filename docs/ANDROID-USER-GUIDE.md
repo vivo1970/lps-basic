@@ -94,7 +94,7 @@ Use the one shown by Live Photo Show Basic, labelled "(hotspot)": the mobile-dat
    Photos already in `DCIM/CameraPort` are not shown; each new photo replaces the previous one with the chosen
    transition.
 4. **Long-press** the screen to open the settings (transition, duration, screen orientation, ...). Save applies them.
-   The same file, `lps-basic.ini`, is in `Android/data/local.lpsbasic.poc/files/` and can be edited from a PC over USB.
+   The same file, `lps-basic.ini`, is in `Android/data/com.andreavivoda.lps.basic/files/` and can be edited from a PC over USB.
    The settings are checked: a misspelt name (for example `tipe = FADE`), a wrong value or a setting written twice is
    an error. Save refuses a file with errors and lists them with their line numbers (the cursor goes to the first one).
    If the file was changed from the PC and has errors, Live Photo Show Basic shows no photos, lists the errors and opens the

@@ -14,7 +14,7 @@ For privacy questions or requests, contact **Andrea Vivoda** at [info@andreavivo
 | Read photos (Android) | Photos that Camera Port stored in `DCIM/CameraPort` | Read-only access through the Android media library. Live Photo Show Basic does not copy, move or delete them. |
 | Show photos | The newest photo, decoded in memory | Displayed full screen; **anyone who can see the screen sees the photo.** Only the current and previous photo are kept in memory. |
 | Give network addresses (Windows, built-in DHCP server) | MAC address and device name sent by the camera or other devices joining the network | Kept in memory while the program runs, to give each device its address. |
-| Configuration | `lps-basic.ini`: folders, display settings, FTP user and **password in plain text** | Stays next to the program (Windows) or in the app's folder `Android/data/local.lpsbasic.poc/files/` until you delete it. |
+| Configuration | `lps-basic.ini`: folders, display settings, FTP user and **password in plain text** | Stays next to the program (Windows) or in the app's folder `Android/data/com.andreavivoda.lps.basic/files/` until you delete it. |
 | Diagnostics | Times, file names and folder paths, IP and MAC addresses, device names, FTP user names of refused logins (never passwords), errors | Windows: `lps-basic.log` next to the program (or in `%LOCALAPPDATA%\LPS-Basic`), at most two files of 1 MB. Android: the Android system log (logcat), managed by Android. |
 
 ## Where the data goes
