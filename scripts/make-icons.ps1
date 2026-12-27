@@ -3,7 +3,7 @@
 #   app\src\main\res\drawable-nodpi\ic_launcher_fg.png     Android adaptive icon, letters on transparent (432 px)
 #   app\src\main\res\drawable-nodpi\ic_launcher_mono.png   Android 13+ themed icon layer (white letters)
 #   app\src\main\res\values\colors.xml                     Android icon background = logo background colour
-# Usage: powershell -ExecutionPolicy Bypass -File branding\make-icons.ps1
+# Usage: powershell -ExecutionPolicy Bypass -File scripts\make-icons.ps1
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 $root = Split-Path $PSScriptRoot -Parent
@@ -70,7 +70,7 @@ New-Item -ItemType Directory -Force "$res\drawable-nodpi" | Out-Null
 Save-Layer $letters "$res\drawable-nodpi\ic_launcher_fg.png"
 Save-Layer $mono "$res\drawable-nodpi\ic_launcher_mono.png"
 $hex = '#{0:X2}{1:X2}{2:X2}' -f $bg.R, $bg.G, $bg.B
-$colors = "<?xml version=`"1.0`" encoding=`"utf-8`"?>`n<resources>`n    <!-- background of assets/LPS logo quadro 256.png (written by branding/make-icons.ps1) -->`n    <color name=`"ic_launcher_background`">$hex</color>`n</resources>`n"
+$colors = "<?xml version=`"1.0`" encoding=`"utf-8`"?>`n<resources>`n    <!-- background of assets/LPS logo quadro 256.png (written by scripts/make-icons.ps1) -->`n    <color name=`"ic_launcher_background`">$hex</color>`n</resources>`n"
 [System.IO.File]::WriteAllText("$res\values\colors.xml", $colors, (New-Object System.Text.UTF8Encoding $false))
 
 # ---- Windows .ico with PNG-compressed entries (Windows Vista and later)

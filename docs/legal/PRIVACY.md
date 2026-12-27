@@ -20,7 +20,7 @@ For privacy questions or requests, contact **Andrea Vivoda** at [info@andreavivo
 ## Where the data goes
 
 The camera sends photos to Live Photo Show Basic over your local Wi-Fi network using plain FTP, which is not encrypted: protect
-the Wi-Fi network with a password (WPA2/WPA3) and do not connect it to untrusted devices. See [Security](SECURITY.md).
+the Wi-Fi network with a password (WPA2/WPA3) and do not connect it to untrusted devices. See [Security](../../SECURITY.md).
 
 Live Photo Show Basic does not control the camera, the access point, Camera Port, operating system backups, cloud folders or
 screen mirroring you may use. Those can copy data elsewhere under their own terms. Downloads and public issues on
@@ -40,7 +40,7 @@ The publisher cannot remotely retrieve or delete local files for you.
 
 Sending a report is optional. Email may disclose your address, name, message, technical details and attachments. A
 public GitHub issue may disclose your username and anything you post to anyone, including search engines. Use
-[the support checklist](SUPPORT.md) to minimise what you share. Do not send photographs of people, passwords or full logs.
+[the support checklist](../../SUPPORT.md) to minimise what you share. Do not send photographs of people, passwords or full logs.
 
 For support correspondence handled by the publisher, the controller is Andrea Vivoda, reachable at the address above.
 The purposes are answering requests, investigating faults and protecting users. Where the GDPR applies, the legal

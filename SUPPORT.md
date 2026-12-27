@@ -43,6 +43,6 @@ consider private.
 
 ## Remove Live Photo Show Basic
 
-- **Windows:** delete the program folder; see [Privacy](PRIVACY.md#removing-local-data) for photos, firewall rules
+- **Windows:** delete the program folder; see [Privacy](docs/legal/PRIVACY.md#removing-local-data) for photos, firewall rules
   and network settings.
 - **Android:** uninstall the app.

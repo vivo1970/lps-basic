@@ -9,4 +9,4 @@ used here only to describe compatibility. No rights to third-party trademarks ar
 Live Photo Show Basic receives photos from a camera over a local network and shows them on a screen. It does not modify the
 camera's memory card, and it does not send anything to the Internet.
 
-Live Photo Show Basic is distributed under the MIT License (see [LICENSE](LICENSE)).
+Live Photo Show Basic is distributed under the MIT License (see [LICENSE](../../LICENSE)).

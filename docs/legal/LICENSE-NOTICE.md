@@ -1,6 +1,6 @@
 # Third-party license notices
 
-Live Photo Show Basic is distributed under the [MIT License](LICENSE). Third-party software retains its own terms.
+Live Photo Show Basic is distributed under the [MIT License](../../LICENSE). Third-party software retains its own terms.
 
 | Component | Where | License |
 | --- | --- | --- |

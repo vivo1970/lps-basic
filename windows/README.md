@@ -96,7 +96,7 @@ Use the values shown on the Live Photo Show Basic start screen:
                      # mode, DHCP leases and packets)
 ```
 
-The icon `app.ico` is built from `..\assets\LPS logo quadro 256.png` by `..\branding\make-icons.ps1`.
+The icon `app.ico` is built from `..\assets\LPS logo quadro 256.png` by `..\scripts\make-icons.ps1`.
 
 ## Field-test checklist
 

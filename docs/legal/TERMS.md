@@ -6,7 +6,7 @@ sent to [info@andreavivoda.com](mailto:info@andreavivoda.com).
 
 ## Software rights
 
-The [MIT License](LICENSE) governs your rights to use, copy, modify, distribute, sublicense and sell copies of the
+The [MIT License](../../LICENSE) governs your rights to use, copy, modify, distribute, sublicense and sell copies of the
 covered software. Include the copyright and permission notices as required by that license. These terms do not narrow
 those permissions. If a statement here conflicts with the MIT License concerning the covered software, the license
 controls.
@@ -25,7 +25,7 @@ point and the device that shows the photos. Third-party apps (such as Camera Por
 
 - **Windows:** with the built-in services enabled, Live Photo Show Basic opens an FTP server and a DHCP server on the PC and
   writes received photos to the photo folder. The optional `setup-network.ps1` changes firewall rules and, if asked,
-  a network adapter's address. Review [Security](SECURITY.md) before using it
+  a network adapter's address. Review [Security](../../SECURITY.md) before using it
   on a shared or managed computer.
 - **Android:** Live Photo Show Basic reads, without changing them, the photos that Camera Port stores in `DCIM/CameraPort`.
 
@@ -35,7 +35,7 @@ retain your rights in your photographs; running Live Photo Show Basic does not g
 
 ## Support, updates and liability
 
-[Community support](SUPPORT.md) is provided on a best-effort basis. There is no promised response time, update
+[Community support](../../SUPPORT.md) is provided on a best-effort basis. There is no promised response time, update
 schedule or guarantee of compatibility with future cameras, apps or operating system releases.
 
 The software is provided "as is" under the warranty disclaimer and limitation of liability in the MIT License. These

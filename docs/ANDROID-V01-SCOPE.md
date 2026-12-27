@@ -43,7 +43,7 @@ Receive order is the MediaStore `_id` (grows with every insertion), which is mor
 - Name: the screens show the full name "Live Photo Show Basic"; the label under the launcher icon (and in Settings > Apps)
   is the short "LPS Basic", which fits.
 - Launcher icon: adaptive icon (with Android 13 themed-icon layer) built from `assets/LPS logo quadro 256.png` by
-  `branding/make-icons.ps1`.
+  `scripts/make-icons.ps1`.
 
 ## Verified on the A50 (API 30), 26 Dec 2026
 
