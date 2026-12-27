@@ -70,6 +70,16 @@ jobs:
             on && /^## \[/ { exit }
             on { print }
           ' CHANGELOG.md > notes.md
+          # Android instructions = the "How to use" section of the Android guide (between the quick-start markers)
+          {
+            echo
+            echo "### Android: how to use"
+            sed -n '/<!-- quick-start/,/<!-- \/quick-start -->/p' docs/ANDROID-USER-GUIDE.md \
+              | grep -v -e '^<!--' -e '^## How to use'
+            echo "Full Android guide: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/docs/ANDROID-USER-GUIDE.md"
+            echo
+            echo "Windows guide: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/windows/README.md"
+          } >> notes.md
           {
             echo
             echo "### Files"

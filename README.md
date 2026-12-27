@@ -30,7 +30,7 @@ PC or phone screen:
 | Android 10+ | Phone hotspot ("Router Wi-Fi") and the Camera Port FTP app | 0.1, field test | [docs/ANDROID-USER-GUIDE.md](docs/ANDROID-USER-GUIDE.md) |
 | macOS, Raspberry Pi 3B, Linux (Ubuntu Studio) | | planned | |
 
-There are no published release files yet: build from source as described below.
+Ready-made files for Windows and Android: see [Download](#download).
 
 ## Quick start (Windows)
 
@@ -39,6 +39,12 @@ There are no published release files yet: build from source as described below.
 3. Start `LPS-Basic.exe`: it creates `lps-basic.ini` on first start; start it again.
 4. In the camera's FTP profile enter the server address, port, user and password shown on the Live Photo Show Basic screen.
 5. Shoot: every new photo appears on the screen. **Esc** quits.
+
+## Quick start (Android)
+
+Install the APK and an FTP server app such as Camera Port, connect camera and phone to the same Wi-Fi (or the camera
+to the phone's hotspot), point the camera's FTP profile to Camera Port and open **LPS Basic**: step-by-step
+instructions in the [Android guide](docs/ANDROID-USER-GUIDE.md#how-to-use).
 
 ## Download
 
@@ -67,6 +73,18 @@ signature: uninstall it before installing a release APK (the settings file is re
 - `app/` - Android player (Kotlin, native Views); `app/src/test` holds host-side logic checks.
 - `docs/` - scope and decisions per platform, Android user guide.
 - `assets/`, `branding/` - logo and icon generator.
+
+## Development and acknowledgements
+
+Live Photo Show Basic was conceived, designed and directed by Andrea Vivoda.
+
+The software was developed with the assistance of artificial intelligence tools, including:
+
+- OpenAI Codex — software development, architecture, debugging, testing and distribution.
+- Anthropic Claude — software development, feature implementation and code analysis.
+
+Project direction, design decisions, functional validation and release approval remain under the responsibility of
+Andrea Vivoda.
 
 ## Documentation, support and legal information
 

@@ -13,6 +13,33 @@ Live Photo Show Basic reads them from there. The phone itself is the Wi-Fi acces
 
 Requirements: Android 10 or later, a camera with FTP upload (for example Nikon Z: network menu, "Connect to FTP server").
 
+<!-- quick-start: this section is also copied into the release notes by .github/workflows/release.yml -->
+## How to use
+
+Together with an FTP server app (for example **Camera Port** -
+https://play.google.com/store/apps/details?id=com.mbjztech.cameraport), Live Photo Show Basic automatically shows,
+full screen, the photos that the camera uploads live into the FTP server's folder.
+
+1. Connect the camera to a Wi-Fi network:
+   - to an access point, or
+   - to the tethering of your smartphone or tablet (mobile hotspot, called "Router Wi-Fi" on Samsung phones in Italian).
+2. If you use an access point, connect your mobile device to the same network.
+3. On the device, install and configure **Camera Port**: Settings > **Auto-save to Gallery**, FTP port, user and
+   password. Tap **Start FTP server**: you will see **Running**, followed by the FTP network address, the user name
+   and the active connections.
+4. On the camera, set up the FTP connection to the Camera Port server on your device. Then set the camera to send
+   only **JPEG or HEIF** images by FTP. Finally, decide whether to send all photos or only the ones you select.
+5. Connect the camera by FTP and check the result in Camera Port (it shows the number of active connections).
+6. On your mobile device, open the **LPS Basic** app.
+7. Take your photos and send them to the FTP server, as your camera allows.
+
+The photos are shown on the device's display.
+To show them on an external display or projector, connect your mobile device to it in any way the device supports
+(a video cable is preferable).
+<!-- /quick-start -->
+
+The sections below describe each step in detail for the most common setup: the phone's own hotspot.
+
 ## 1. Hotspot ("Router Wi-Fi") and the phone's address
 
 1. Phone: Settings > Connections > Mobile Hotspot and Tethering > **Mobile Hotspot** (Italian Samsung menus:
