@@ -10,6 +10,8 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# release archive: lpsbasic/ next to this script; repository: linux/setup/setup-pi.sh with linux/lpsbasic/
+[ -d "$HERE/lpsbasic" ] || HERE="$(dirname "$HERE")"
 APP_DIR=/opt/lps-basic
 UNIT_DIR=/etc/systemd/system
 BOOT=/boot/firmware

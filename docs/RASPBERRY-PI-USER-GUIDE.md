@@ -46,6 +46,8 @@ What you need:
    tar xzf LPS-Basic-0.2.0-linux.tar.gz
    cd LPS-Basic-0.2.0-linux
    ```
+   Before the first release you can install from the source instead:
+   `sudo apt install -y git && git clone https://github.com/vivo1970/lps-basic.git && cd lps-basic/linux/setup`.
 3. Start the installation:
    ```bash
    sudo ./setup-pi.sh
