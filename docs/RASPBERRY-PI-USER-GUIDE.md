@@ -46,7 +46,7 @@ What you need:
    tar xzf LPS-Basic-0.2.0-linux.tar.gz
    cd LPS-Basic-0.2.0-linux
    ```
-   Before the first release you can install from the source instead:
+   Or install the newest development version from the source:
    `sudo apt install -y git && git clone https://github.com/vivo1970/lps-basic.git && cd lps-basic/linux/setup`.
 3. Start the installation:
    ```bash
@@ -56,8 +56,9 @@ What you need:
    - the **name of the Wi-Fi network** for the camera (Enter = `LPS-Basic`);
    - the **Wi-Fi password**, twice: 8 to 63 characters, without accented letters;
    - the **country code**, for example `IT`. It sets the Wi-Fi rules of your country.
-4. The script installs the system packages, the program and the start at power-on. With the **Archer T2U Plus**
-   plugged in, it also builds the adapter's driver. On a Pi 3B that takes **20 to 40 minutes**, so leave it running.
+4. The script installs the system packages, the program and the start at power-on. A current Raspberry Pi OS
+   already contains the driver of the **Archer T2U Plus**. On an older system the script builds the driver itself:
+   on a Pi 3B that takes **20 to 40 minutes**, so leave it running.
 5. At the end, if the script says so, restart: `sudo reboot`.
 
 From now on the Pi starts Live Photo Show Basic by itself at every power-on. You do not need the Ethernet cable
@@ -65,21 +66,36 @@ any more.
 
 ## 3. The start screen
 
-After switching on, the screen shows:
+After switching on, the screen shows the logo at the top, then (with an empty line between the lines):
 
 ```
 Live Photo Show Basic 0.2.0
 
 Waiting for the first photo in /home/<user>/Pictures/LPS-Basic
 
-Wi-Fi network for the camera:  LPS-Basic   (5 GHz, channel 36, wlan1)
-DHCP: gives the camera an address from 192.168.50.100 to 192.168.50.199
-Camera FTP settings:  server 192.168.50.1   port 21   user camera
+Wi-Fi network for the camera:  LPS-Basic   Password: <Wi-Fi password>   (5 GHz, channel 36, wlan1)
+
+DHCP server: gives the camera an address from 192.168.50.100 to 192.168.50.199
+
+Camera FTP settings:  server 192.168.50.1   port 21   user camera   password camera
+
+Settings in the browser:  http://192.168.50.1  (Wi-Fi LPS-Basic)  or  http://192.168.1.20   (Password: the Wi-Fi password)
 
 Settings: /boot/firmware/lps-basic.ini
 ```
 
+and the contact address info@andreavivoda.com at the bottom.
+
 Without a USB adapter (or when the adapter has no 5 GHz) it says so and uses 2.4 GHz.
+
+**QR codes** open the settings page (section 6). Bottom left, "Settings - Wi-Fi LPS-Basic": for a phone connected
+to `LPS-Basic`. Bottom right, with the Pi's address on your home network (shown only when the Pi is connected to
+it, by cable or Wi-Fi): for a phone on your home Wi-Fi. Point the phone's camera at the code that matches the
+network the phone is on.
+
+The passwords are on the screen so that you can set up the camera without a computer. Anyone who can see the
+screen can read them: if the screen is in a public place, show a start picture over it once the camera is set up
+(`start_image` in `[Display]`), or change the passwords afterwards.
 
 ## 4. Set up the camera
 
@@ -88,7 +104,7 @@ Without a USB adapter (or when the adapter has no 5 GHz) it says so and uses 2.4
 2. **FTP profile:**
    - server: `192.168.50.1`;
    - port: `21`;
-   - user `camera`, password `camera` (change them in `[FTP]` of the settings file, see section 6);
+   - user `camera`, password `camera` (change them in `[FTP server]` of the settings file, see section 6);
    - plain FTP (no SSL/TLS), **passive mode**;
    - destination folder: any; leave it empty if you can.
 3. **What to send:** JPEG only (if the camera records RAW+JPEG, send the JPEG). Choose whether the camera sends
@@ -109,9 +125,24 @@ that the card does not fill up.
 
 ## 6. Change the settings
 
-All settings are in one text file, `lps-basic.ini`, on the microSD card's **boot partition**. There are two ways to
-change it:
+All settings are in one text file, `lps-basic.ini`, on the microSD card's **boot partition**. There are three ways
+to change it:
 
+- **In a browser (smartphone, tablet, laptop):** connect to the Pi's Wi-Fi network (`LPS-Basic`) and open
+  `http://192.168.50.1`. From your home network, open the Pi's home address, shown on the start screen (for example
+  `http://192.168.1.20`). The browser asks
+  for a user name and a password: any user name, and the **Wi-Fi password** of `LPS-Basic` (or the password in
+  `[Web]`, if you set one). Quicker: scan the QR code of the start screen for the phone's network. The page shows the whole file:
+  - **Check** lists the errors, with their line numbers. Tap an error to jump to its line.
+  - **Save** checks the file first. A file with errors is **never saved**: correct the lines shown and save again.
+    The previous file is kept as `lps-basic.ini.previous`.
+  - **Defaults** loads the default settings into the editor (keeping the Wi-Fi name, the Wi-Fi password, the
+    country and the `[Web]` password). Nothing changes until you press Save.
+  - **Undo changes** throws away what you typed and shows the saved file again (only active after a change).
+  - **Restart** starts Live Photo Show Basic again: the display shows the start screen with its addresses and the
+    QR code. Useful after the show, or if something seems stuck. (Save restarts by itself.)
+
+  After a change of the Wi-Fi name or password your phone loses the connection: connect again to the new network.
 - **On a computer:** switch the Pi off, put the microSD card into your computer and open the drive called
   `bootfs`. Edit `lps-basic.ini` with a text editor (Notepad, TextEdit), save, put the card back.
 - **Over SSH:** `sudo nano /boot/firmware/lps-basic.ini`, then save with Ctrl+O, Enter and exit with Ctrl+X. You
@@ -127,18 +158,42 @@ The settings you may want to change:
 | `[AccessPoint]` | `ssid`, `password` | name and password of the Wi-Fi network for the camera |
 | `[AccessPoint]` | `band`, `channel` | `5` (channels 36, 40, 44, 48) or `2.4` (channels 1 to 13) |
 | `[AccessPoint]` | `country` | two-letter country code |
-| `[FTP]` | `user`, `password` | what the camera's FTP profile uses |
+| `[Second Wi-Fi]` | `mode`, `ssid`, `password` | the Pi's other Wi-Fi adapter: `off`, `client` (joins your home or venue Wi-Fi) or `access_point` (a second camera network at 2.4 GHz); see below |
+| `[FTP server]` | `user`, `password` | what the camera's FTP profile uses |
+| `[FTP server]` | `max_connections` | how many FTP clients may be connected at the same time (default 8) |
 | `[Transition]` | `type`, `duration_ms` | CUT, FADE, SLIDE_LEFT, SLIDE_RIGHT, SLIDE_UP, SLIDE_DOWN or RANDOM |
 | `[Display]` | `screen_rotation` | 90, 180, 270 for a screen or projector mounted turned |
 | `[Display]` | `match_screen_orientation` | turn portrait photos to fill a landscape screen |
 | `[Display]` | `background_color` | colour around the photos, e.g. `#000000` |
 | `[Display]` | `start_image` | a picture shown until the first photo arrives |
+| `[Web]` | `editor`, `port`, `password` | the settings page in the browser: on/off, port (80; if another program uses it, the next free port, shown on the start screen), its own password |
 
 Every setting is explained by comments inside the file.
 
 **Plugged into an existing network instead of its own Wi-Fi:** write `ap_wifi = external` and
 `dhcp_server = external` in `[Services]`. Leave `server_address` empty. The camera and the Pi must then be on the
 same network, and the start screen shows the Pi's address for the camera's FTP profile.
+
+**The camera uploads to a NAS (or another FTP server) instead:** write `ftp_server = external` in `[Services]` and,
+in `[Source]`, `folder = ftp://192.168.1.10/photos` (the NAS address and folder) with `remote_user` and
+`remote_password`. The Pi logs in to the NAS, checks the folder every `poll_interval_seconds` and downloads only the
+newest photo (the last 10 stay in `~/.cache/lps-basic/remote`, emptied at every start). Nothing is changed on the
+NAS. The Pi must reach the NAS: connect it to the home network with a cable, or with its built-in Wi-Fi (see
+`[Second Wi-Fi]` below).
+
+**Two Wi-Fi adapters (built-in Wi-Fi + USB adapter such as the TP-Link Archer T2U Plus / AC600):** the USB adapter
+makes the camera's network of `[AccessPoint]`; `[Second Wi-Fi]` decides what the built-in Wi-Fi does:
+
+- `mode = off` (default): it is left to Raspberry Pi OS, for example connected to the Wi-Fi network chosen when
+  the SD card was written.
+- `mode = client`: it joins the Wi-Fi network in `ssid` and `password` (your home Wi-Fi, or the venue's). Use it to
+  reach a NAS on that network, and to open the settings page from that network (the start screen shows the
+  address). To change venue, change `ssid` and `password`: no SSH needed. If the network cannot be joined (wrong
+  name or password, out of range), the start screen says so and the Pi stays on another saved network, if any.
+- `mode = access_point`: a second network for cameras at 2.4 GHz (for cameras without 5 GHz), with its own `ssid`
+  (different from `[AccessPoint]`) and `password`. The cameras on it get addresses from 192.168.51.100 to .199 and
+  use **192.168.51.1** as FTP server address (`address` changes it; `channel` 1 - 13). The start screen shows both
+  networks. The Pi then has no Wi-Fi connection to your home network: use a cable for that.
 
 ## 7. Settings errors
 
@@ -152,8 +207,9 @@ Line 52: [Transition] duration_ms = 99999 must be between 0 and 5000.
 
 Correct the file (section 6). As soon as it is saved without errors, the program starts.
 
-An error in the network sections (`[Services]`, `[AccessPoint]`, `[Network]`, `[DHCP]`) also keeps the Wi-Fi
-network off. Then correct the file on a computer.
+The browser page never saves a file with errors, so these errors can only come from a change made on a computer
+or over SSH. An error in the network sections (`[Services]`, `[AccessPoint]`, `[Second Wi-Fi]`, `[Network]`, `[DHCP server]`) also keeps
+the Wi-Fi network off. Then correct the file on a computer, or open the page from your home network.
 
 ## 8. Troubleshooting
 
@@ -164,14 +220,16 @@ network off. Then correct the file on a computer.
 | `the Wi-Fi adapter ... refused the access point settings` | Try `band = 2.4`, or another `channel`. |
 | The camera does not see the network | Check the country code. Try `band = 2.4`. Move the camera closer to the adapter's antenna. |
 | The camera is connected to the Wi-Fi but FTP fails | Check server `192.168.50.1`, port 21, user and password, passive mode, no SSL/TLS. |
-| `FTP login refused for user ...` | User or password in the camera differ from `[FTP]`. |
+| `FTP login refused for user ...` | User or password in the camera differ from `[FTP server]`. |
 | A photo does not appear | Only JPEG is shown. Photos larger than `max_megapixels` are refused. |
+| The browser page does not open | Check that the phone is on `LPS-Basic` (some phones leave a Wi-Fi without internet: allow it to stay). Type `http://`, not `https://`. The page is off when `[Web] editor = false`. Use the address of the start screen: if port 80 is busy it has a port number, for example `http://192.168.50.1:81`. |
 | Black screen, no text | Check the HDMI cable and the screen's input. The program log tells more: `journalctl -u lps-basic -u lps-basic-network -b` |
 
 ## 9. Update or remove
 
 - **Update:** download and extract the new version (section 2) and run `sudo ./setup-pi.sh` again. Your
-  settings file is kept.
+  settings are kept: the file gets the comments and the new settings of the new version, with your values (the
+  file as it was is saved as `lps-basic.ini.previous`).
 - **Remove:** `sudo ./setup-pi.sh --remove`. The settings file and the photos are kept.
 
 Live Photo Show Basic is free software under the MIT License. Copyright (c) 2026 Andrea Vivoda.

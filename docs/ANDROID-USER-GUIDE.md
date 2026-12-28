@@ -1,4 +1,4 @@
-# Live Photo Show Basic 0.1.0 for Android - user guide
+# Live Photo Show Basic 0.2.0 for Android - user guide
 
 Live Photo Show Basic shows, full screen, the newest photo that the camera sends to the phone by FTP.
 On Android the FTP server is the separate app **Camera Port**, which stores the photos in `DCIM/CameraPort`;

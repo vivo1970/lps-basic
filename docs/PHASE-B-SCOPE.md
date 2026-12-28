@@ -1,6 +1,6 @@
 # Live Photo Show Basic - Phase B scope and decisions
 
-Status: draft for approval. Phase A (Android, Windows) is released as 0.1.0.
+Status: in progress. Phase A (Android, Windows) was released as 0.1.0; 0.2.0 adds the Raspberry Pi edition.
 
 ## Phase B platforms
 
@@ -89,7 +89,9 @@ country = IT               ; two-letter country code, required by Wi-Fi rules
 
 - HEIC/HEIF on the Pi (see above), ICC/colour management, HDR.
 - Internet sharing through the Pi, several Wi-Fi networks, WPA3, radar (DFS) channels.
-- A settings UI or web UI, persistent state between runs.
+- A settings UI on the screen, persistent state between runs. (Added after the first Pi test: a settings page in
+  the browser, `lps-basic-web`, password = the Wi-Fi password or `[Web] password`; it checks the file like the
+  program and never saves a file with errors.)
 - A ready-made SD card image (possible later; first the install script).
 
 ## Open points to measure on the real Pi

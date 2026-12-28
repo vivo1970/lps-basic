@@ -7,7 +7,7 @@
 | Name | **Live Photo Show** |
 | Acronym | **LPS**: used in folder and file names (`LPS-Basic.exe`, `lps-basic.ini`, `Pictures\LPS-Basic`) and where the full name does not fit (the label under the Android icon) |
 | Edition | **Basic** (free, open source) |
-| Release | **0.1.0** |
+| Release | **0.2.0** |
 
 <img src="assets/LPS%20logo%20quadro%20256.png" width="96" alt="Live Photo Show Basic logo">
 
@@ -20,15 +20,16 @@ PC or phone screen:
 - upright according to the camera's orientation data, fitted to the screen with its original proportions;
 - transitions CUT, FADE, SLIDE_LEFT, SLIDE_RIGHT, SLIDE_UP, SLIDE_DOWN or RANDOM;
 - every setting in one commented text file, `lps-basic.ini`;
-- no Internet connection, no account, no web server.
+- no Internet connection, no account; a small settings page in the browser of your phone (Windows and Raspberry Pi,
+  protected by a password, opened with the QR code of the start screen).
 
 ## Platforms
 
 | Platform | Network for the camera | Status | Guide |
 | --- | --- | --- | --- |
-| Windows 10 / 11 | External Wi-Fi router or access point; Live Photo Show Basic runs the FTP server (and, if needed, a DHCP server) itself | 0.1, field test | [docs/WINDOWS-USER-GUIDE.md](docs/WINDOWS-USER-GUIDE.md) |
-| Android 10+ | Phone hotspot ("Router Wi-Fi") and the Camera Port FTP app | 0.1, field test | [docs/ANDROID-USER-GUIDE.md](docs/ANDROID-USER-GUIDE.md) |
-| Raspberry Pi 3B and later | Its own Wi-Fi network (USB adapter such as the TP-Link Archer T2U Plus), built-in DHCP and FTP; JPEG only | in development (0.2), not yet released | [docs/RASPBERRY-PI-USER-GUIDE.md](docs/RASPBERRY-PI-USER-GUIDE.md) |
+| Windows 10 / 11 | External Wi-Fi router or access point; Live Photo Show Basic runs the FTP server (and, if needed, a DHCP server) itself | 0.2, field test | [docs/WINDOWS-USER-GUIDE.md](docs/WINDOWS-USER-GUIDE.md) |
+| Android 10+ | Phone hotspot ("Router Wi-Fi") and the Camera Port FTP app | 0.2, field test | [docs/ANDROID-USER-GUIDE.md](docs/ANDROID-USER-GUIDE.md) |
+| Raspberry Pi 3B and later | Its own Wi-Fi network (USB adapter such as the TP-Link Archer T2U Plus), built-in DHCP and FTP; JPEG only | 0.2, first release, field test | [docs/RASPBERRY-PI-USER-GUIDE.md](docs/RASPBERRY-PI-USER-GUIDE.md) |
 | macOS, Linux (Ubuntu Studio) | | planned ([Phase B](docs/PHASE-B-SCOPE.md)) | |
 
 Ready-made files for Windows and Android: see [Download](#download).
