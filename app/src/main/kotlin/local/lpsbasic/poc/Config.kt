@@ -19,6 +19,7 @@ class IniFile private constructor() {
     private val used = HashSet<String>()
     private val known = LinkedHashMap<String, MutableList<String>>()             // everything the program asks for
     private val problems = ArrayList<Pair<Int, String>>()
+    private val renamed = HashMap<String, String>()                              // id -> the old name it was written with
 
     fun get(section: String, key: String): String? {
         val s = section.lowercase(Locale.ROOT)
@@ -54,6 +55,9 @@ class IniFile private constructor() {
     companion object {
         private const val INVALID = "\u0000invalid"
 
+        /** Settings renamed after 0.3.0 ("section.old key" -> new key): files of older versions keep working. */
+        val OLD_KEY_NAMES = mapOf("source.folder" to "location")
+
         fun parse(text: String): IniFile {
             val ini = IniFile()
             var section: String? = null
@@ -81,7 +85,11 @@ class IniFile private constructor() {
                     ini.problems.add(no to "'${if (line.length > 40) line.substring(0, 40) + "..." else line}' is not a setting (expected name = value).")
                     continue
                 }
-                val key = line.substring(0, eq).trim()
+                var key = line.substring(0, eq).trim()
+                var oldKey: String? = null
+                if (section != null && section != INVALID) {
+                    OLD_KEY_NAMES["$section.${key.lowercase(Locale.ROOT)}"]?.let { oldKey = key; key = it }
+                }
                 var value = line.substring(eq + 1).trim()
                 if (value.length >= 2 && value.first() == '"' && value.last() == '"') value = value.substring(1, value.length - 1)
                 if (section == null) { ini.problems.add(no to "'$key' is before the first [section]."); continue }
@@ -90,9 +98,13 @@ class IniFile private constructor() {
                 val sec = ini.data.getOrPut(section) { LinkedHashMap() }
                 val id = "$section.$k"
                 if (sec.containsKey(k)) {
-                    ini.problems.add(no to "[${ini.sectionNames[section]}] $key appears again (first on line ${ini.keyLines[id]}); keep one.")
+                    val first = oldKey ?: ini.renamed[id]
+                    ini.problems.add(no to if (first != null)
+                        "[${ini.sectionNames[section]}] $key and its old name $first are both set (lines ${ini.keyLines[id]} and $no); keep only $key."
+                    else "[${ini.sectionNames[section]}] $key appears again (first on line ${ini.keyLines[id]}); keep one.")
                     continue
                 }
+                oldKey?.let { ini.renamed[id] = it }
                 sec[k] = value
                 ini.keyLines[id] = no
                 ini.keyNames[id] = key
@@ -121,31 +133,31 @@ class IniFile private constructor() {
  * All settings of Live Photo Show Basic for Android. Every problem found while parsing is a blocking error ("Line n: ...");
  * the app does not play until the file is corrected.
  */
-/** Where the photos come from (chosen by [Services] ftp_server and [Source] folder). */
+/** Where the photos come from (chosen by [Services] ftp_server and [Source] location). */
 enum class SourceMode {
     /** ftp_server = builtin: the camera uploads to the app's own FTP server; photos in the app's folder. */
     BUILTIN_FTP,
-    /** ftp_server = external, folder = a phone folder such as DCIM/CameraPort (Camera Port or another FTP app). */
+    /** ftp_server = external, location = a phone folder such as DCIM/CameraPort (Camera Port or another FTP app). */
     MEDIA_FOLDER,
-    /** ftp_server = external, folder = ftp://host/path: the newest photo is downloaded from that FTP server. */
+    /** ftp_server = external, location = ftp://host/path: the newest photo is downloaded from that FTP server. */
     REMOTE_FTP
 }
 
 class Config {
     // [Source]
     var folder = ""                         // empty (built-in FTP server), MediaStore relative path, or ftp://host/path
-    var remoteHost = ""                     // folder = ftp://host[:port]/path
+    var remoteHost = ""                     // location = ftp://host[:port]/path
     var remotePort = 21
     var remotePath = "/"
     var remoteUser = ""                     // "" = anonymous
     var remotePassword = ""
-    var includeSubfolders = false
-    var extensions: List<String> = listOf("jpg", "jpeg", "heic", "heif", "hif")
+    var includeSubfolders = true
+    var extensions: List<String> = listOf("jpg", "jpeg")
     var pollIntervalSeconds = 2.0
     var showExistingAtStart = false
 
     // [Validation]
-    var stabilityMs = 300
+    var stabilityMs = 500
     var maxMegapixels = 100.0
 
     // [Display]
@@ -156,6 +168,7 @@ class Config {
     var scaleToScreen = true
     var keepAwake = true
     var showStatusText = true
+    var deviceName = ""                     // "" = the phone's name (MainActivity.deviceName)
 
     // [Transition]
     var transition = Transition.FADE
@@ -184,7 +197,7 @@ class Config {
             else -> SourceMode.MEDIA_FOLDER
         }
 
-    /** folder = ftp://... as written by the user, without user and password: ftp://host[:port]/path. */
+    /** location = ftp://... as written by the user, without user and password: ftp://host[:port]/path. */
     val remoteUrl: String
         get() = "ftp://" + remoteHost + (if (remotePort == 21) "" else ":$remotePort") + remotePath
 
@@ -194,6 +207,7 @@ class Config {
 
     companion object {
         const val FILE_NAME = "lps-basic.ini"
+        const val MAX_DEVICE_NAME = 40
 
         /** Parses the text; every entry added to [errors] is a blocking error, in file order. */
         fun parse(text: String, errors: MutableList<String>): Config {
@@ -202,7 +216,7 @@ class Config {
             val p = ArrayList<Pair<Int, String>>()
             fun add(s: String, k: String, msg: String) { p.add(ini.line(s, k) to "[$s] $k $msg") }
 
-            ini.get("Source", "folder")?.trim()?.let { c.folder = it }
+            ini.get("Source", "location")?.trim()?.let { c.folder = it }
             val schemed = Regex("^[a-z][a-z0-9+.-]*://", RegexOption.IGNORE_CASE).containsMatchIn(c.folder)
             if (schemed) parseRemote(c.folder, c, ini, p)
             ini.get("Source", "remote_user")?.let {
@@ -239,6 +253,11 @@ class Config {
             c.scaleToScreen = bool(ini, "Display", "scale_to_screen", c.scaleToScreen, p)
             c.keepAwake = bool(ini, "Display", "keep_awake", c.keepAwake, p)
             c.showStatusText = bool(ini, "Display", "show_status_text", c.showStatusText, p)
+            ini.get("Display", "device_name")?.let { v ->
+                c.deviceName = v.trim()
+                if (c.deviceName.length > MAX_DEVICE_NAME || c.deviceName.any { it.isISOControl() })
+                    err(ini, p, "Display", "device_name", "must be at most $MAX_DEVICE_NAME characters (letters, digits, spaces and symbols).")
+            }
 
             ini.get("Transition", "type")?.let { raw ->
                 val t = parseTransition(raw)
@@ -280,11 +299,11 @@ class Config {
 
             // ---- combinations that cannot work
             if (c.builtinFtpServer && c.folder.isNotEmpty())
-                add("Source", "folder", "= ${c.folder}: leave it empty with ftp_server = builtin (the photos received by the FTP server " +
+                add("Source", "location", "= ${c.folder}: leave it empty with ftp_server = builtin (the photos received by the FTP server " +
                     "of this app are stored in its own folder). For Camera Port or an ftp:// address write ftp_server = external.")
             if (!c.builtinFtpServer && c.folder.isEmpty())
-                p.add(ini.line("Services", "ftp_server").let { if (it > 0) it else ini.line("Source", "folder") } to
-                    "[Source] folder is required with ftp_server = external (DCIM/CameraPort for Camera Port, or ftp://address/folder).")
+                p.add(ini.line("Services", "ftp_server").let { if (it > 0) it else ini.line("Source", "location") } to
+                    "[Source] location is required with ftp_server = external (DCIM/CameraPort for Camera Port, or ftp://address/folder).")
             if (c.builtinFtpServer && c.ftpPort >= c.ftpPassiveFirst && c.ftpPort <= c.ftpPassiveLast)
                 add("FTP server", "port", "= ${c.ftpPort} is inside passive_ports ${c.ftpPassiveFirst}-${c.ftpPassiveLast}.")
 
@@ -318,9 +337,9 @@ class Config {
             }
         }
 
-        /** folder = ftp://host[:port][/path]: another FTP server (for example a NAS) that receives the photos. */
+        /** location = ftp://host[:port][/path]: another FTP server (for example a NAS) that receives the photos. */
         private fun parseRemote(url: String, c: Config, ini: IniFile, p: MutableList<Pair<Int, String>>) {
-            fun bad(msg: String) = err(ini, p, "Source", "folder", "= '$url': $msg")
+            fun bad(msg: String) = err(ini, p, "Source", "location", "= '$url': $msg")
             val m = Regex("^([a-z][a-z0-9+.-]*)://([^/]*)(/.*)?$", RegexOption.IGNORE_CASE).matchEntire(url)
                 ?: return bad("write the FTP server's address, for example ftp://192.168.1.10/photos.")
             val scheme = m.groupValues[1].lowercase(Locale.ROOT)
@@ -399,24 +418,28 @@ const val DEFAULT_INI = """; Live Photo Show Basic for Android - configuration f
 [Source]
 ; Where the photos come from. Three cases (ftp_server is set in [Services]):
 ;  1. ftp_server = builtin: the camera uploads to the FTP server of this app ([FTP server] section).
-;     Leave folder empty: the received photos are stored in the app's own folder
+;     Leave location empty: the received photos are stored in the app's own folder
 ;     (Android/data/com.andreavivoda.lps.basic/files/Received; removed if the app is uninstalled).
 ;  2. ftp_server = external, and another FTP app on this phone (for example Camera Port) receives the photos:
-;     folder = the folder where that app stores them, as seen by the Android media library,
+;     location = the folder where that app stores them, as seen by the Android media library,
 ;     for example DCIM/CameraPort. The app asks for photo access in this case only.
 ;  3. ftp_server = external, and the FTP server is another device, for example a NAS that receives the
-;     camera's uploads: folder = ftp:// + its address + its folder, for example
-;         folder = ftp://192.168.1.10/photos      (other port: ftp://192.168.1.10:2121/photos)
+;     camera's uploads: location = ftp:// + its address + its folder, for example
+;         location = ftp://192.168.1.10/photos      (other port: ftp://192.168.1.10:2121/photos)
 ;     with its user and password in remote_user and remote_password below. The newest photo is downloaded every
 ;     poll_interval_seconds (the last ones are kept in the app's cache; nothing is changed on the server).
-folder =
-; Case 3 only: user and password of the FTP server written in folder (empty user = anonymous login).
+; (Files of version 0.3.0 and earlier call this setting "folder": it is still read.)
+location =
+; Case 3 only: user and password of the FTP server written in location (empty user = anonymous login).
 remote_user =
 remote_password =
-; Also look into sub-folders of that folder.
-include_subfolders = false
-; File types to show (comma separated, not case sensitive). RAW files such as NEF are never shown.
-extensions = jpg, jpeg, heic, heif, hif
+; true = also the photos in sub-folders (up to 8 levels down; folders whose name starts with "." are skipped),
+;        for cameras that create folders, for example one per day or DCIM/100XXXXX;
+; false = only the photos directly in the location above.
+include_subfolders = true
+; File types to show (comma separated, not case sensitive). Also possible: heic, heif, hif (HEIC/HEIF photos).
+; RAW files such as NEF are never shown.
+extensions = jpg, jpeg
 ; How often the folder is checked, in seconds (0.5 - 60).
 poll_interval_seconds = 2
 ; false = photos already in the folder when the app starts are ignored;
@@ -426,11 +449,14 @@ show_existing_at_start = false
 
 [Validation]
 ; A file must keep the same size for this long (milliseconds, 0 - 10000) before it is read.
-stability_ms = 300
+stability_ms = 500
 ; Photos larger than this are refused (megapixels, 1 - 1000).
 max_megapixels = 100
 
 [Display]
+; Name of this device, to tell several devices apart: shown on the start screen. At most 40 characters.
+; Empty = the name of the phone (Settings > About phone).
+device_name =
 ; auto (follow the phone), landscape, portrait, landscape_reverse, portrait_reverse.
 screen_orientation = auto
 ; Photos are always shown upright according to their EXIF orientation, fitted to the screen
@@ -467,7 +493,7 @@ random_set = FADE, SLIDE_LEFT, SLIDE_RIGHT, SLIDE_UP, SLIDE_DOWN
 ap_wifi = external
 ; builtin  = the FTP server of this app receives the photos ([FTP server] section). It runs while the app is
 ;            on the screen.
-; external = Camera Port (or another FTP app) on this phone, or another FTP server such as a NAS: see [Source] folder.
+; external = Camera Port (or another FTP app) on this phone, or another FTP server such as a NAS: see [Source] location.
 ftp_server = builtin
 dhcp_server = external
 

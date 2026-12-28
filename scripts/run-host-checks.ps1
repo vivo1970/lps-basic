@@ -36,7 +36,7 @@ try {
     $test = "$root\app\src\test\kotlin\local\lpsbasic\poc\LogicChecks.kt"
     & $java -cp $compiler org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -jvm-target 17 `
         -classpath $stdlib -d $out "$main\Config.kt" "$main\ImageValidation.kt" "$main\Watcher.kt" `
-        "$main\FolderSource.kt" "$main\FtpServer.kt" "$main\FtpClient.kt" "$main\RemoteSource.kt" "$main\PhotoCleaner.kt" $test
+        "$main\FolderSource.kt" "$main\FtpServer.kt" "$main\FtpClient.kt" "$main\RemoteSource.kt" "$main\PhotoCleaner.kt" "$main\StartMotion.kt" $test
     if ($LASTEXITCODE -ne 0) { throw 'Host checks compilation failed' }
     & $java -cp "$out;$stdlib" local.lpsbasic.poc.LogicChecksKt
     if ($LASTEXITCODE -ne 0) { throw 'Host checks failed' }

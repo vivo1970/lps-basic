@@ -40,11 +40,11 @@ What you need:
 
 1. Wait one or two minutes after switching on. Log in: on the Pi with a keyboard, or from your computer with
    `ssh <user>@lps.local`. On Windows use PowerShell; type the password you chose.
-2. Download and extract the program (replace `0.3.0` with the newest version on the Releases page):
+2. Download and extract the program (replace `0.3.1` with the newest version on the Releases page):
    ```bash
-   wget https://github.com/vivo1970/lps-basic/releases/download/v0.3.0/LPS-Basic-0.3.0-linux.tar.gz
-   tar xzf LPS-Basic-0.3.0-linux.tar.gz
-   cd LPS-Basic-0.3.0-linux
+   wget https://github.com/vivo1970/lps-basic/releases/download/v0.3.1/LPS-Basic-0.3.1-linux.tar.gz
+   tar xzf LPS-Basic-0.3.1-linux.tar.gz
+   cd LPS-Basic-0.3.1-linux
    ```
    Or install the newest development version from the source:
    `sudo apt install -y git && git clone https://github.com/vivo1970/lps-basic.git && cd lps-basic/linux/setup`.
@@ -69,11 +69,11 @@ any more.
 After switching on, the screen shows the logo at the top, then (with an empty line between the lines):
 
 ```
-Live Photo Show Basic 0.3.0
+Live Photo Show Basic 0.3.1   -   <device name>
 
 Waiting for the first photo in /home/<user>/Pictures/LPS-Basic
 
-Wi-Fi network for the camera:  LPS-Basic   Password: <Wi-Fi password>   (5 GHz, channel 36, wlan1)
+Wi-Fi network for the camera:  LPS-Basic   Password: <Wi-Fi password>   (5 GHz, channel 36 chosen automatically, wlan1)
 
 DHCP server: gives the camera an address from 192.168.50.100 to 192.168.50.199
 
@@ -84,15 +84,19 @@ Settings in the browser:  http://192.168.50.1  (Wi-Fi LPS-Basic)  or  http://192
 Settings: /boot/firmware/lps-basic.ini
 ```
 
-and the contact address info@andreavivoda.com at the bottom. On the settings page in the browser the same address,
+and the contact address info@andreavivoda.com below them. On the settings page in the browser the same address,
 top right, opens the website https://www.andreavivoda.com/ (where you can also send an e-mail).
 
 Without a USB adapter (or when the adapter has no 5 GHz) it says so and uses 2.4 GHz.
 
-**QR codes** open the settings page (section 6). Bottom left, "Settings - Wi-Fi LPS-Basic": for a phone connected
-to `LPS-Basic`. Bottom right, with the Pi's address on your home network (shown only when the Pi is connected to
+**QR codes** open the settings page (section 6). On the left, "Settings - Wi-Fi LPS-Basic": for a phone connected
+to `LPS-Basic`. On the right, with the Pi's address on your home network (shown only when the Pi is connected to
 it, by cable or Wi-Fi): for a phone on your home Wi-Fi. Point the phone's camera at the code that matches the
 network the phone is on.
+
+Nothing on the start screen stands still, so that a screen that shows it for hours does not keep a mark of it
+(burn-in): the logo scrolls slowly through the band at the top, and the text and the QR codes move up and down in
+small steps with a pause between them, in opposite directions.
 
 The passwords are on the screen so that you can set up the camera without a computer. Anyone who can see the
 screen can read them: if the screen is in a public place, show a start picture over it once the camera is set up
@@ -144,11 +148,22 @@ to change it:
   - **Undo changes** throws away what you typed and shows the saved file again (only active after a change).
   - **Delete photos** deletes the photos stored by Live Photo Show Basic, to free space on the microSD card: it
     shows how many photos and how much space, and asks for confirmation. Only the program's own folders are touched:
-    the folder of the built-in FTP server (`[Source] folder`, empty = `~/Pictures/LPS-Basic`) or, with
-    `folder = ftp://...`, the cache of the downloaded photos (nothing is deleted on the NAS). Only photo files
+    the folder of the built-in FTP server (`[Source] location`, empty = `~/Pictures/LPS-Basic`) or, with
+    `location = ftp://...`, the cache of the downloaded photos (nothing is deleted on the NAS). Only photo files
     (JPEG, HEIC, RAW such as NEF, and the types in `extensions`), also in sub-folders; other files are kept. With
     `ftp_server = external` and a folder of another FTP program, nothing is deleted. Deleted photos cannot be
     recovered; the photo on the display stays until the next one arrives.
+  - **Export** saves a copy of the saved settings file: **Download to this phone or computer** (the browser's
+    downloads, for example `lps-basic-Studio-PC-20261228-113000.ini`), or **Save a copy on** the device, in the folder
+    `lps-basic-exports` next to `lps-basic.ini` (the newest 20 copies are kept). The file holds the passwords of the
+    settings: keep it safe.
+  - **Import** loads a settings file into the editor: one chosen on this phone or computer, or one of the copies saved
+    on the device. It is checked at once; nothing changes until Save & Restart. If the imported file has another
+    `[Web] password`, the browser asks for that one after saving.
+  - The bar under the title shows the **free space** where the photos are stored. Below `[Web] low_space_warning_mb`
+    (default 2048 = 2 GB, about 100 - 200 photos; 0 = off) it turns red and a warning appears over the page, with a
+    shortcut to Delete photos. The warning is shown only on this page, never on the display that the guests see.
+  - The title shows `[Display] device_name` (empty = the Pi's host name), to tell several devices apart.
 
   After a change of the Wi-Fi name or password your phone loses the connection: connect again to the new network.
 - **On a computer:** switch the Pi off, put the microSD card into your computer and open the drive called
@@ -164,7 +179,7 @@ The settings you may want to change:
 | Section | Setting | Meaning |
 |---|---|---|
 | `[AccessPoint]` | `ssid`, `password` | name and password of the Wi-Fi network for the camera |
-| `[AccessPoint]` | `band`, `channel` | `5` (channels 36, 40, 44, 48) or `2.4` (channels 1 to 13) |
+| `[AccessPoint]` | `band`, `channel` | `5` (channels 36, 40, 44, 48) or `2.4` (channels 1 to 13). `channel = auto` (the default): the least busy channel, see below |
 | `[AccessPoint]` | `country` | two-letter country code |
 | `[Second Wi-Fi]` | `mode`, `ssid`, `password` | the Pi's other Wi-Fi adapter: `off`, `client` (joins your home or venue Wi-Fi) or `access_point` (a second camera network at 2.4 GHz); see below |
 | `[FTP server]` | `user`, `password` | what the camera's FTP profile uses |
@@ -183,7 +198,7 @@ Every setting is explained by comments inside the file.
 same network, and the start screen shows the Pi's address for the camera's FTP profile.
 
 **The camera uploads to a NAS (or another FTP server) instead:** write `ftp_server = external` in `[Services]` and,
-in `[Source]`, `folder = ftp://192.168.1.10/photos` (the NAS address and folder) with `remote_user` and
+in `[Source]`, `location = ftp://192.168.1.10/photos` (the NAS address and folder) with `remote_user` and
 `remote_password`. The Pi logs in to the NAS, checks the folder every `poll_interval_seconds` and downloads only the
 newest photo (the last 10 stay in `~/.cache/lps-basic/remote`, emptied at every start). Nothing is changed on the
 NAS. The Pi must reach the NAS: connect it to the home network with a cable, or with its built-in Wi-Fi (see
@@ -200,8 +215,8 @@ makes the camera's network of `[AccessPoint]`; `[Second Wi-Fi]` decides what the
   name or password, out of range), the start screen says so and the Pi stays on another saved network, if any.
 - `mode = access_point`: a second network for cameras at 2.4 GHz (for cameras without 5 GHz), with its own `ssid`
   (different from `[AccessPoint]`) and `password`. The cameras on it get addresses from 192.168.51.100 to .199 and
-  use **192.168.51.1** as FTP server address (`address` changes it; `channel` 1 - 13). The start screen shows both
-  networks. The Pi then has no Wi-Fi connection to your home network: use a cable for that.
+  use **192.168.51.1** as FTP server address (`address` changes it; `channel` auto or 1 - 13; auto keeps away
+  from the channel of `[AccessPoint]`). The start screen shows both networks. The Pi then has no Wi-Fi connection to your home network: use a cable for that.
 
 ## 7. Settings errors
 
@@ -218,6 +233,15 @@ Correct the file (section 6). As soon as it is saved without errors, the program
 The browser page never saves a file with errors, so these errors can only come from a change made on a computer
 or over SSH. An error in the network sections (`[Services]`, `[AccessPoint]`, `[Second Wi-Fi]`, `[Network]`, `[DHCP server]`) also keeps
 the Wi-Fi network off. Then correct the file on a computer, or open the page from your home network.
+**`channel = auto`** (the default, also when `channel` is empty): every time the Wi-Fi network starts (power-on,
+Save & Restart) the Pi first listens for a few seconds to the Wi-Fi networks around it and takes the channel where
+they disturb least: the closer and stronger a network, the more it counts; at 2.4 GHz also networks on nearby
+channels and the wide (40 MHz) ones. It chooses among 1, 6 and 11 at 2.4 GHz (the channels that do not overlap) and
+36, 40, 44 and 48 at 5 GHz (no radar channels). The start screen says "chosen automatically" after the channel; the
+log has the measurements (`journalctl -u lps-basic-network | grep "Channel auto"`). If the scan fails, channel 36
+(5 GHz) or 6 (2.4 GHz) is used and the start screen says so. The choice is made at the start only: if the Wi-Fi
+around changes during the event, Save & Restart on the settings page chooses again. A number instead of `auto` fixes
+the channel.
 
 ## 8. Troubleshooting
 
@@ -226,18 +250,45 @@ the Wi-Fi network off. Then correct the file on a computer, or open the page fro
 | `Wi-Fi network not running: no Wi-Fi interface found` | Plug the USB adapter in. Without an adapter, check that the built-in Wi-Fi is not switched off. |
 | `This Wi-Fi interface has no 5 GHz: using 2.4 GHz` | The USB adapter is missing or its driver is not installed: run `sudo ./setup-pi.sh` again with the adapter plugged in. |
 | `the Wi-Fi adapter ... refused the access point settings` | Try `band = 2.4`, or another `channel`. |
+| The camera loses the connection often, photos arrive slowly | Too many networks around on the same channel: with `channel = auto` press Save & Restart on the settings page to choose again; or try the other `band`. |
 | The camera does not see the network | Check the country code. Try `band = 2.4`. Move the camera closer to the adapter's antenna. |
 | The camera is connected to the Wi-Fi but FTP fails | Check server `192.168.50.1`, port 21, user and password, passive mode, no SSL/TLS. |
 | `FTP login refused for user ...` | User or password in the camera differ from `[FTP server]`. |
 | A photo does not appear | Only JPEG is shown. Photos larger than `max_megapixels` are refused. |
 | The browser page does not open | Check that the phone is on `LPS-Basic` (some phones leave a Wi-Fi without internet: allow it to stay). Type `http://`, not `https://`. The page is off when `[Web] editor = false`. Use the address of the start screen: if port 80 is busy it has a port number, for example `http://192.168.50.1:81`. |
 | Black screen, no text | Check the HDMI cable and the screen's input. The program log tells more: `journalctl -u lps-basic -u lps-basic-network -b` |
+| The Pi restarted by itself | See [The system log](#the-system-log) below: it tells what happened before the restart. |
+
+### The system log
+
+The Pi keeps its system log across restarts (set up by `setup-pi.sh`), so after an unexpected restart you can
+still read what happened before it. Connect with SSH (or a keyboard) and type:
+
+| Command | Shows |
+|---|---|
+| `journalctl --list-boots` | Every start of the Pi kept in the log, with its first and last entry. The last entry of a start is about when it stopped. |
+| `journalctl -b -1 -e` | The end of the previous start (`-b -2` the one before, and so on). |
+| `journalctl -b -1 -p warning` | Only the warnings and errors of the previous start. |
+| `journalctl -k -b -1 \| grep -iE "voltage\|watchdog\|panic"` | Power and freeze messages of the previous start. |
+| `vcgencmd get_throttled` | `throttled=0x0`: no power problem since this start. Any other value: the power supply was too weak at some point (`0x50000` = low voltage happened). |
+
+What the end of the previous start tells:
+
+- **It ends in the middle of normal messages, with no shutdown:** the power went away for a moment. Check that
+  the cable is pushed in well and use a good power supply (the official 5.1 V 2.5 A one for a Pi 3, 5.1 V 3 A for a Pi 4).
+- **`Undervoltage detected`:** the power supply or its cable is too weak.
+- **Nothing for a while, then a new start:** the Pi froze and its watchdog restarted it after one minute.
+- **`Stopping` messages and a shutdown:** someone restarted it (`sudo reboot`, the settings page does not do this).
+
+The log stays small: the system deletes its oldest part by itself, so it never takes more than 50 MB of the card,
+always leaves 500 MB free and keeps at most 3 months. It needs no cleaning.
 
 ## 9. Update or remove
 
 - **Update:** download and extract the new version (section 2) and run `sudo ./setup-pi.sh` again. Your
   settings are kept: the file gets the comments and the new settings of the new version, with your values (the
   file as it was is saved as `lps-basic.ini.previous`).
-- **Remove:** `sudo ./setup-pi.sh --remove`. The settings file and the photos are kept.
+- **Remove:** `sudo ./setup-pi.sh --remove`. The settings file and the photos are kept. The system log goes back to
+  the Raspberry Pi OS setting (in memory only, lost at every restart).
 
 Live Photo Show Basic is free software under the MIT License. Copyright (c) 2026 Andrea Vivoda.

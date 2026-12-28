@@ -12,22 +12,25 @@ _TEMPLATE = """\
 [Source]
 ; Where the photos come from. Three cases (ftp_server is set in [Services]):
 ;  1. ftp_server = builtin: the camera uploads to the FTP server of this device ([FTP server] section).
-;     folder = where the received photos are stored.
+;     location = the folder where the received photos are stored.
 ;     Empty = the "LPS-Basic" folder inside your Pictures folder ({default_folder}).
 ;  2. ftp_server = external, and that other FTP server stores the photos on this device (another FTP program,
-;     or a mounted network share): folder = that folder, for example {folder_example}. REQUIRED.
+;     or a mounted network share): location = that folder, for example {folder_example}. REQUIRED.
 ;  3. ftp_server = external, and the FTP server is another device, for example a NAS that receives the
-;     camera's uploads: folder = ftp:// + its address + its folder, for example
-;         folder = ftp://192.168.1.10/photos      (other port: ftp://192.168.1.10:2121/photos)
+;     camera's uploads: location = ftp:// + its address + its folder, for example
+;         location = ftp://192.168.1.10/photos      (other port: ftp://192.168.1.10:2121/photos)
 ;     with its user and password in remote_user and remote_password below. The newest photo is downloaded every
 ;     poll_interval_seconds (the last ones are kept in a cache folder of this device; nothing is changed on the
 ;     server).
-folder =
-; Case 3 only: user and password of the FTP server written in folder (empty user = anonymous login).
+; (Files of version 0.3.0 and earlier call this setting "folder": it is renamed by itself.)
+location =
+; Case 3 only: user and password of the FTP server written in location (empty user = anonymous login).
 remote_user =
 remote_password =
-; Also watch the sub-folders of the folder above.
-include_subfolders = false
+; true = also the photos in sub-folders (up to 8 levels down; folders whose name starts with "." are skipped),
+;        for cameras that create folders, for example one per day or DCIM/100XXXXX;
+; false = only the photos directly in the location above.
+include_subfolders = true
 ; File types to show (comma separated, not case sensitive). JPEG only in this version{heic_note}.
 extensions = jpg, jpeg
 ; How often the folder is checked, in seconds (0.5 - 60).
@@ -47,6 +50,10 @@ stability_ms = 500
 max_megapixels = 100
 
 [Display]
+; Name of this device, to tell several devices apart: shown on the start screen, in the window title
+; (fullscreen = false) and on the settings page in the browser. At most 40 characters. Empty = the host name of
+; this device.
+device_name =
 ; true = full screen; false = normal window (useful for tests on a desktop).
 fullscreen = true
 ; primary, or the number of the screen (1 = first, 2 = second, ...).
@@ -94,7 +101,7 @@ random_set = FADE, SLIDE_LEFT, SLIDE_RIGHT, SLIDE_UP, SLIDE_DOWN
 {services_intro}
 ap_wifi = {ap}
 dhcp_server = {dhcp}
-; ftp_server = external: the photos come from another FTP server; see [Source] folder.
+; ftp_server = external: the photos come from another FTP server; see [Source] location.
 ftp_server = builtin
 ; If a needed service or the photo folder is still not working after this many seconds, before the first photo,
 ; the start screen lists the problems. 0 = never; at most 3600.
@@ -111,8 +118,10 @@ password = {ap_password}
 ; 5 (5 GHz, needs a 5 GHz USB adapter and a camera that supports it) or 2.4.
 ; The Pi's built-in Wi-Fi only supports 2.4 GHz: without the USB adapter 2.4 GHz is used automatically.
 band = 5
-; 5 GHz: 36, 40, 44 or 48. 2.4 GHz: 1 - 13. Empty = 36 (5 GHz) or 6 (2.4 GHz).
-channel = 36
+; auto = at every start the Pi listens to the Wi-Fi networks around it and takes the least busy channel
+;        (5 GHz: 36, 40, 44 or 48; 2.4 GHz: 1, 6 or 11), shown on the start screen. Empty = auto.
+; Or a fixed channel: 5 GHz: 36, 40, 44 or 48. 2.4 GHz: 1 - 13.
+channel = auto
 ; Two-letter country code (IT, DE, FR, GB, US, ...): sets the Wi-Fi rules of your country.
 country = {country}
 {second_wifi}
@@ -145,8 +154,10 @@ lease_minutes = 720
 router = self
 
 [Web]
-; Raspberry Pi only: a page to change this file from the browser of a phone or computer, with the same check
-; (a file with errors is never saved). Address: http://<server address> (http://192.168.50.1 on the Pi's Wi-Fi).
+; Settings page in the browser (Raspberry Pi only): change this file from a phone or computer, with the same
+; check (a file with errors is never saved). Address: http://<server address> (http://192.168.50.1 on the Pi's Wi-Fi).
+; true  = the page is on (protected by the password below);
+; false = no page: the settings can be changed only in this file (on the SD card, or sudo nano on the Pi).
 editor = true
 ; TCP port of the page (80 = no number needed in the address). If another program already uses it, the next
 ; free port is used (81, 82, ...) and the start screen shows the address with that port.
@@ -154,6 +165,9 @@ port = 80
 ; Password asked by the browser (any user name), 8 - 63 characters. Empty = the Wi-Fi password of [AccessPoint].
 ; With ap_wifi = external and no password here the page stays off.
 password =
+; The settings page shows the free space where the photos are stored, and a warning when it is below this many
+; megabytes (2048 = 2 GB, about 100 - 200 photos). 0 = no warning.
+low_space_warning_mb = 2048
 
 [Logging]
 ; Write lps-basic.log ({log_place}; kept small, two files of at most 1 MB).
@@ -169,7 +183,7 @@ _SECOND_WIFI = """
 ; network, this is the Pi's built-in Wi-Fi).
 ;   off          = left to Raspberry Pi OS (for example the Wi-Fi network chosen when the SD card was written)
 ;   client       = joins an existing Wi-Fi network (home, venue): to reach an FTP server or NAS on that network
-;                  ([Source] folder = ftp://...) and to open the settings page from it
+;                  ([Source] location = ftp://...) and to open the settings page from it
 ;   access_point = a second Wi-Fi network for cameras, at 2.4 GHz (for cameras without 5 GHz), with its own name
 ;                  and password; the cameras get addresses from 100 to 199 of its network
 mode = off
@@ -179,8 +193,9 @@ interface = auto
 ; access_point: name (different from [AccessPoint]) and password (8 - 63 characters) of the second network.
 ssid =
 password =
-; access_point only: 2.4 GHz channel, 1 - 13. Empty = 1 (11 if [AccessPoint] uses 2.4 GHz channels 1 - 6).
-channel =
+; access_point only: 2.4 GHz channel. auto = the least busy of 1, 6 and 11, away from [AccessPoint]
+; (empty = auto); or a fixed channel 1 - 13.
+channel = auto
 ; access_point only: this device's address on the second network; the cameras' FTP server address there.
 ; Empty = 192.168.51.1.
 address =

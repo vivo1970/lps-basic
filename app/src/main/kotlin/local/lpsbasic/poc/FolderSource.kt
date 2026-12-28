@@ -37,7 +37,9 @@ class FolderSource(private val root: File, private val cfg: Config) : CandidateS
         for (f in entries) {
             if (f.name.startsWith(".")) continue
             if (f.isDirectory) {
-                if (cfg.includeSubfolders && depth < MAX_DEPTH) collect(f, depth + 1, out)
+                if (cfg.includeSubfolders && depth < Subfolders.MAX_DEPTH) {
+                    try { collect(f, depth + 1, out) } catch (e: IOException) { }   // a sub-folder that cannot be read
+                }
                 continue
             }
             val dot = f.name.lastIndexOf('.')
@@ -52,8 +54,20 @@ class FolderSource(private val root: File, private val cfg: Config) : CandidateS
         val f = c.handle as File
         return if (f.isFile) "${f.length()}|${f.lastModified()}" else null
     }
+}
 
-    companion object {
-        private const val MAX_DEPTH = 8
+/** include_subfolders: the same limits for every photo source (as on Windows and Linux). */
+object Subfolders {
+    /** How many levels below the photo folder are watched. */
+    const val MAX_DEPTH = 8
+
+    /** MediaStore: is a file in [relativePath] (for example "DCIM/CameraPort/2026-12-28/") inside [base]
+     *  ("DCIM/CameraPort/"), at most [MAX_DEPTH] levels down and not in a folder whose name starts with "."? */
+    fun mediaPathAllowed(base: String, relativePath: String): Boolean {
+        if (!relativePath.startsWith(base, ignoreCase = true)) return false
+        val rest = relativePath.substring(base.length).trim('/')
+        if (rest.isEmpty()) return true
+        val parts = rest.split('/')
+        return parts.size <= MAX_DEPTH && parts.none { it.startsWith(".") }
     }
 }

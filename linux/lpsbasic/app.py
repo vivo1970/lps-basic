@@ -16,6 +16,7 @@ import tempfile
 import time
 
 from . import config as config_mod
+from .config import effective_device_name
 from .default_ini import default_ini
 from .info import NAME, VERSION, platform_name
 
@@ -249,7 +250,7 @@ class Session:
             signal.signal(signal.SIGUSR1, lambda *a: self.display.request_screenshot(
                 os.path.join(tempfile.gettempdir(), "lps-screen.png")))
         next_config_check = time.monotonic() + CONFIG_POLL_S
-        next_status = time.monotonic()
+        next_status = next_title = time.monotonic()
         while True:
             for ev in pygame.event.get():
                 if ev.type == pygame.QUIT or (ev.type == pygame.KEYDOWN and ev.key == pygame.K_ESCAPE):
@@ -279,6 +280,10 @@ class Session:
                     if not self.display.animating and self.watcher:
                         self.watcher.signal_idle()
 
+            if not self.cfg.fullscreen and now >= next_title:   # the addresses can change at any time
+                next_title = now + STATUS_REFRESH_S
+                self.display.set_title(self._window_title())
+
             if not self.image_shown and (self.text_dirty or now >= next_status):
                 next_status = now + STATUS_REFRESH_S
                 self.text_dirty = False
@@ -286,12 +291,13 @@ class Session:
 
             if self.display.draw() and self.watcher:
                 self.watcher.signal_idle()
-            clock.tick(60 if self.display.animating else 20)
+            # transitions in step with the screen; the moving start screen smoothly enough; otherwise little work
+            clock.tick(60 if self.display.animating else 30 if self.display.moving else 20)
 
     def _update_text(self, now):
         cfg = self.cfg
         if self.errors:
-            lines = [("%s %s" % (NAME, VERSION), "title"), ("", ""),
+            lines = [(self._title_line(), "title"), ("", ""),
                      ("The settings file has %d error%s; nothing starts until it is corrected:"
                       % (len(self.errors), "" if len(self.errors) == 1 else "s"), "problem"), ("", "")]
             for e in self.errors[:12]:
@@ -304,7 +310,7 @@ class Session:
         if not cfg.show_status_text or (cfg.start_image and self.display.current is not None):
             self.display.set_text(None)
             return
-        lines = [("%s %s" % (NAME, VERSION), "title"), ("", "")]
+        lines = [(self._title_line(), "title"), ("", "")]
         if self.source_status:
             lines.append((self.source_status, "problem"))
         else:
@@ -334,6 +340,25 @@ class Session:
             lines.append(("! " + w, "problem"))
         lines += [("", ""), ("Settings: " + self.path + ("" if self.platform == "pi" else "   (Esc = quit)"), "status")]
         self.display.set_text(lines, self._web_qr())
+
+    def _title_line(self):
+        return "%s %s   -   %s" % (NAME, VERSION, effective_device_name(self.cfg))
+
+    def _window_title(self):
+        """Window title (fullscreen = false): device name, then the addresses and ports of the FTP server and of
+        the settings page, for example "Live Photo Show Basic - Studio - FTP 192.168.50.1:21 - Web 192.168.50.1:80"."""
+        from .services import local_addresses
+        cfg = self.cfg
+        parts = [NAME, effective_device_name(cfg)]
+        if cfg.builtin_ftp_server and self.services and self.services.ftp_running:
+            addrs = local_addresses(cfg.server_address)
+            parts.append("FTP " + (", ".join("%s:%d" % (a, cfg.ftp_port) for a in addrs) or "(no network)"))
+        if self.platform == "pi" and cfg.web_editor and cfg.web_login_password():
+            urls, port, error, _ = self._web_state()
+            if not error and port:
+                parts.append("Web " + (", ".join("%s:%d" % (u.split("//", 1)[1].split(":", 1)[0], port) for u, _ in urls)
+                                       or "(no network)"))
+        return "  -  ".join(parts)
 
     def _web_state(self):
         """(addresses of the settings page, port in use, error, program using [Web] port) from the status that

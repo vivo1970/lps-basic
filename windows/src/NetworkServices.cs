@@ -196,6 +196,9 @@ namespace LpsBasic
             return list;
         }
 
+        /// <summary>True while the built-in FTP server accepts connections.</summary>
+        public bool FtpRunning { get { lock (gate) return ftp != null; } }
+
         /// <summary>Lines for the start screen.</summary>
         public List<string> StatusLines()
         {

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<title>{{TITLE}} - settings</title>
+<title>{{DEVICE}} - {{TITLE}} - settings</title>
 <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
 <link rel="apple-touch-icon" href="/icon-180.png">
 <style>
@@ -36,10 +36,38 @@
   #save { background: #1e8449; color: #fff; border-color: #1e8449; }
   #delete { color: #c0392b; border-color: #c0392b; }
   @media (prefers-color-scheme: dark) { #delete { color: #ff8a7a; border-color: #ff8a7a; } }
+  header b { color: #fff; }
+  #info { display: flex; align-items: center; gap: 6px; padding: 4px 8px; font-size: 13px; background: #8881; flex: none;
+          border-bottom: 1px solid #8884; }
+  #space { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #space.low { color: #c0392b; font-weight: bold; }
+  @media (prefers-color-scheme: dark) { #space.low { color: #ff8a7a; } }
+  #info button { flex: none; padding: 6px 10px; font-size: 13px; border-radius: 6px; border: 1px solid #8886; }
+  #overlay { position: fixed; inset: 0; background: #0009; display: flex; align-items: center; justify-content: center;
+             padding: 12px; z-index: 10; }
+  #overlay[hidden] { display: none; }
+  #overlay .box { background: Canvas; color: CanvasText; border-radius: 10px; padding: 14px 16px; width: 100%;
+                  max-width: 460px; max-height: 90%; overflow: auto; box-shadow: 0 4px 24px #0008; }
+  #overlay .box.alarm { border: 3px solid #c0392b; }
+  #overlay h3 { margin: 0 0 8px; font-size: 17px; }
+  #overlay .alarm h3 { color: #c0392b; }
+  #overlay p { margin: 0 0 12px; font-size: 14px; line-height: 1.4; }
+  #overlay .choices { display: flex; flex-direction: column; gap: 8px; }
+  #overlay .choices button { padding: 10px; font-size: 15px; border-radius: 6px; border: 1px solid #8886; text-align: left; }
+  #overlay .choices button.main { background: #1e8449; color: #fff; border-color: #1e8449; }
+  #overlay .choices button.danger { color: #c0392b; border-color: #c0392b; }
+  @media (prefers-color-scheme: dark) {
+    #overlay .choices button.danger { color: #ff8a7a; border-color: #ff8a7a; }
+    #overlay .alarm h3 { color: #ff8a7a; }
+    #overlay .box.alarm { border-color: #ff8a7a; }
+  }
 </style>
 </head>
 <body>
-<header><img src="/logo.png" alt="LPS"><div class="title">{{TITLE}} - settings<small>{{PATH}}</small></div><a href="{{WEBSITE}}" target="_blank" rel="noopener" title="{{WEBSITE}} - also to write an e-mail">{{CONTACT}}</a></header>
+<header><img src="/logo.png" alt="LPS"><div class="title"><b>{{DEVICE}}</b> - {{TITLE}} - settings<small>{{PATH}}</small></div><a href="{{WEBSITE}}" target="_blank" rel="noopener" title="{{WEBSITE}} - also to write an e-mail">{{CONTACT}}</a></header>
+<div id="info"><span id="space" title="Free space where the photos are stored">Free space: ...</span>
+  <button id="export" title="Save a copy of the settings file: on this phone or computer, or on {{DEVICE}}">Export</button>
+  <button id="import" title="Load a settings file into the editor: from this phone or computer, or a copy saved on {{DEVICE}}">Import</button></div>
 <textarea id="text" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off"></textarea>
 <div id="panel"></div>
 <nav>
@@ -49,6 +77,8 @@
   <button id="undo" title="Throw away the changes not saved yet and show the saved file again">Undo changes</button>
   <button id="delete" title="Delete the photos stored by Live Photo Show Basic, to free space">Delete photos</button>
 </nav>
+<div id="overlay" hidden><div class="box" role="dialog" aria-modal="true"></div></div>
+<input type="file" id="file" accept=".ini,.txt,text/plain" hidden>
 <script>
 // height of the area really visible (address bar and on-screen keyboard excluded), also where 100dvh is unknown
 function fit() {
@@ -113,6 +143,7 @@ document.getElementById("delete").onclick = async () => {
   const r = await fetch("/api/delete-photos", { method: "POST", headers: { "X-Requested-With": "lps-basic" } });
   let b = {}; try { b = await r.json(); } catch (e) {}
   if (r.status !== 200) { show("err", "Photos not deleted: " + (b.error || ("error " + r.status)), []); return; }
+  space();
   show(b.failed ? "err" : "ok", b.deleted + " photo" + (b.deleted === 1 ? "" : "s") + " deleted, " + size(b.bytes) + " freed." +
     (b.failed ? " " + b.failed + " could not be deleted (in use?)." : ""), []);
 };
@@ -132,6 +163,117 @@ document.getElementById("save").onclick = async () => {
   else if (r.status === 422) show("err", "Not saved. Correct " + (r.body.errors.length === 1 ? "this error" : "these " + r.body.errors.length + " errors") + " first:", r.body.errors);
   else show("err", "Not saved: " + (r.body.error || ("error " + r.status)), []);
 };
+// ---- dialogs (Export, Import, low free space)
+const overlay = document.getElementById("overlay"), box = overlay.querySelector(".box");
+const DEVICE = document.querySelector("header b").textContent;
+function closeDialog() { overlay.hidden = true; box.innerHTML = ""; }
+function dialog(title, text, choices, alarm) {
+  box.innerHTML = ""; box.className = "box" + (alarm ? " alarm" : "");
+  const h = document.createElement("h3"); h.textContent = title; box.appendChild(h);
+  for (const t of [].concat(text)) { const p = document.createElement("p"); p.textContent = t; box.appendChild(p); }
+  const list = document.createElement("div"); list.className = "choices"; box.appendChild(list);
+  for (const c of choices.concat([{ label: "Close" }])) {
+    const b = document.createElement("button"); b.textContent = c.label; if (c.cls) b.className = c.cls;
+    b.onclick = () => { closeDialog(); if (c.action) c.action(); };
+    list.appendChild(b);
+  }
+  overlay.hidden = false;
+}
+overlay.addEventListener("click", e => { if (e.target === overlay) closeDialog(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !overlay.hidden) closeDialog(); });
+
+// ---- Export: the saved settings file, to this phone/computer or as a copy on the device
+document.getElementById("export").onclick = () => {
+  dialog("Export the settings file", ["The saved file is exported" + (ta.value !== saved ? " (your changes not saved yet are not included)." : ".") +
+    " It contains the passwords of the settings: keep it safe."], [
+    { label: "Download to this phone or computer", cls: "main", action: download },
+    { label: "Save a copy on " + DEVICE + " ({{HERE}})", action: exportCopy }]);
+};
+async function download() {
+  const r = await fetch("/api/download");
+  if (r.status !== 200) { show("err", "Not exported: error " + r.status, []); return; }
+  const m = /filename="([^"]+)"/.exec(r.headers.get("Content-Disposition") || "");
+  const name = m ? m[1] : "lps-basic.ini";
+  const url = URL.createObjectURL(await r.blob());
+  const a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  show("ok", "Exported as " + name + " (see the downloads of this browser).", []);
+}
+async function exportCopy() {
+  const r = await fetch("/api/export", { method: "POST", headers: { "X-Requested-With": "lps-basic" } });
+  let b = {}; try { b = await r.json(); } catch (e) {}
+  if (r.status !== 200) { show("err", "Copy not saved: " + (b.error || ("error " + r.status)), []); return; }
+  show("ok", "Copy saved on " + DEVICE + ": " + b.name + " (in " + b.folder + ").", []);
+}
+
+// ---- Import: into the editor (nothing is saved until Save & Restart)
+function webPassword(text) {
+  let sec = "";
+  for (const line of text.split(/\r?\n/)) {
+    const t = line.trim(), m = /^\[(.*)\]$/.exec(t);
+    if (m) { sec = m[1].trim().toLowerCase(); continue; }
+    const kv = /^([^=;#]+)=(.*)$/.exec(t);
+    if (kv && sec === "web" && kv[1].trim().toLowerCase() === "password") return kv[2].trim().replace(/^"(.*)"$/, "$1");
+  }
+  return "";
+}
+async function imported(name, text) {
+  const before = webPassword(saved);
+  ta.value = text.replace(/^\uFEFF/, ""); changed();
+  const r = await api("/api/check", ta.value);
+  const pw = webPassword(ta.value) !== before && webPassword(ta.value)
+    ? " This file has another settings page password: after Save & Restart the browser asks for it." : "";
+  if (r.body.errors && r.body.errors.length)
+    show("err", "Imported " + name + " (not saved yet). Correct these errors, then Save & Restart." + pw, r.body.errors);
+  else show("ok", "Imported " + name + " (not saved yet): no errors. Press Save & Restart to use it." + pw, []);
+}
+function replaceOk() { return ta.value === saved || confirm("Replace your changes not saved yet with the imported file?"); }
+const fileInput = document.getElementById("file");
+fileInput.onchange = () => {
+  const f = fileInput.files[0]; fileInput.value = "";
+  if (!f) return;
+  if (f.size > 512 * 1024) { show("err", f.name + " is too large for a settings file.", []); return; }
+  const rd = new FileReader();
+  rd.onload = () => { if (replaceOk()) imported(f.name, String(rd.result)); };
+  rd.onerror = () => show("err", "Cannot read " + f.name + ".", []);
+  rd.readAsText(f);
+};
+document.getElementById("import").onclick = async () => {
+  const r = await api("/api/exports");
+  const files = (r.body && r.body.files) || [];
+  const choices = [{ label: "Choose a file on this phone or computer...", cls: "main", action: () => fileInput.click() }];
+  for (const f of files) choices.push({ label: "Copy on " + DEVICE + ": " + f.time + "  (" + f.name + ")", action: async () => {
+    if (!replaceOk()) return;
+    const c = await api("/api/exports/" + encodeURIComponent(f.name));
+    if (c.status !== 200) { show("err", "Cannot read " + f.name + ": " + (c.body.error || ("error " + c.status)), []); return; }
+    imported(f.name, c.body.text || "");
+  } });
+  dialog("Import a settings file", ["The file is loaded into the editor and checked. Nothing is saved until you press Save & Restart." +
+    (files.length ? "" : " No copies are saved on " + DEVICE + " yet (Export > Save a copy).")], choices);
+};
+
+// ---- free space where the photos are stored; a warning below [Web] low_space_warning_mb
+const spaceEl = document.getElementById("space");
+let warned = false;
+async function space() {
+  let r; try { r = await api("/api/space"); } catch (e) { return; }
+  const s = r.body || {};
+  if (r.status !== 200 || s.error || s.free < 0) { spaceEl.textContent = "Free space: unknown" + (s.error ? " (" + s.error + ")" : ""); return; }
+  const low = s.warn > 0 && s.free < s.warn;
+  spaceEl.textContent = (low ? "Low space! " : "") + "Free space: " + size(s.free) + (s.total > 0 ? " of " + size(s.total) : "") + "  (" + s.folder + ")";
+  spaceEl.className = low ? "low" : "";
+  if (low && !warned && overlay.hidden) {
+    warned = true;
+    dialog("Little free space on " + DEVICE, ["Only " + size(s.free) + " free" + (s.total > 0 ? " of " + size(s.total) : "") + " where the photos are stored (" +
+      s.folder + "). The warning starts below " + size(s.warn) + " ([Web] low_space_warning_mb).",
+      "When the disk is full, new photos from the camera cannot be received. Free space with Delete photos, or delete other files on " + DEVICE + "."],
+      [{ label: "Delete photos...", cls: "danger", action: () => document.getElementById("delete").click() }], true);
+  }
+  if (!low) warned = false;          // warn again if it gets low again later
+}
+space();
+setInterval(space, 60000);
+
 window.addEventListener("beforeunload", e => { if (ta.value !== saved) { e.preventDefault(); e.returnValue = ""; } });
 load("Settings loaded. Change them, then Save & Restart.");
 </script>

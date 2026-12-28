@@ -277,8 +277,8 @@ class RemoteSource(
         fun describe(e: Exception): String = when (e) {
             is LoginRefusedException, is FolderNotFoundException -> e.message ?: ""
             is ConnectException -> "connection refused (is the FTP service of that device switched on? check the port)"
-            is UnknownHostException -> "unknown server name (check the address in [Source] folder)"
-            is SocketTimeoutException -> "no answer (check the address in [Source] folder and that this phone is on the same network)"
+            is UnknownHostException -> "unknown server name (check the address in [Source] location)"
+            is SocketTimeoutException -> "no answer (check the address in [Source] location and that this phone is on the same network)"
             is NoRouteToHostException -> "not reachable from this phone's network"
             is FtpReplyException -> "the server answered: ${e.message?.trim()}"
             else -> e.message ?: e.toString()

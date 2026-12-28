@@ -186,14 +186,37 @@ namespace LpsBasic
             onStatus(s);
         }
 
+        /// <summary>include_subfolders: how many levels below the photo folder are watched (as on Android and Linux).</summary>
+        public const int MaxSubfolderDepth = 8;
+
         private List<FileCandidate> Scan()
         {
             DirectoryInfo dir = new DirectoryInfo(cfg.SourceFolder);
             if (!dir.Exists) throw new DirectoryNotFoundException("'" + cfg.SourceFolder + "' not found");
-            SearchOption opt = cfg.IncludeSubfolders ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly;
             List<FileCandidate> list = new List<FileCandidate>();
-            foreach (FileInfo fi in dir.EnumerateFiles("*", opt))
+            Collect(dir, 0, list);
+            return list;
+        }
+
+        /// <summary>Photos of one folder and (include_subfolders) of its sub-folders. Names starting with "." (hidden,
+        /// such as uploads in progress), links to other folders and sub-folders that cannot be read are skipped.</summary>
+        private void Collect(DirectoryInfo dir, int depth, List<FileCandidate> list)
+        {
+            foreach (FileSystemInfo item in dir.EnumerateFileSystemInfos())
             {
+                if (item.Name.StartsWith(".")) continue;
+                DirectoryInfo sub = item as DirectoryInfo;
+                if (sub != null)
+                {
+                    if (!cfg.IncludeSubfolders || depth >= MaxSubfolderDepth || (sub.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+                    try { Collect(sub, depth + 1, list); }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
+                    catch (System.Security.SecurityException) { }
+                    continue;
+                }
+                FileInfo fi = item as FileInfo;
+                if (fi == null) continue;
                 string ext = fi.Extension;
                 if (ext.Length < 2) continue;
                 if (!cfg.Extensions.Contains(ext.Substring(1).ToLowerInvariant())) continue;
@@ -211,7 +234,6 @@ namespace LpsBasic
                 }
                 list.Add(c);
             }
-            return list;
         }
     }
 }

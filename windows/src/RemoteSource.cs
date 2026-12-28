@@ -168,13 +168,13 @@ namespace LpsBasic
                 switch (se.SocketErrorCode)
                 {
                     case SocketError.ConnectionRefused: return "connection refused (is the FTP service of that device switched on? check the port)";
-                    case SocketError.HostNotFound: case SocketError.NoData: return "unknown server name (check the address in [Source] folder)";
-                    case SocketError.TimedOut: return "no answer (check the address in [Source] folder and that this PC is on the same network)";
+                    case SocketError.HostNotFound: case SocketError.NoData: return "unknown server name (check the address in [Source] location)";
+                    case SocketError.TimedOut: return "no answer (check the address in [Source] location and that this PC is on the same network)";
                     case SocketError.HostUnreachable: case SocketError.NetworkUnreachable: return "not reachable from this PC's network";
                 }
                 return se.Message;
             }
-            if (ex is TimeoutException) return "no answer (check the address in [Source] folder and that this PC is on the same network)";
+            if (ex is TimeoutException) return "no answer (check the address in [Source] location and that this PC is on the same network)";
             if (ex is FtpReplyException) return "the server answered: " + ex.Message.Trim();
             IOException io = ex as IOException;
             if (io != null && io.InnerException is SocketException) return Describe(io.InnerException);

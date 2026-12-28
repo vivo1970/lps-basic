@@ -30,7 +30,7 @@ class Config:
         self.remote_path = "/"
         self.remote_user = ""               # empty = anonymous
         self.remote_password = ""
-        self.include_subfolders = False
+        self.include_subfolders = True
         self.extensions = list(SUPPORTED_EXTENSIONS)
         self.poll_interval_seconds = 2.0
         self.show_existing_at_start = False
@@ -51,6 +51,7 @@ class Config:
         self.keep_awake = True
         self.start_image = ""
         self.show_status_text = True
+        self.device_name = ""          # "" = the host name of this device (see effective_device_name)
         self.heic_orientation = "wic"       # read for compatibility with Windows files; not used
         self.window_width = 1280
         self.window_height = 720
@@ -68,14 +69,16 @@ class Config:
         self.ap_ssid = "LPS-Basic"
         self.ap_password = ""
         self.ap_band = "5"                  # "5" or "2.4"
-        self.ap_channel = 36
+        self.ap_channel = 36                # fixed channel, or the fallback of auto when the scan fails
+        self.ap_channel_auto = True         # channel = auto: the least busy channel, from a scan at every start
         self.ap_country = "IT"
         # [Second Wi-Fi] (Raspberry Pi): the Wi-Fi adapter that [AccessPoint] does not use
         self.wifi2_mode = "off"             # off (left to the system), client, access_point
         self.wifi2_interface = "auto"
         self.wifi2_ssid = ""
         self.wifi2_password = ""
-        self.wifi2_channel = 1              # access_point: 2.4 GHz channel
+        self.wifi2_channel = 1              # access_point: 2.4 GHz channel (fallback of auto)
+        self.wifi2_channel_auto = True
         self.wifi2_address = ""             # access_point: this device's address on that network
         # [Network]
         self.server_address = ""
@@ -94,6 +97,7 @@ class Config:
         # [Web] (Raspberry Pi: settings editor in the browser)
         self.web_editor = True
         self.web_port = 80
+        self.low_space_warning_mb = 2048   # the settings page warns below this free space; 0 = never
         self.web_password = ""              # empty = the Wi-Fi password of [AccessPoint]
         # [Logging]
         self.log_file = True
@@ -141,7 +145,7 @@ def parse(text, platform, errors):
     where = platform_label(platform)
 
     # ---- Source
-    folder = (ini.get("Source", "folder") or "").strip()
+    folder = (ini.get("Source", "location") or "").strip()
     if re.match(r"^[a-z][a-z0-9+.-]*://", folder, re.I):
         c.source_folder = folder
         _parse_remote(folder, c, ck)
@@ -215,6 +219,12 @@ def parse(text, platform, errors):
     c.keep_awake = ck.bool("Display", "keep_awake", c.keep_awake)
     c.start_image = _expand(ini.get("Display", "start_image") or "")
     c.show_status_text = ck.bool("Display", "show_status_text", c.show_status_text)
+    dn = ini.get("Display", "device_name")
+    if dn is not None:
+        c.device_name = dn.strip()
+        if len(c.device_name) > MAX_DEVICE_NAME or any(ord(ch) < 32 or ord(ch) == 127 for ch in c.device_name):
+            ck.add("Display", "device_name", "must be at most %d characters (letters, digits, spaces and symbols)."
+                   % MAX_DEVICE_NAME)
     c.heic_orientation = ck.choice("Display", "heic_orientation", c.heic_orientation, ["wic", "exif", "none"])
     c.window_width = ck.int("Display", "window_width", c.window_width, 320, 7680)
     c.window_height = ck.int("Display", "window_height", c.window_height, 240, 4320)
@@ -292,9 +302,9 @@ def parse(text, platform, errors):
             ck.add("AccessPoint", "password", "must be 8 to 63 characters (letters, digits and symbols, no accented letters).")
     c.ap_band = ck.choice("AccessPoint", "band", c.ap_band, ["5", "2.4"])
     ch = ini.get("AccessPoint", "channel")
-    if ch is None or not ch.strip():
-        c.ap_channel = 36 if c.ap_band == "5" else 6
-    else:
+    c.ap_channel = 36 if c.ap_band == "5" else 6
+    if ch is not None and ch.strip() and ch.strip().lower() != "auto":
+        c.ap_channel_auto = False
         try:
             n = int(ch.strip())
         except ValueError:
@@ -303,9 +313,9 @@ def parse(text, platform, errors):
         if n in valid:
             c.ap_channel = n
         elif c.ap_band == "5":
-            ck.add("AccessPoint", "channel", "= '%s' is not valid for band = 5 (36, 40, 44 or 48)." % ch)
+            ck.add("AccessPoint", "channel", "= '%s' is not valid for band = 5 (auto, 36, 40, 44 or 48)." % ch)
         else:
-            ck.add("AccessPoint", "channel", "= '%s' is not valid for band = 2.4 (1 to 13)." % ch)
+            ck.add("AccessPoint", "channel", "= '%s' is not valid for band = 2.4 (auto, or 1 to 13)." % ch)
     country = ini.get("AccessPoint", "country")
     if country is not None:
         v = country.strip().upper()
@@ -363,6 +373,7 @@ def parse(text, platform, errors):
     # ---- Web
     c.web_editor = ck.bool("Web", "editor", c.web_editor)
     c.web_port = ck.int("Web", "port", c.web_port, 1, 65535)
+    c.low_space_warning_mb = ck.int("Web", "low_space_warning_mb", c.low_space_warning_mb, 0, 10000000)
     wp = ini.get("Web", "password")
     if wp is not None:
         c.web_password = wp
@@ -375,10 +386,10 @@ def parse(text, platform, errors):
 
     # ---- combinations that cannot work
     if not c.builtin_ftp_server and not c.source_folder:
-        ck.add("Source", "folder", "is required with ftp_server = external (the folder where the other FTP server "
+        ck.add("Source", "location", "is required with ftp_server = external (the folder where the other FTP server "
                                    "stores the photos).", ini.line("Services", "ftp_server"))
     if c.builtin_ftp_server and c.remote_source:
-        ck.add("Source", "folder", "= %s needs ftp_server = external: the photos are downloaded from that FTP server, "
+        ck.add("Source", "location", "= %s needs ftp_server = external: the photos are downloaded from that FTP server, "
                                    "the camera does not upload to this device." % c.source_folder)
     if c.builtin_dhcp_server and not c.server_address:
         ck.add("Services", "dhcp_server", "= builtin needs [Network] server_address.")
@@ -466,10 +477,10 @@ def _parse_wifi2(ini, ck, c, platform):
     if c.wifi2_ssid and c.wifi2_ssid == c.ap_ssid:
         ck.add(S, "ssid", "= %s is already the name of [AccessPoint]: choose another name, so that you can tell "
                           "the two networks apart." % c.wifi2_ssid)
-    if ch is None or not ch.strip():
-        # away from [AccessPoint] when that one is on 2.4 GHz too
-        c.wifi2_channel = 11 if c.ap_band == "2.4" and c.ap_channel <= 6 else 1
-    else:
+    # fallback of auto: away from [AccessPoint] when that one is on 2.4 GHz too
+    c.wifi2_channel = 11 if c.ap_band == "2.4" and c.ap_channel <= 6 else 1
+    if ch is not None and ch.strip() and ch.strip().lower() != "auto":
+        c.wifi2_channel_auto = False
         try:
             n = int(ch.strip())
         except ValueError:
@@ -477,7 +488,7 @@ def _parse_wifi2(ini, ck, c, platform):
         if 1 <= n <= 13:
             c.wifi2_channel = n
         else:
-            ck.add(S, "channel", "= '%s' is not valid: 1 to 13 (the second network uses 2.4 GHz)." % ch)
+            ck.add(S, "channel", "= '%s' is not valid: auto, or 1 to 13 (the second network uses 2.4 GHz)." % ch)
     c.wifi2_address = address or DEFAULT_WIFI2_ADDRESS
     last = int(c.wifi2_address.rsplit(".", 1)[1])
     if last in (0, 255) or 100 <= last <= 199:
@@ -516,11 +527,11 @@ def _parse_remote(url, c, ck):
     m = re.match(r"^([a-z][a-z0-9+.-]*)://([^/]*)(/.*)?$", url, re.I)
     scheme, hostport, path = m.group(1).lower(), m.group(2), m.group(3) or "/"
     if scheme != "ftp":
-        ck.add("Source", "folder", "= '%s': only ftp:// addresses are supported (plain FTP, as used by cameras and "
+        ck.add("Source", "location", "= '%s': only ftp:// addresses are supported (plain FTP, as used by cameras and "
                                    "NAS FTP services), or a folder of this device." % url)
         return
     if "@" in hostport:
-        ck.add("Source", "folder", "= '%s': write the user and the password in remote_user and remote_password, "
+        ck.add("Source", "location", "= '%s': write the user and the password in remote_user and remote_password, "
                                    "not in the address (ftp://192.168.1.10/folder)." % url)
         return
     host, port = hostport, 21
@@ -528,16 +539,16 @@ def _parse_remote(url, c, ck):
         host, _, ptext = hostport.rpartition(":")
         port = int(ptext) if ptext.isdigit() else 0
         if not 1 <= port <= 65535:
-            ck.add("Source", "folder", "= '%s': the port after ':' must be a number 1-65535." % url)
+            ck.add("Source", "location", "= '%s': the port after ':' must be a number 1-65535." % url)
             return
     if not re.fullmatch(r"[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?", host):
-        ck.add("Source", "folder", "= '%s': write the FTP server's address, for example ftp://192.168.1.10/photos." % url)
+        ck.add("Source", "location", "= '%s': write the FTP server's address, for example ftp://192.168.1.10/photos." % url)
         return
     if re.fullmatch(r"[\d.]+", host):
         try:
             host = str(ipaddress.IPv4Address(host))
         except ValueError:
-            ck.add("Source", "folder", "= '%s': '%s' is not a valid IPv4 address." % (url, host))
+            ck.add("Source", "location", "= '%s': '%s' is not a valid IPv4 address." % (url, host))
             return
     c.remote_host, c.remote_port = host, port
     c.remote_path = "/" + "/".join(s for s in path.split("/") if s)
@@ -550,6 +561,17 @@ def _expand(path):
 
 def _ip(text):
     return int(ipaddress.IPv4Address(text))
+
+
+MAX_DEVICE_NAME = 40
+
+
+def effective_device_name(cfg):
+    """[Display] device_name, or the host name of this device when it is empty."""
+    if cfg.device_name:
+        return cfg.device_name
+    import socket
+    return socket.gethostname() or "device"
 
 
 class _Checker:

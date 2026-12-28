@@ -12,9 +12,11 @@ Two ways of drawing:
 import logging
 import os
 import random
+import time
 
 import pygame
 
+from . import motion
 from .imaging import Canvas
 from .info import CONTACT
 
@@ -77,6 +79,9 @@ class _GpuBackend:
     def present(self):
         self.renderer.present()
 
+    def set_title(self, title):
+        self.window.title = title
+
     def screenshot(self, path):
         pygame.image.save(self.renderer.to_surface(), path)
 
@@ -98,6 +103,9 @@ class _SoftwareBackend:
 
     def image(self, surface):
         return surface.convert_alpha() if surface.get_flags() & pygame.SRCALPHA else surface.convert()
+
+    def set_title(self, title):
+        pygame.display.set_caption(title)
 
     def clear(self, color):
         self.screen.fill(color)
@@ -169,7 +177,8 @@ class Display:
         self.font = _font(self.font_size)
         self.current = None      # image shown (screen size)
         self.previous = None
-        self.overlay = None      # text image (screen size, transparent) or None
+        self.overlay = None      # start screen: [(image, kind, x, y, w, h, area_top, area_height)] in stage pixels
+        self._motion_t0 = None   # when the start screen appeared (its movement goes on across text updates)
         self.transition = None   # (type, start_ms, duration_ms)
         self._frames = 0
         self.shot_request = None  # path: picture of the next frame (support: kill -USR1 <pid>)
@@ -193,6 +202,7 @@ class Display:
         self.previous = self.current
         self.current = image
         self.overlay = None
+        self._motion_t0 = None
         if t == "CUT" or self.cfg.transition_ms <= 0:
             self.transition = None
             self.previous = None
@@ -204,6 +214,11 @@ class Display:
     @property
     def animating(self):
         return self.transition is not None
+
+    @property
+    def moving(self):
+        """The start screen is shown: it moves all the time (against burn-in), so every frame is drawn."""
+        return self.overlay is not None
 
     def _choose_transition(self):
         if self.cfg.transition != "RANDOM":
@@ -221,7 +236,7 @@ class Display:
 
     def draw(self):
         """Draws one frame if needed. Returns True when a running transition has just finished."""
-        if not self.dirty and self.transition is None:
+        if not self.dirty and self.transition is None and self.overlay is None:
             return False
         finished = False
         b = self.backend
@@ -254,7 +269,7 @@ class Display:
         elif self.current is not None:
             b.draw(self.current, 0, 0)
         if self.overlay is not None:
-            b.draw(self.overlay, 0, 0)
+            self._draw_start(b)
         if self.shot_request:
             path, self.shot_request = self.shot_request, None
             try:
@@ -267,33 +282,38 @@ class Display:
             self.dirty = False
         return finished
 
+    def set_title(self, title):
+        """Window title (fullscreen = false; its colours are chosen by the desktop, not by the program)."""
+        try:
+            self.backend.set_title(title)
+        except (AttributeError, pygame.error):
+            pass
+
     def set_text(self, lines, qrs=()):
         """Text on the start screen: list of (text, kind) with kind 'title', 'status', 'problem' or ''. None hides it.
-        Lines are shown with one empty line between them (empty entries are ignored), the logo above them and
-        the contact address at the bottom. qrs: [(rows of booleans, caption)]: one QR code in the bottom right corner, a
-        second one in the bottom left corner."""
+        Lines are shown with one empty line between them (empty entries are ignored) and the contact address below
+        them; the logo in a band at the top. qrs: [(rows of booleans, caption)]: one QR code on the right, a second one
+        on the left. Everything moves (motion.py): the logo through its band, the text and the QR codes up and down."""
         if lines is None:
             if self.overlay is not None:
                 self.overlay = None
+                self._motion_t0 = None
                 self.dirty = True
             return
         sw, sh = self.canvas.stage
-        stage = pygame.Surface((sw, sh), pygame.SRCALPHA)
         line_h = self.font.get_linesize()
         edge = max(16, sh // 30)
+        parts = []
         top = edge
         logo = self._logo(max(48, sh // 7))
         if logo is not None:
-            stage.blit(logo, ((sw - logo.get_width()) // 2, top))
+            parts.append(self._part(logo, "logo", 0, top, 0, sw))
             top += logo.get_height() + edge // 2
-        contact = self.font.render(CONTACT, True, STATUS_COLOR)
-        bottom = sh - edge - contact.get_height()
-        stage.blit(contact, ((sw - contact.get_width()) // 2, bottom))
-        bottom -= edge // 2
+        bottom = sh - edge
         rendered = []            # rendered parts; None = empty line between two lines
         max_w = sw - 2 * max(40, sw // 30)
         qrs = list(qrs or [])[:2]
-        if qrs:     # the text stays between the QR codes in the corners
+        if qrs:     # the text stays between the QR codes at the sides
             max_w = min(max_w, sw - 2 * (min(sw, sh) // 4 + 2 * max(20, min(sw, sh) // 30)))
         for text, kind in lines:
             if not text:
@@ -303,18 +323,52 @@ class Display:
                 rendered.append(None)
             for part in _wrap(self.font, text, max_w):
                 rendered.append(self.font.render(part, True, color))
-        total = line_h * len(rendered)
-        y = max(top, top + (bottom - top - total) // 2)
+        contact = self.font.render(CONTACT, True, STATUS_COLOR)
+        block = pygame.Surface((sw, line_h * len(rendered) + edge // 2 + contact.get_height()), pygame.SRCALPHA)
+        y = 0
         for r in rendered:
             if r is not None:
-                stage.blit(r, ((sw - r.get_width()) // 2, y))
+                block.blit(r, ((sw - r.get_width()) // 2, y))
             y += line_h
+        block.blit(contact, ((sw - contact.get_width()) // 2, y + edge // 2))
+        parts.append(self._part(block, "text", 0, 0, top, bottom - top))
+        margin = max(20, min(sw, sh) // 30)
         for i, (rows, caption) in enumerate(qrs):
-            self._draw_qr(stage, rows, caption, right=(i == len(qrs) - 1))
-        if self.cfg.screen_rotation:
-            stage = pygame.transform.rotate(stage, -self.cfg.screen_rotation)
-        self.overlay = self.backend.image(stage)
+            img = self._qr(rows, caption)
+            x = sw - margin - img.get_width() if i == len(qrs) - 1 else margin
+            parts.append(self._part(img, "qr", x, 0, top, sh - margin - top))
+        if self._motion_t0 is None:
+            self._motion_t0 = time.monotonic()
+        self.overlay = parts
         self.dirty = True
+
+    def _part(self, surface, kind, x, y, area_top, area):
+        """One element of the start screen; turned with the screen (screen_rotation), placed when drawn.
+        logo: x moves, y fixed (area = width of its band); text, qr: x fixed, y moves within area_top .. + area."""
+        w, h = surface.get_size()
+        if self.cfg.screen_rotation:
+            surface = pygame.transform.rotate(surface, -self.cfg.screen_rotation)
+        return (self.backend.image(surface), kind, x, y, w, h, area_top, area)
+
+    def start_positions(self, t):
+        """Top-left corners in stage pixels of the start screen elements t seconds after it appeared."""
+        f = motion.vertical_fraction(t)
+        out = []
+        for _img, kind, x, y, w, h, area_top, area in self.overlay or ():
+            if kind == "logo":
+                out.append((round(motion.logo_x(t, area, w)), y))
+            elif kind == "text":
+                out.append((x, round(area_top + motion.offset(f, area, h))))
+            else:   # QR codes: the other way
+                out.append((x, round(area_top + motion.offset(1.0 - f, area, h))))
+        return out
+
+    def _draw_start(self, b):
+        t = time.monotonic() - (self._motion_t0 or time.monotonic())
+        sw, sh = self.canvas.stage
+        for part, (x, y) in zip(self.overlay, self.start_positions(t)):
+            img, _kind, _x, _y, w, h = part[:6]
+            b.draw(img, *_to_screen(x, y, w, h, sw, sh, self.cfg.screen_rotation))
 
     def _logo(self, height):
         """The logo scaled to the given height (kept between calls), or None when the file is missing."""
@@ -333,24 +387,25 @@ class Display:
         self._logo_cache = (height, img)
         return img
 
-    def _draw_qr(self, stage, rows, caption, right=True):
-        """Dark modules on a white square with the 4-module quiet zone that phones need, caption above it;
-        in the bottom right (or left) corner."""
-        sw, sh = stage.get_size()
+    def _qr(self, rows, caption):
+        """Dark modules on a white square with the 4-module quiet zone that phones need, the caption above it."""
+        sw, sh = self.canvas.stage
         n = len(rows) + 8
         scale = max(2, min(sw, sh) // 4 // n)
         side = n * scale
-        margin = max(20, min(sw, sh) // 30)
-        x0, y0 = (sw - margin - side if right else margin), sh - margin - side
-        stage.fill((255, 255, 255), (x0, y0, side, side))
+        r = self.font.render(caption, True, STATUS_COLOR) if caption else None
+        cap_h = r.get_height() + 4 if r is not None else 0
+        width = max(side, r.get_width() if r is not None else 0)
+        img = pygame.Surface((width, cap_h + side), pygame.SRCALPHA)
+        x0 = (width - side) // 2
+        img.fill((255, 255, 255), (x0, cap_h, side, side))
         for y, row in enumerate(rows):
             for x, dark in enumerate(row):
                 if dark:
-                    stage.fill((0, 0, 0), (x0 + (x + 4) * scale, y0 + (y + 4) * scale, scale, scale))
-        if caption:
-            r = self.font.render(caption, True, STATUS_COLOR)
-            x = min(max(margin // 2, x0 + (side - r.get_width()) // 2), sw - margin // 2 - r.get_width())
-            stage.blit(r, (x, y0 - r.get_height() - 4))
+                    img.fill((0, 0, 0), (x0 + (x + 4) * scale, cap_h + (y + 4) * scale, scale, scale))
+        if r is not None:
+            img.blit(r, ((width - r.get_width()) // 2, 0))
+        return img
 
     def request_screenshot(self, path):
         """Picture of the screen, taken while the next frame is drawn."""
@@ -365,6 +420,18 @@ class Display:
         self.current = self.previous = self.overlay = None
         self.backend.close()
         pygame.display.quit()
+
+
+def _to_screen(x, y, w, h, sw, sh, rotation):
+    """Top-left corner on the screen of a w x h element at (x, y) of the sw x sh stage, turned by rotation (clockwise)."""
+    r = rotation % 360
+    if r == 90:
+        return sh - y - h, x
+    if r == 180:
+        return sw - x - w, sh - y - h
+    if r == 270:
+        return y, sw - x - w
+    return x, y
 
 
 def _font(size):

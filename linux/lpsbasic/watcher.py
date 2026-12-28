@@ -13,6 +13,7 @@ log = logging.getLogger("lps")
 
 MAX_TRIES_PER_TICK = 4
 INCOMPLETE_GIVE_UP_S = 60.0
+MAX_SUBFOLDER_DEPTH = 8       # include_subfolders: how many levels below the photo folder (as on Windows and Android)
 
 
 class Watcher:
@@ -142,15 +143,22 @@ class Watcher:
             raise FileNotFoundError(2, "'%s' not found" % folder)
         exts = set(self.cfg.extensions)
         result = []
-        stack = [folder]
+        stack = [(folder, 0)]
         while stack:
-            d = stack.pop()
-            with os.scandir(d) as it:
+            d, depth = stack.pop()
+            try:
+                it = os.scandir(d)
+            except OSError:
+                if d == folder:
+                    raise
+                continue  # a sub-folder that cannot be read
+            with it:
                 for e in it:
                     try:
                         if e.is_dir(follow_symlinks=False):
-                            if self.cfg.include_subfolders and not e.name.startswith("."):
-                                stack.append(e.path)
+                            if (self.cfg.include_subfolders and depth < MAX_SUBFOLDER_DEPTH
+                                    and not e.name.startswith(".")):
+                                stack.append((e.path, depth + 1))
                             continue
                         if e.name.startswith("."):
                             continue  # hidden files, including the FTP server's uploads in progress

@@ -8,8 +8,8 @@ using System.Windows.Threading;
 
 [assembly: AssemblyTitle("Live Photo Show Basic")]
 [assembly: AssemblyProduct("Live Photo Show Basic")]
-[assembly: AssemblyVersion("0.3.0.0")]
-[assembly: AssemblyFileVersion("0.3.0.0")]
+[assembly: AssemblyVersion("0.3.1.0")]
+[assembly: AssemblyFileVersion("0.3.1.0")]
 
 namespace LpsBasic
 {
@@ -17,11 +17,55 @@ namespace LpsBasic
     {
         public const string DefaultConfigName = "lps-basic.ini";
 
+        /// <summary>Used by the installer: creates the settings file (with its own settings page password) if it is
+        /// missing, then exits without opening a window.</summary>
+        public const string CreateConfigOption = "--create-config";
+
+        /// <summary>The settings file used when none is given on the command line.</summary>
+        public static string DefaultConfigPath(string exeDir)
+        {
+            return DefaultConfigPath(exeDir,
+                new string[] { Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                               Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86) },
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), File.Exists);
+        }
+
+        /// <summary>A file next to the program wins (the zip copy, or a file put there on purpose). A program installed
+        /// under Program Files (by the installer), where it cannot write, uses ProgramData\LPS-Basic\lps-basic.ini:
+        /// one file for all users of the PC. Otherwise the file is created next to the program.</summary>
+        public static string DefaultConfigPath(string exeDir, string[] programFiles, string commonAppData, Func<string, bool> exists)
+        {
+            string next = Path.Combine(exeDir, DefaultConfigName);
+            if (exists(next)) return next;
+            string dir = Path.GetFullPath(exeDir).TrimEnd('\\') + "\\";
+            foreach (string pf in programFiles)
+            {
+                if (string.IsNullOrEmpty(pf)) continue;
+                string root = Path.GetFullPath(pf).TrimEnd('\\') + "\\";
+                if (dir.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+                    return Path.Combine(Path.Combine(commonAppData, "LPS-Basic"), DefaultConfigName);
+            }
+            return next;
+        }
+
+        private static int CreateConfig(string path)
+        {
+            try
+            {
+                if (File.Exists(path)) return 0;
+                Directory.CreateDirectory(Path.GetDirectoryName(path));
+                WriteDefaultConfig(path);
+                return 0;
+            }
+            catch (Exception) { return 1; }
+        }
+
         [STAThread]
         public static int Main(string[] args)
         {
             string exeDir = AppDomain.CurrentDomain.BaseDirectory;
-            string cfgPath = args.Length > 0 ? Path.GetFullPath(args[0]) : Path.Combine(exeDir, DefaultConfigName);
+            if (args.Length > 0 && args[0] == CreateConfigOption) return CreateConfig(DefaultConfigPath(exeDir));
+            string cfgPath = args.Length > 0 ? Path.GetFullPath(args[0]) : DefaultConfigPath(exeDir);
 
             if (!File.Exists(cfgPath))
             {
@@ -29,7 +73,7 @@ namespace LpsBasic
                 {
                     WriteDefaultConfig(cfgPath);
                     MessageBox.Show("A configuration file has been created:\n\n" + cfgPath +
-                        "\n\nCheck the [Services] and [Network] sections (and [Source] folder if you use an external FTP server), " +
+                        "\n\nCheck the [Services] and [Network] sections (and [Source] location if you use an external FTP server), " +
                         "then start Live Photo Show Basic again.",
                         AppInfo.Name, MessageBoxButton.OK, MessageBoxImage.Information);
                 }
@@ -88,7 +132,7 @@ namespace LpsBasic
             if (upgradeNote != null) warnings.Add(upgradeNote);
 
             {
-                Log.Init(cfg.LogFile, cfg.LogLevel, exeDir);
+                Log.Init(cfg.LogFile, cfg.LogLevel, Path.GetDirectoryName(cfgPath));   // next to the settings file
                 Log.Info("{0} {1} starting. Config: {2}", AppInfo.Name, AppInfo.Version, cfgPath);
                 if (cfg.BuiltinFtpServer && cfg.SourceFolder.Length == 0)
                 {

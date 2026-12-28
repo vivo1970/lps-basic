@@ -2,14 +2,14 @@
 
 Only folders that belong to the program are touched:
   - ftp_server = builtin: the folder where the built-in FTP server stores the received photos;
-  - folder = ftp://...: the cache of the photos downloaded from the other FTP server.
+  - location = ftp://...: the cache of the photos downloaded from the other FTP server.
 With ftp_server = external and a folder of this device, that folder belongs to the other FTP program: nothing is
 deleted there. Only photo files are deleted (the extensions of [Source] plus common photo and RAW types, and
 temporary files of uploads that ended long ago), also in sub-folders; empty sub-folders are removed afterwards.
 Other files are kept. Same rules as windows/src/Photos.cs and app/.../PhotoCleaner.kt.
 
 On the Raspberry Pi the settings page runs in a locked-down service that cannot open the home folders, so it asks
-systemd to run "python3 -m lpsbasic.photos count|delete <settings> <result.json>" as the player's user
+systemd to run "python3 -m lpsbasic.photos count|delete|space <settings> <result.json>" as the player's user
 (lps-basic-photos@.service, see setup-pi.sh) and reads the result file.
 """
 
@@ -42,6 +42,36 @@ def folders(cfg):
         return [cfg.source_folder or default_photo_folder()], ""
     return [], ("The photos are in %s, the folder of the other FTP program (ftp_server = external): "
                 "Live Photo Show Basic does not delete them. Delete them with that program." % cfg.source_folder)
+
+
+def space_folder(cfg):
+    """The folder whose disk holds the photos: the photo folder (also of another FTP program), or the cache of the
+    photos downloaded with location = ftp://..."""
+    if cfg.remote_source:
+        from .remote import default_cache_folder
+        return default_cache_folder()
+    return cfg.source_folder or default_photo_folder()
+
+
+def space(cfg):
+    """{"folder", "free", "total"} (bytes) of the disk where the photos are stored, or {"folder", "error"}. A folder
+    that does not exist yet: its parent."""
+    folder = space_folder(cfg)
+    d = os.path.abspath(folder)
+    while not os.path.isdir(d):
+        parent = os.path.dirname(d)
+        if parent == d:
+            return {"folder": folder, "error": "the folder is not available"}
+        d = parent
+    try:
+        st = os.statvfs(d) if hasattr(os, "statvfs") else None
+        if st is not None:
+            return {"folder": folder, "free": st.f_bavail * st.f_frsize, "total": st.f_blocks * st.f_frsize}
+        import shutil
+        u = shutil.disk_usage(d)
+        return {"folder": folder, "free": u.free, "total": u.total}
+    except OSError as ex:
+        return {"folder": folder, "error": ex.strerror or str(ex)}
 
 
 def _is_photo(name, extensions, now, mtime):
@@ -128,10 +158,10 @@ def size_text(n):
 
 
 def main(argv=None):
-    """python3 -m lpsbasic.photos count|delete <settings file> [<result.json>]"""
+    """python3 -m lpsbasic.photos count|delete|space <settings file> [<result.json>]"""
     argv = sys.argv[1:] if argv is None else argv
-    if len(argv) < 2 or argv[0] not in ("count", "delete"):
-        print("usage: python3 -m lpsbasic.photos count|delete <settings file> [<result.json>]", file=sys.stderr)
+    if len(argv) < 2 or argv[0] not in ("count", "delete", "space"):
+        print("usage: python3 -m lpsbasic.photos count|delete|space <settings file> [<result.json>]", file=sys.stderr)
         return 2
     from . import config as config_mod
     from .info import platform_name
@@ -140,7 +170,7 @@ def main(argv=None):
     if errors:
         result = {"error": "the settings file has errors: correct them first"}
     else:
-        result = count(cfg) if argv[0] == "count" else delete(cfg)
+        result = {"count": count, "delete": delete, "space": space}[argv[0]](cfg)
     result["time"] = time.time()
     text = json.dumps(result)
     if len(argv) > 2:

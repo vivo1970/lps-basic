@@ -190,6 +190,17 @@ class ServicesStatusTest(unittest.TestCase):
                                                            "error": "no second Wi-Fi adapter"}})
         self.assertEqual(problems, ["Second Wi-Fi not running: no second Wi-Fi adapter"])
 
+    def test_channel_chosen_automatically(self):
+        ap = {"state": "running", "interface": "wlan1", "ssid": "LPS-Basic", "band": "2.4", "channel": 11, "auto": True}
+        self.cfg.wifi2_mode, self.cfg.wifi2_ssid, self.cfg.wifi2_password = "access_point", "LPS-2G", "other1234"
+        lines, problems = self._lines({"ap": ap, "wifi2": {"mode": "access_point", "state": "running", "ssid": "LPS-2G",
+                                                           "interface": "wlan0", "channel": 1, "auto": True,
+                                                           "note": "Channel auto: the Wi-Fi scan failed, channel 1 is used."}})
+        self.assertIn("(2.4 GHz, channel 11 chosen automatically, wlan1)", lines)
+        self.assertIn("LPS-2G   Password: other1234   (2.4 GHz, channel 1 chosen automatically, wlan0)", lines)
+        self.assertIn("Channel auto: the Wi-Fi scan failed, channel 1 is used.", lines)
+        self.assertEqual(problems, [])
+
     def test_network_error_is_a_problem(self):
         with open(self.status, "w") as f:
             json.dump({"ap": {"state": "error", "error": "no Wi-Fi interface found"}}, f)
@@ -329,3 +340,83 @@ class NetsetupTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+SCAN = """BSS 11:11:11:11:11:01(on wlan1)
+\tlast seen: 120 ms ago
+\tfreq: 2412
+\tsignal: -45.00 dBm
+\tSSID: neighbour-strong
+\tHT operation:
+\t\t * primary channel: 1
+\t\t * secondary channel offset: no secondary
+BSS 11:11:11:11:11:02(on wlan1)
+\tfreq: 2437.0
+\tsignal: -82.00 dBm
+\tSSID: far-away
+BSS 11:11:11:11:11:03(on wlan1)
+\tfreq: 2462
+\tsignal: -60.00 dBm
+\tSSID: wide-on-11
+\tHT operation:
+\t\t * primary channel: 11
+\t\t * secondary channel offset: below
+BSS 11:11:11:11:11:04(on wlan1)
+\tfreq: 5180
+\tsignal: -55.00 dBm
+\tSSID: office-5g
+BSS 11:11:11:11:11:05(on wlan1)
+\tfreq: 5745
+\tsignal: -50.00 dBm
+\tSSID: outside-our-block
+"""
+
+
+class AutoChannelTest(unittest.TestCase):
+    def test_parse_scan(self):
+        self.assertEqual(netsetup.parse_scan(SCAN), [(1, -45.0, ""), (6, -82.0, ""), (11, -60.0, "below"),
+                                                    (36, -55.0, ""), (149, -50.0, "")])
+        self.assertEqual(netsetup.parse_scan(""), [])
+        self.assertEqual((netsetup.freq_channel(2484), netsetup.freq_channel(5240), netsetup.freq_channel(900)), (14, 48, 0))
+
+    def test_quietest_channel(self):
+        nets = netsetup.parse_scan(SCAN)
+        ch, detail = netsetup.choose_channel(nets, "2.4")
+        self.assertEqual(ch, 6)           # 1: strong network; 11: 40 MHz network reaching down to 7; 6: one far away
+        self.assertIn("3 network(s) heard on 2.4 GHz", detail)
+        ch, detail = netsetup.choose_channel(nets, "5")
+        self.assertEqual(ch, 40)          # 36 is taken; 149 is outside our 36 - 48 block
+        self.assertIn("36: -55 dBm", detail)
+
+    def test_wide_neighbour_counts_on_both_halves(self):
+        s = netsetup.channel_scores([(1, -50.0, "above")], "2.4")   # 40 MHz on 1 + 5
+        self.assertGreater(s[6], 0)
+        self.assertEqual(s[11], 0)
+        self.assertEqual(netsetup.channel_scores([(1, -50.0, "")], "2.4")[6], 0)
+
+    def test_nothing_around_and_ties(self):
+        self.assertEqual(netsetup.choose_channel([], "2.4"), (1, "0 network(s) heard on 2.4 GHz; interference 1: free, 6: free, 11: free"))
+        self.assertEqual(netsetup.choose_channel([], "5")[0], 36)
+
+    def test_second_network_avoids_the_first(self):
+        self.assertEqual(netsetup.choose_channel([], "2.4", avoid=[1])[0], 6)
+        self.assertEqual(netsetup.choose_channel([(11, -40.0, "")], "2.4", avoid=[1])[0], 6)
+        self.assertEqual(netsetup.choose_channel([(6, -40.0, "")], "2.4", avoid=[1])[0], 11)
+
+    def test_scan_failure_uses_the_fallback(self):
+        from unittest import mock
+        with mock.patch.object(netsetup, "scan", return_value=""):
+            self.assertEqual(netsetup.auto_channel("wlan1", "5", 36), (36, "Channel auto: the Wi-Fi scan failed, channel 36 is used."))
+        with mock.patch.object(netsetup, "scan", return_value=SCAN):
+            self.assertEqual(netsetup.auto_channel("wlan1", "2.4", 6), (6, ""))
+
+    def test_settings(self):
+        base = default_ini("pi", "secret123")
+        cfg = C.parse(base, "pi", [])
+        self.assertTrue(cfg.ap_channel_auto and cfg.wifi2_channel_auto)
+        self.assertIn("\nchannel = auto\n", base)
+        from lpsbasic.default_ini import set_value
+        for value, auto, channel in (("AUTO", True, 36), ("", True, 36), ("44", False, 44)):
+            errors = []
+            cfg = C.parse(set_value(base, "AccessPoint", "channel", value), "pi", errors)
+            self.assertEqual((errors, cfg.ap_channel_auto, cfg.ap_channel), ([], auto, channel), value)

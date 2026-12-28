@@ -88,7 +88,8 @@ jobs:
             echo
             echo "### Files"
             echo
-            echo "- \`LPS-Basic-$V-windows.zip\`: Windows 10/11 program (unzip, then follow WINDOWS-USER-GUIDE.md inside)."
+            echo "- \`LPS-Basic-$V-windows-setup.exe\`: Windows 10/11 installer (guided, asks for confirmation; adds the firewall rule)."
+            echo "- \`LPS-Basic-$V-windows.zip\`: the same Windows program without installation (unzip, then follow WINDOWS-USER-GUIDE.md inside)."
             echo "- \`LPS-Basic-$V-android.apk\`: Android 10 or later (install from the file; allow installing unknown apps)."
             echo "- \`LPS-Basic-$V-linux.tar.gz\`: Raspberry Pi (Raspberry Pi OS Lite 64-bit; run setup-pi.sh inside, see RASPBERRY-PI-USER-GUIDE.md)."
             echo "- \`.sha256\` files: checksums."
@@ -144,6 +145,17 @@ jobs:
         shell: powershell
         run: .\windows\build.ps1 -Test
 
+      - name: Build the installer (Inno Setup 6)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup install failed' }
+          }
+          .\windows\build-installer.ps1 -Iscc $iscc
+
       - name: Upload to the release
         shell: powershell
         env:
@@ -159,7 +171,11 @@ jobs:
           Compress-Archive -Path "$pkg\*" -DestinationPath $zip -Force
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
           [System.IO.File]::WriteAllText("$zip.sha256", "$hash  $zip`n")
-          gh release upload $env:TAG $zip "$zip.sha256" --clobber
+          $setup = "LPS-Basic-$env:V-windows-setup.exe"
+          Copy-Item "windows\dist\$setup" $setup
+          $hash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLower()
+          [System.IO.File]::WriteAllText("$setup.sha256", "$hash  $setup`n")
+          gh release upload $env:TAG $zip "$zip.sha256" $setup "$setup.sha256" --clobber
           if ($LASTEXITCODE -ne 0) { throw 'upload failed' }
 
   linux:

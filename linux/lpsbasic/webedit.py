@@ -15,7 +15,9 @@ page is not running) is written to STATUS_FILE, which the program shows on the s
 """
 
 import base64
+import datetime
 import errno
+import html
 import hmac
 import json
 import logging
@@ -31,6 +33,7 @@ from . import config as config_mod
 from . import photos as photos_mod
 from .app import default_config_path, file_stamp
 from .default_ini import default_ini, set_value
+from .config import effective_device_name
 from .info import CONTACT, NAME, VERSION, WEBSITE, platform_name
 
 log = logging.getLogger("lps.web")
@@ -39,7 +42,7 @@ MAX_BODY = 512 * 1024
 CHECK_S = 3.0
 PORT_TRIES = 20             # [Web] port busy: the next ports tried
 STATUS_FILE = "/run/lps-basic-web/status.json"   # RuntimeDirectory of the service lps-basic-web
-# Raspberry Pi: this service cannot open the home folders; lps-basic-photos@count / @delete (run as the player's
+# Raspberry Pi: this service cannot open the home folders; lps-basic-photos@count / @delete / @space (run as the player's
 # user) write their result here. Set by setup-pi.sh; without it the photos are counted and deleted here directly.
 PHOTOS_SERVICE_ENV = "LPS_PHOTOS_SERVICE"
 PHOTOS_RESULT_DIR = "/run/lps-basic-photos"
@@ -84,6 +87,75 @@ def save(path, text):
         except OSError:
             pass
     os.replace(tmp, path)
+
+
+# ---- copies of the settings file (Export / Import), in a folder next to it
+
+EXPORT_FOLDER_NAME = "lps-basic-exports"
+MAX_EXPORTS = 20
+_EXPORT_NAME = re.compile(r"^lps-basic-[A-Za-z0-9._-]+\.ini$")
+
+
+def export_folder(path):
+    return os.path.join(os.path.dirname(os.path.abspath(path)), EXPORT_FOLDER_NAME)
+
+
+def export_file_name(device, now):
+    """lps-basic-<device>-<YYYYMMDD-HHMMSS>.ini, with only letters, digits, '_' and '-' (same as Windows)."""
+    d = re.sub(r"-+", "-", re.sub(r"[^A-Za-z0-9_]", "-", device)).strip("-")
+    d = d[:40].strip("-") or "device"
+    return "lps-basic-%s-%s.ini" % (d, now.strftime("%Y%m%d-%H%M%S"))
+
+
+def exports(path):
+    """[(name, size, mtime)] of the copies, newest first."""
+    folder = export_folder(path)
+    result = []
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return result
+    for name in names:
+        if _EXPORT_NAME.match(name):
+            try:
+                st = os.stat(os.path.join(folder, name))
+            except OSError:
+                continue
+            result.append((name, st.st_size, st.st_mtime))
+    result.sort(key=lambda e: (e[2], e[0]), reverse=True)
+    return result
+
+
+def export_copy(path, device, now):
+    """Saves a copy of the settings file in the export folder (the newest MAX_EXPORTS are kept); its name."""
+    folder = export_folder(path)
+    os.makedirs(folder, exist_ok=True)
+    base = export_file_name(device, now)
+    name, i = base, 2
+    while os.path.exists(os.path.join(folder, name)):
+        name = base[:-4] + "-%d.ini" % i
+        i += 1
+    with open(path, "rb") as src:
+        data = src.read()
+    with open(os.path.join(folder, name), "xb") as dst:
+        dst.write(data)
+    for old, _, _ in exports(path)[MAX_EXPORTS:]:
+        try:
+            os.remove(os.path.join(folder, old))
+        except OSError:
+            pass
+    return name
+
+
+def read_export(path, name):
+    """The text of a copy, or None (unknown or unsafe name)."""
+    if not name or not _EXPORT_NAME.match(name) or ".." in name:
+        return None
+    try:
+        with open(os.path.join(export_folder(path), name), "r", encoding="utf-8-sig") as f:
+            return f.read()
+    except (OSError, UnicodeDecodeError):
+        return None
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -184,7 +256,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         srv = self.server
         if self.path in ("/", "/index.html"):
-            self._send(200, page(srv.config_path), "text/html; charset=utf-8",
+            self._send(200, page(srv.config_path, srv.platform), "text/html; charset=utf-8",
                        {"Content-Security-Policy": "default-src 'self'; script-src 'unsafe-inline'; "
                                                    "style-src 'unsafe-inline'; connect-src 'self'"})
         elif self.path == "/api/settings":
@@ -196,11 +268,55 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/api/defaults":
             _, cfg, _ = load(srv.config_path, srv.platform)
             self._json(200, {"text": defaults_for(cfg, srv.platform)})
+        elif self.path == "/api/space":
+            _, cfg, _ = load(srv.config_path, srv.platform)
+            r = self.server.photos("space")
+            r["warn"] = cfg.low_space_warning_mb * 1048576
+            r.setdefault("free", -1)
+            r.setdefault("total", -1)
+            r.setdefault("folder", "")
+            r.pop("time", None)
+            self._json(200, r)
+        elif self.path == "/api/download":
+            _, cfg, _ = load(srv.config_path, srv.platform)
+            try:
+                with open(srv.config_path, "rb") as f:
+                    data = f.read()
+            except OSError as ex:
+                self._json(500, {"error": "cannot read the settings file: %s" % ex})
+                return
+            name = export_file_name(effective_device_name(cfg), datetime.datetime.now())
+            self._send(200, data, "application/octet-stream", {"Content-Disposition": 'attachment; filename="%s"' % name})
+        elif self.path == "/api/exports":
+            files = [{"name": n, "size": s, "time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t))}
+                     for n, s, t in exports(srv.config_path)]
+            self._json(200, {"folder": export_folder(srv.config_path), "files": files})
+        elif self.path.startswith("/api/exports/"):
+            from urllib.parse import unquote
+            text = read_export(srv.config_path, unquote(self.path[len("/api/exports/"):]))
+            if text is None:
+                self._json(404, {"error": "no such copy"})
+            else:
+                self._json(200, {"text": text})
         else:
             self._json(404, {"error": "not found"})
 
     def do_POST(self):
         if not self._authorized():
+            return
+        if self.path == "/api/export":
+            if self.headers.get("X-Requested-With") != "lps-basic":
+                self._json(403, {"error": "missing request header"})
+                return
+            _, cfg, _ = load(self.server.config_path, self.server.platform)
+            try:
+                with self.server.lock:
+                    name = export_copy(self.server.config_path, effective_device_name(cfg), datetime.datetime.now())
+            except OSError as ex:
+                self._json(500, {"error": "cannot save the copy: %s" % (ex.strerror or ex)})
+                return
+            log.info("Copy of the settings saved as %s, asked from %s", name, self.address_string())
+            self._json(200, {"name": name, "folder": export_folder(self.server.config_path)})
             return
         if self.path == "/api/delete-photos":
             if self.headers.get("X-Requested-With") != "lps-basic":
@@ -305,14 +421,14 @@ def make_server(path, platform, port, address=""):
 
 
 def photos_action(path, platform, kind):
-    """kind = "count" or "delete": the result of lpsbasic.photos, or {"error": ...}."""
+    """kind = "count", "delete" or "space": the result of lpsbasic.photos, or {"error": ...}."""
     service = os.environ.get(PHOTOS_SERVICE_ENV, "")
     if not service:
         _, cfg, errors = load(path, platform)
         if errors:
             return {"error": "the settings file has errors: correct them first"}
         try:
-            return photos_mod.count(cfg) if kind == "count" else photos_mod.delete(cfg)
+            return {"count": photos_mod.count, "delete": photos_mod.delete, "space": photos_mod.space}[kind](cfg)
         except OSError as ex:
             return {"error": str(ex)}
     started = time.time()
@@ -389,14 +505,19 @@ ICONS = {
 }
 
 # The page is lpsbasic/settings.html (also used by the Windows edition). Placeholders: {{TITLE}}, {{PATH}},
-# {{KEPT}} (what Defaults keeps), {{SAVE_NOTE}}, {{WEBSITE}} and {{CONTACT}} (the link in the header).
+# {{KEPT}} (what Defaults keeps), {{SAVE_NOTE}}, {{WEBSITE}} and {{CONTACT}} (the link in the header), {{DEVICE}}
+# ([Display] device_name) and {{HERE}} (where the copies of Export are saved).
 PAGE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "settings.html")
 
 
-def page(path):
+def page(path, platform=None):
     with open(PAGE_FILE, "r", encoding="utf-8") as f:
         text = f.read()
-    return (text.replace("{{TITLE}}", "%s %s" % (NAME, VERSION)).replace("{{PATH}}", path)
+    platform = platform or platform_name()
+    _, cfg, _ = load(path, platform)
+    return (text.replace("{{TITLE}}", "%s %s" % (NAME, VERSION)).replace("{{PATH}}", html.escape(path))
+            .replace("{{DEVICE}}", html.escape(effective_device_name(cfg)))
+            .replace("{{HERE}}", "on the Raspberry Pi" if platform == "pi" else "on this computer")
             .replace("{{KEPT}}", "Wi-Fi name, Wi-Fi password, country and page password are kept.")
             .replace("{{SAVE_NOTE}}", " Wi-Fi changes may disconnect this phone.")
             .replace("{{WEBSITE}}", WEBSITE).replace("{{CONTACT}}", CONTACT))

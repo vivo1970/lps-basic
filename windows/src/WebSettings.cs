@@ -255,10 +255,53 @@ namespace LpsBasic
                 Photos.Result p = Photos.Count(cfg, RemoteCache);
                 Json(ns, 200, "{\"folders\":" + Js(p.Folders) + ",\"count\":" + p.Count + ",\"bytes\":" + p.Bytes + ",\"note\":" + Js(p.Note) + "}");
             }
-            else if (r.Method == "POST" && (r.Path == "/api/check" || r.Path == "/api/save" || r.Path == "/api/delete-photos"))
+            else if (r.Method == "GET" && r.Path == "/api/space")
+            {
+                Photos.Space s = Photos.FreeSpace(cfg, RemoteCache);
+                Json(ns, 200, "{\"folder\":" + Js(s.Folder) + ",\"free\":" + s.Free + ",\"total\":" + s.Total +
+                    ",\"warn\":" + (cfg.LowSpaceWarningMb * 1048576L) + ",\"error\":" + Js(s.Error) + "}");
+            }
+            else if (r.Method == "GET" && r.Path == "/api/download")
+            {
+                byte[] data;
+                try { data = File.ReadAllBytes(configPath); }
+                catch (Exception ex) { Json(ns, 500, "{\"error\":" + Js("cannot read the settings file: " + ex.Message) + "}"); return; }
+                Dictionary<string, string> extra = new Dictionary<string, string>();
+                extra["Content-Disposition"] = "attachment; filename=\"" + ExportFileName(cfg.EffectiveDeviceName, DateTime.Now) + "\"";
+                Send(ns, 200, "application/octet-stream", data, extra, "no-store");
+            }
+            else if (r.Method == "GET" && r.Path == "/api/exports")
+            {
+                StringBuilder sb = new StringBuilder("{\"folder\":" + Js(ExportFolder(configPath)) + ",\"files\":[");
+                bool first = true;
+                foreach (FileInfo f in Exports(configPath))
+                {
+                    if (!first) sb.Append(',');
+                    first = false;
+                    sb.Append("{\"name\":").Append(Js(f.Name)).Append(",\"size\":").Append(f.Length)
+                      .Append(",\"time\":").Append(Js(f.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss"))).Append('}');
+                }
+                Json(ns, 200, sb.Append("]}").ToString());
+            }
+            else if (r.Method == "GET" && r.Path.StartsWith("/api/exports/"))
+            {
+                string text = ReadExport(configPath, Uri.UnescapeDataString(r.Path.Substring("/api/exports/".Length)));
+                if (text == null) { Json(ns, 404, "{\"error\":\"no such copy\"}"); return; }
+                Json(ns, 200, "{\"text\":" + Js(text) + "}");
+            }
+            else if (r.Method == "POST" && (r.Path == "/api/check" || r.Path == "/api/save" || r.Path == "/api/delete-photos" || r.Path == "/api/export"))
             {
                 string xr;
                 if (!r.Headers.TryGetValue("X-Requested-With", out xr) || xr != "lps-basic") { Json(ns, 403, "{\"error\":\"missing request header\"}"); return; }
+                if (r.Path == "/api/export")
+                {
+                    string name;
+                    try { name = ExportCopy(configPath, cfg.EffectiveDeviceName, DateTime.Now); }
+                    catch (Exception ex) { Json(ns, 500, "{\"error\":" + Js("cannot save the copy: " + ex.Message) + "}"); return; }
+                    Log.Info("Settings page: copy of the settings saved as {0}, asked from {1}", name, from);
+                    Json(ns, 200, "{\"name\":" + Js(name) + ",\"folder\":" + Js(ExportFolder(configPath)) + "}");
+                    return;
+                }
                 if (r.Path == "/api/delete-photos")
                 {
                     Photos.Result p = Photos.Delete(cfg, RemoteCache);
@@ -363,6 +406,78 @@ namespace LpsBasic
             else File.Move(tmp, path);
         }
 
+        // ------------------------------------------------------------------ copies of the settings file (Export / Import)
+
+        public const string ExportFolderName = "lps-basic-exports";
+        public const int MaxExports = 20;
+        private static readonly System.Text.RegularExpressions.Regex ExportName =
+            new System.Text.RegularExpressions.Regex("^lps-basic-[A-Za-z0-9._-]+\\.ini$");
+
+        /// <summary>Copies saved on this device: a folder next to the settings file.</summary>
+        public static string ExportFolder(string configPath)
+        {
+            return Path.Combine(Path.GetDirectoryName(Path.GetFullPath(configPath)), ExportFolderName);
+        }
+
+        /// <summary>lps-basic-[device]-[yyyyMMdd-HHmmss].ini, with only letters, digits, '.', '_' and '-'.</summary>
+        public static string ExportFileName(string device, DateTime local)
+        {
+            StringBuilder sb = new StringBuilder();
+            foreach (char ch in device)
+            {
+                bool ok = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_';
+                if (ok) sb.Append(ch);
+                else if (sb.Length > 0 && sb[sb.Length - 1] != '-') sb.Append('-');
+            }
+            string d = sb.ToString().Trim('-');
+            if (d.Length > 40) d = d.Substring(0, 40).Trim('-');
+            if (d.Length == 0) d = "device";
+            return "lps-basic-" + d + "-" + local.ToString("yyyyMMdd-HHmmss") + ".ini";
+        }
+
+        /// <summary>Saves a copy of the settings file in the export folder (the newest MaxExports are kept); its name.</summary>
+        public static string ExportCopy(string configPath, string device, DateTime local)
+        {
+            string folder = ExportFolder(configPath);
+            Directory.CreateDirectory(folder);
+            string name = ExportFileName(device, local);
+            for (int i = 2; File.Exists(Path.Combine(folder, name)); i++)
+                name = ExportFileName(device, local).Replace(".ini", "-" + i + ".ini");
+            // A new file (not File.Copy, which keeps the old date): the list and the pruning go by the export time.
+            File.WriteAllBytes(Path.Combine(folder, name), File.ReadAllBytes(configPath));
+            List<FileInfo> all = Exports(configPath);
+            for (int i = MaxExports; i < all.Count; i++)
+            {
+                try { all[i].Delete(); } catch (Exception) { }
+            }
+            return name;
+        }
+
+        /// <summary>The copies in the export folder, newest first.</summary>
+        public static List<FileInfo> Exports(string configPath)
+        {
+            List<FileInfo> list = new List<FileInfo>();
+            DirectoryInfo dir = new DirectoryInfo(ExportFolder(configPath));
+            if (!dir.Exists) return list;
+            foreach (FileInfo f in dir.GetFiles("lps-basic-*.ini")) if (ExportName.IsMatch(f.Name)) list.Add(f);
+            list.Sort(delegate(FileInfo a, FileInfo b)
+            {
+                int c = b.LastWriteTimeUtc.CompareTo(a.LastWriteTimeUtc);
+                return c != 0 ? c : string.CompareOrdinal(b.Name, a.Name);
+            });
+            return list;
+        }
+
+        /// <summary>The text of a copy in the export folder, or null (unknown or unsafe name).</summary>
+        public static string ReadExport(string configPath, string name)
+        {
+            if (name == null || !ExportName.IsMatch(name) || name.Contains("..")) return null;
+            string p = Path.Combine(ExportFolder(configPath), name);
+            if (!File.Exists(p)) return null;
+            string text = File.ReadAllText(p, Encoding.UTF8);
+            return text.Length > 0 && text[0] == '\uFEFF' ? text.Substring(1) : text;
+        }
+
         /// <summary>A password for the page, written into a new settings file: 10 letters and digits, no look-alikes.</summary>
         public static string NewPassword()
         {
@@ -380,7 +495,8 @@ namespace LpsBasic
             string page = data == null ? "<h1>Page missing</h1>" : Utf8.GetString(data);
             return page.Replace("{{TITLE}}", Html(AppInfo.Name + " " + AppInfo.Version)).Replace("{{PATH}}", Html(configPath))
                 .Replace("{{KEPT}}", "The page password is kept.").Replace("{{SAVE_NOTE}}", "")
-                .Replace("{{WEBSITE}}", Html(AppInfo.Website)).Replace("{{CONTACT}}", Html(AppInfo.Contact));
+                .Replace("{{WEBSITE}}", Html(AppInfo.Website)).Replace("{{CONTACT}}", Html(AppInfo.Contact))
+                .Replace("{{DEVICE}}", Html(cfg.EffectiveDeviceName)).Replace("{{HERE}}", "on this PC");
         }
 
         private static byte[] Resource(string name)

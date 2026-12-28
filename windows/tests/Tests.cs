@@ -30,6 +30,7 @@ namespace LpsBasic.Tests
             Run("Orientation pixels (8 EXIF values)", OrientationPixelTests);
             Run("Match screen orientation / scaling / pixel cap", DecodeOptionTests);
             Run("HEIC container validation", HeicTests);
+            Run("JPEG with gain map (Ultra HDR)", GainMapTests);
             Run("Watcher", WatcherTests);
             Run("Services config", ServicesConfigTests);
             Run("Configuration check (blocking errors)", ConfigCheckTests);
@@ -39,6 +40,9 @@ namespace LpsBasic.Tests
             Run("QR code", QrTests);
             Run("Settings page in the browser", WebTests);
             Run("Settings file upgrade", UpgradeTests);
+            Run("Settings file location", ConfigPathTests);
+            Run("Device name, free space, Export / Import", DeviceAndExportTests);
+            Run("Start screen movement", StartMotionTests);
             Run("DHCP leases and packets", DhcpTests);
             Console.WriteLine();
             Console.WriteLine("{0} checks, {1} failed", checks, failures);
@@ -71,7 +75,7 @@ namespace LpsBasic.Tests
             Check(up != null, "an old file is upgraded");
             List<string> errors = new List<string>();
             IniFile ini = IniFile.Parse(up);
-            Check(ini.Get("Source", "folder") == "D:\\Photos", "folder kept");
+            Check(ini.Get("Source", "location") == "D:\\Photos", "folder kept");
             Check(ini.Get("FTP server", "port") == "2121" && ini.Get("FTP server", "user") == "cam", "[FTP] values moved to [FTP server]");
             Check(ini.Get("DHCP server", "lease_minutes") == "30", "[DHCP] values moved to [DHCP server]");
             Check(ini.Get("Display", "mystery") == "1", "unknown setting kept");
@@ -87,7 +91,120 @@ namespace LpsBasic.Tests
             Check(Program.UpgradedText("\uFEFF" + up, tpl, "x") == null, "byte order mark ignored");
             // value with outer spaces keeps its quotes
             string q = Program.UpgradedText("[Source]\nfolder = \"  D:\\\\x  \"\n[Web]\npassword = p\n", tpl, "x");
-            Check(q != null && IniFile.Parse(q).Get("Source", "folder") == "  D:\\\\x  ", "quoted value read back the same");
+            Check(q != null && IniFile.Parse(q).Get("Source", "location") == "  D:\\\\x  ", "quoted value read back the same");
+            // [Source] folder (0.3.0 and earlier) is read as location and renamed by the upgrade
+            Check(up.Contains("\nlocation = D:\\Photos") && !System.Text.RegularExpressions.Regex.IsMatch(up, "(?m)^folder\\s*="),
+                "folder renamed to location by the upgrade");
+            List<string> fe = new List<string>();
+            Config fc = Config.Parse("[Services]\nftp_server = external\n[Source]\nfolder = D:\\Old\n", fe);
+            Check(fe.Count == 0 && fc.SourceFolder == "D:\\Old", "old name folder still read: " + string.Join(" | ", fe.ToArray()));
+            fe.Clear();
+            Config.Parse("[Services]\nftp_server = external\n[Source]\nlocation = D:\\New\nfolder = D:\\Old\n", fe);
+            Check(fe.Count == 1 && fe[0].StartsWith("Line 5: [Source] location and its old name folder are both set (lines 4 and 5); keep only location"),
+                "location, then folder: " + string.Join(" | ", fe.ToArray()));
+            fe.Clear();
+            Config.Parse("[Services]\nftp_server = external\n[Source]\nfolder = D:\\Old\nlocation = D:\\New\n", fe);
+            Check(fe.Count == 1 && fe[0].StartsWith("Line 5: [Source] location and its old name folder are both set (lines 4 and 5)"),
+                "folder, then location: " + string.Join(" | ", fe.ToArray()));
+            fe.Clear();
+            Config.Parse("[Services]\nftp_server = external\n[Source]\nfolder = ftp://1.2.3\n", fe);
+            Check(fe.Count == 1 && fe[0].StartsWith("Line 4: [Source] location"), "errors of the old name point to its line: " + string.Join(" | ", fe.ToArray()));
+        }
+
+        private static bool Near(double a, double b) { return Math.Abs(a - b) < 1e-6; }
+
+        private static void StartMotionTests()
+        {
+            const double seg = StartMotion.PauseSeconds + StartMotion.MoveSeconds, sweep = seg * StartMotion.Steps;
+            Check(Near(StartMotion.LogoX(0, 1000, 200), 400), "logo in the middle at the start");
+            Check(Near(StartMotion.LogoX(StartMotion.LogoCrossSeconds, 1000, 200), 400), "logo round again after one crossing");
+            int back = 0; bool forward = true; double min = 1e9, max = -1e9;
+            double prev = StartMotion.LogoX(0, 1000, 200);
+            for (int i = 1; i < StartMotion.LogoCrossSeconds * 10; i++)
+            {
+                double x = StartMotion.LogoX(i / 10.0, 1000, 200);
+                if (x < prev) back++; else if (x == prev) forward = false;
+                min = Math.Min(min, x); max = Math.Max(max, x);
+                prev = x;
+            }
+            Check(forward && back == 1, "logo moves right without stopping, comes back on the left once");
+            Check(min >= -200 && max <= 1000, "logo within its band (" + min + " .. " + max + ")");
+
+            Check(Near(StartMotion.VerticalFraction(0), 0.5), "text and QR code in the middle at the start");
+            Check(Near(StartMotion.VerticalFraction(StartMotion.PauseSeconds - 0.1), 0.5), "first a pause");
+            Check(Near(StartMotion.VerticalFraction(seg), 0.75), "one step on");
+            Check(Near(StartMotion.VerticalFraction(seg + StartMotion.PauseSeconds / 2), 0.75), "still between moves");
+            Check(Near(StartMotion.VerticalFraction(2 * seg), 1), "the end of its space");
+            Check(Near(StartMotion.VerticalFraction(2 * seg + sweep), 0), "then the other end");
+            Check(Near(StartMotion.VerticalFraction(2 * sweep), 0.5), "and round again");
+            double last = StartMotion.VerticalFraction(0), jump = 0; bool inside = true;
+            for (int i = 1; i < 2 * sweep * 4; i++)
+            {
+                double v = StartMotion.VerticalFraction(i / 4.0);
+                inside &= v >= 0 && v <= 1;
+                jump = Math.Max(jump, Math.Abs(v - last));
+                last = v;
+            }
+            Check(inside && jump < 0.1, "between 0 and 1, no jumps (" + jump + ")");
+            Check(Near(StartMotion.Offset(1, 500, 200), 300) && Near(StartMotion.Offset(0, 500, 200), 0), "offset within the space");
+            Check(Near(StartMotion.Offset(1, 500, 700), -200), "taller than its space: it scrolls");
+        }
+
+        private static void DeviceAndExportTests()
+        {
+            List<string> e = new List<string>();
+            Config c = Config.Parse("[Services]\nftp_server = builtin\n[Display]\ndevice_name =  Studio 1 \n", e);
+            Check(e.Count == 0 && c.DeviceName == "Studio 1" && c.EffectiveDeviceName == "Studio 1", "device_name read: " + string.Join(" | ", e.ToArray()) + " [" + c.DeviceName + "]");
+            Check(Config.Parse("", e).EffectiveDeviceName == Environment.MachineName, "empty device_name = the name of this PC");
+            Check(Has(Errors("[Display]\ndevice_name = " + new string('x', 41) + "\n"), "[Display] device_name must be at most 40 characters"), "device_name too long");
+            Check(Config.Parse("", e).LowSpaceWarningMb == 2048 && Config.Parse("[Web]\nlow_space_warning_mb = 0\n", e).LowSpaceWarningMb == 0, "low_space_warning_mb");
+            Check(Has(Errors("[Web]\nlow_space_warning_mb = -1\n"), "[Web] low_space_warning_mb"), "negative low_space_warning_mb refused");
+            DateTime t = new DateTime(2026, 12, 28, 9, 5, 7);
+            Check(WebSettings.ExportFileName("Studio PC / à", t) == "lps-basic-Studio-PC-20261228-090507.ini", "export name: " + WebSettings.ExportFileName("Studio PC / à", t));
+            Check(WebSettings.ExportFileName("***", t) == "lps-basic-device-20261228-090507.ini", "export name without usable letters");
+
+            string dir = Path.Combine(Path.GetTempPath(), "lps-export-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            try
+            {
+                string path = Path.Combine(dir, "lps-basic.ini");
+                File.WriteAllText(path, "[Web]\npassword = secret123\n");
+                string a = WebSettings.ExportCopy(path, "Pi", t), b = WebSettings.ExportCopy(path, "Pi", t);
+                Check(a == "lps-basic-Pi-20261228-090507.ini" && b == "lps-basic-Pi-20261228-090507-2.ini", "same second: a second name (" + a + ", " + b + ")");
+                for (int i = 0; i < WebSettings.MaxExports + 3; i++) WebSettings.ExportCopy(path, "Pi", t.AddSeconds(i + 1));
+                Check(WebSettings.Exports(path).Count == WebSettings.MaxExports, "only the newest " + WebSettings.MaxExports + " copies are kept");
+                Check(WebSettings.ReadExport(path, WebSettings.Exports(path)[0].Name) == "[Web]\npassword = secret123\n", "a copy is read back");
+                File.WriteAllText(Path.Combine(dir, "lps-basic-evil.ini"), "x");
+                Check(WebSettings.ReadExport(path, "..\\lps-basic-evil.ini") == null && WebSettings.ReadExport(path, "lps-basic.ini") == null &&
+                    WebSettings.ReadExport(path, "lps-basic-missing.ini") == null, "names outside the export folder refused");
+
+                c = new Config();
+                c.SourceFolder = Path.Combine(dir, "not\\yet");
+                Photos.Space s = Photos.FreeSpace(c, Path.Combine(dir, "cache"));
+                Check(s.Error == "" && s.Free > 0 && s.Total >= s.Free, "free space of a folder not created yet (its parent): " + s.Free + " " + s.Error);
+                c.RemoteHost = "nas";
+                Check(Photos.FreeSpace(c, Path.Combine(dir, "cache")).Folder == Path.Combine(dir, "cache"), "location = ftp://: the space of the cache");
+            }
+            finally { try { Directory.Delete(dir, true); } catch (Exception) { } }
+        }
+
+        private static void ConfigPathTests()
+        {
+            string[] pf = { @"C:\Program Files", @"C:\Program Files (x86)" };
+            string data = @"C:\ProgramData";
+            Func<string, bool> none = delegate(string f) { return false; };
+            Check(Program.DefaultConfigPath(@"C:\Program Files\LPS-Basic\", pf, data, none) == @"C:\ProgramData\LPS-Basic\lps-basic.ini",
+                "installed under Program Files: ProgramData");
+            Check(Program.DefaultConfigPath(@"c:\program files (x86)\LPS-Basic", pf, data, none) == @"C:\ProgramData\LPS-Basic\lps-basic.ini",
+                "Program Files (x86), any letter case");
+            Check(Program.DefaultConfigPath(@"D:\Tools\LPS-Basic\", pf, data, none) == @"D:\Tools\LPS-Basic\lps-basic.ini",
+                "zip copy elsewhere: next to the program");
+            Check(Program.DefaultConfigPath(@"C:\Program Files Extra\LPS\", pf, data, none) == @"C:\Program Files Extra\LPS\lps-basic.ini",
+                "a folder that only starts like Program Files is not Program Files");
+            Func<string, bool> nextExists = delegate(string f) { return f == @"C:\Program Files\LPS-Basic\lps-basic.ini"; };
+            Check(Program.DefaultConfigPath(@"C:\Program Files\LPS-Basic\", pf, data, nextExists) == @"C:\Program Files\LPS-Basic\lps-basic.ini",
+                "a file next to the program wins");
+            Check(Program.DefaultConfigPath(@"D:\x\", new string[] { null, "" }, data, none) == @"D:\x\lps-basic.ini", "no Program Files known");
         }
 
         private static readonly byte[][] Quad =
@@ -205,7 +322,7 @@ namespace LpsBasic.Tests
             Check(w.Count == 0, "default ini parses without warnings: " + string.Join(" | ", w.ToArray()));
             Check(c.SourceFolder == "", "default folder empty");
             Check(c.Transition == TransitionType.Fade && c.TransitionMs == 800, "default transition");
-            Check(c.Extensions.Contains("heic") && c.Extensions.Contains("jpg"), "default extensions");
+            Check(string.Join(",", c.Extensions.ToArray()) == "jpg,jpeg", "default extensions: jpg, jpeg");
             Check(!c.ShowExistingAtStart, "default show_existing_at_start false");
             Check(!text.Contains("ap_wifi") && !c.BuiltinApWifi, "default ini has no ap_wifi line; access point external");
             Check(c.BuiltinFtpServer && !c.BuiltinDhcpServer && c.ServerAddress == "", "default: built-in FTP, external DHCP, any address");
@@ -215,7 +332,7 @@ namespace LpsBasic.Tests
 
             w.Clear();
             c = Config.Parse(
-                "[Source]\nfolder = \"C:\\FTP\\x\"\npoll_interval_seconds = 0,1\nextensions = .JPG; HEIC\nlatest_by=bogus\n" +
+                "[Source]\nlocation = \"C:\\FTP\\x\"\npoll_interval_seconds = 0,1\nextensions = .JPG; HEIC\nlatest_by=bogus\n" +
                 "[Display]\nscreen_rotation = 45\nmonitor = 3\nbackground_color = #102030\n" +
                 "[Transition]\ntype = slide-left\nduration_ms = 99999\nrandom_set = fade, cut, nonsense\n" +
                 "[Services]\nftp_server = builtin\nfoo = bar\n[Nope]\nx=1\n", w);
@@ -306,6 +423,31 @@ namespace LpsBasic.Tests
                 int[] got = SampleCorners(img.Bitmap);
                 int[] exp = ExpectedDisplay(o);
                 Check(Join(got) == Join(exp), "corner colours for orientation " + o + ": got " + Join(got) + " expected " + Join(exp));
+            }
+        }
+
+        /// <summary>Ultra HDR / MPO: a normal JPEG with an MPF segment, then a second JPEG (the gain map) after its EOI.</summary>
+        private static byte[] WithGainMap(byte[] primary, byte[] map)
+        {
+            List<byte> r = new List<byte> { 0xFF, 0xD8, 0xFF, 0xE2, 0, 10, (byte)'M', (byte)'P', (byte)'F', 0, 0, 0, 0, 0 };
+            for (int i = 2; i < primary.Length; i++) r.Add(primary[i]);
+            r.AddRange(map);
+            return r.ToArray();
+        }
+
+        private static void GainMapTests()
+        {
+            byte[] primary = MakeJpeg(240, 160, 0, false), map = MakeJpeg(60, 40, 0, false);
+            byte[] full = WithGainMap(primary, map);
+            int mapStart = full.Length - map.Length;
+            foreach (int len in new int[] { full.Length, mapStart + map.Length / 2 })
+            {
+                string what = len == full.Length ? "whole file" : "gain map still uploading";
+                Check(ImageValidation.Validate(full, len).Verdict == Verdict.Ok, "JPEG with gain map accepted (" + what + ")");
+                LoadedImage img = ImageLoader.Decode(full, len, 1, new Config(), BigCanvas());
+                Check(img.Bitmap.PixelWidth == 240 && img.Bitmap.PixelHeight == 160, "the primary image is shown (" + what + "): " +
+                    img.Bitmap.PixelWidth + "x" + img.Bitmap.PixelHeight);
+                Check(Join(SampleCorners(img.Bitmap)) == Join(ExpectedDisplay(1)), "its colours (" + what + ")");
             }
         }
 
@@ -540,6 +682,33 @@ namespace LpsBasic.Tests
                 File.WriteAllBytes(Path.Combine(missing, "x.jpg"), jpg);
                 Check(h.Watcher.Tick() && h.Shown.Count == 1, "photo shown after the folder appeared");
             }
+
+            // include_subfolders: up to 8 levels down, hidden folders skipped; off = only the folder itself
+            using (Harness h = new Harness(false))
+            {
+                h.Create();
+                h.Watcher.Tick();
+                string deep8 = "1\\2\\3\\4\\5\\6\\7\\8", deep9 = deep8 + "\\9";
+                foreach (string d in new string[] { "DCIM\\100NZ8", deep9, ".hidden" }) Directory.CreateDirectory(Path.Combine(h.Dir, d));
+                h.Write("DCIM\\100NZ8\\a.jpg", jpg, t0.AddSeconds(40));
+                Check(h.Watcher.Tick() && h.Shown.Count == 1 && h.Shown[0] == "a.jpg", "photo in a sub-folder shown (default include_subfolders = true)");
+                h.Write(deep8 + "\\b.jpg", jpg, t0.AddSeconds(41));
+                Check(h.Watcher.Tick() && h.Shown.Count == 2 && h.Shown[1] == "b.jpg", "8 levels down: shown");
+                h.Write(deep9 + "\\c.jpg", jpg, t0.AddSeconds(42));
+                h.Write(".hidden\\d.jpg", jpg, t0.AddSeconds(43));
+                Check(!h.Watcher.Tick() && h.Shown.Count == 2, "9 levels down and hidden folders: not shown");
+            }
+            using (Harness h = new Harness(false))
+            {
+                h.Cfg.IncludeSubfolders = false;
+                h.Create();
+                h.Watcher.Tick();
+                Directory.CreateDirectory(Path.Combine(h.Dir, "sub"));
+                h.Write("sub\\a.jpg", jpg, t0.AddSeconds(40));
+                Check(!h.Watcher.Tick() && h.Shown.Count == 0, "include_subfolders = false: sub-folders not watched");
+                h.Write("top.jpg", jpg, t0.AddSeconds(41));
+                Check(h.Watcher.Tick() && h.Shown.Count == 1, "include_subfolders = false: the folder itself still watched");
+            }
         }
         // ------------------------------------------------------------------ network services
 
@@ -599,7 +768,7 @@ namespace LpsBasic.Tests
             Check(e.Count == 1 && Has(e, "between 0 and 5000"), "value out of range is an error");
             e = Errors(ok + "[Transition]\ntype = FADE\ntype = CUT\n");
             Check(e.Count == 1 && Has(e, "Line 5:") && Has(e, "appears again (first on line 4)"), "repeated setting: " + string.Join(" | ", e.ToArray()));
-            e = Errors("folder = x\n" + ok);
+            e = Errors("location = x\n" + ok);
             Check(e.Count == 1 && Has(e, "Line 1:") && Has(e, "before the first [section]"), "setting outside a section");
             e = Errors(ok + "this is not a setting\n");
             Check(e.Count == 1 && Has(e, "Line 3:") && Has(e, "is not a setting"), "malformed line");
@@ -607,7 +776,7 @@ namespace LpsBasic.Tests
             Check(Has(e, "not a valid section name"), "broken section header");
 
             e = Errors("[Services]\nftp_server = external\n");
-            Check(e.Count == 1 && Has(e, "[Source] folder is required with ftp_server = external"), "external FTP needs a folder");
+            Check(e.Count == 1 && Has(e, "[Source] location is required with ftp_server = external"), "external FTP needs a folder");
             e = Errors("[Services]\nftp_server = builtin\ndhcp_server = builtin\n");
             Check(e.Count == 1 && Has(e, "needs [Network] server_address") && Has(e, "Line 3:"), "built-in DHCP needs server_address");
             e = Errors(ok + "[FTP server]\nport = 50005\n");
@@ -635,15 +804,15 @@ namespace LpsBasic.Tests
         {
             string ext = "[Services]\nftp_server = external\n[Source]\n";
             List<string> e = new List<string>();
-            Config c = Config.Parse(ext + "folder = ftp://192.168.1.10\nremote_user = vivo\nremote_password = p w:@x\n", e);
+            Config c = Config.Parse(ext + "location = ftp://192.168.1.10\nremote_user = vivo\nremote_password = p w:@x\n", e);
             Check(e.Count == 0 && c.RemoteSource && c.RemoteHost == "192.168.1.10" && c.RemotePort == 21 && c.RemotePath == "/" &&
                 c.RemoteUser == "vivo" && c.RemotePassword == "p w:@x" && c.SourceFolder == "ftp://192.168.1.10",
                 "ftp:// folder: " + string.Join(" | ", e.ToArray()));
             e.Clear();
-            c = Config.Parse(ext + "folder = FTP://nas.local:2121/Camera/Z8/\n", e);
+            c = Config.Parse(ext + "location = FTP://nas.local:2121/Camera/Z8/\n", e);
             Check(e.Count == 0 && c.RemoteHost == "nas.local" && c.RemotePort == 2121 && c.RemotePath == "/Camera/Z8", "ftp:// with port and folder");
             e.Clear();
-            c = Config.Parse(ext + "folder = \\\\nas\\photos\n", e);
+            c = Config.Parse(ext + "location = \\\\nas\\photos\n", e);
             Check(e.Count == 0 && !c.RemoteSource && c.SourceFolder == "\\\\nas\\photos", "network share path is a folder");
             string[,] bad = { { "sftp://nas/x", "only ftp:// addresses" }, { "ftp://vivo:pw@192.168.1.10/", "remote_user" },
                 { "ftp://192.168.1.10:99999/", "port after ':'" }, { "ftp://192.168.1.300/", "not a valid IPv4" },
@@ -651,13 +820,13 @@ namespace LpsBasic.Tests
             for (int i = 0; i < bad.GetLength(0); i++)
             {
                 e = new List<string>();
-                c = Config.Parse(ext + "folder = " + bad[i, 0] + "\n", e);
-                Check(e.Count == 1 && e[0].StartsWith("Line 4: [Source] folder") && e[0].Contains(bad[i, 1]) && !c.RemoteSource,
+                c = Config.Parse(ext + "location = " + bad[i, 0] + "\n", e);
+                Check(e.Count == 1 && e[0].StartsWith("Line 4: [Source] location") && e[0].Contains(bad[i, 1]) && !c.RemoteSource,
                     "bad remote folder " + bad[i, 0] + ": " + string.Join(" | ", e.ToArray()));
             }
-            e = Errors("[Services]\nftp_server = builtin\n[Source]\nfolder = ftp://192.168.1.10/\n");
+            e = Errors("[Services]\nftp_server = builtin\n[Source]\nlocation = ftp://192.168.1.10/\n");
             Check(Has(e, "needs ftp_server = external"), "ftp:// folder with the built-in FTP server");
-            e = Errors(ext + "folder = ftp://192.168.1.10/\nremote_user = two words\n");
+            e = Errors(ext + "location = ftp://192.168.1.10/\nremote_user = two words\n");
             Check(Has(e, "[Source] remote_user must be one word"), "remote_user with a space");
             e = new List<string>();
             c = Config.Parse("[Services]\nftp_server = builtin\n", e);
@@ -707,6 +876,8 @@ namespace LpsBasic.Tests
             Check(tooLong, "text too long for version 10 refused");
         }
 
+        private static string lastDisposition = "";   // Content-Disposition of the last Http answer
+
         private static int Http(int port, string method, string path, string password, string body, bool header, out string text)
         {
             HttpWebRequest r = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:" + port + path);
@@ -727,6 +898,7 @@ namespace LpsBasic.Tests
             HttpWebResponse resp;
             try { resp = (HttpWebResponse)r.GetResponse(); }
             catch (WebException ex) { resp = (HttpWebResponse)ex.Response; if (resp == null) throw; }
+            lastDisposition = resp.Headers["Content-Disposition"] ?? "";
             using (resp)
             using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
             {
@@ -809,6 +981,26 @@ namespace LpsBasic.Tests
                 Check(Http(port, "POST", "/api/delete-photos", "secret123", null, true, out text) == 200 && text.Contains("\"deleted\":0") &&
                     text.Contains("other FTP program") && File.Exists(Path.Combine(photos, "x.jpg")), "folder of another FTP program not touched");
                 c.BuiltinFtpServer = true;
+
+                // device name in the page, free space, Export / Import
+                c.DeviceName = "Studio <PC>";
+                Check(Http(port, "GET", "/", "secret123", null, false, out text) == 200 && text.Contains("<b>Studio &lt;PC&gt;</b>") &&
+                    text.Contains("id=\"export\"") && text.Contains("id=\"import\"") && text.Contains("on this PC"), "device name (escaped) and Export / Import in the page");
+                Check(Http(port, "GET", "/api/space", "secret123", null, false, out text) == 200 && text.Contains("\"warn\":2147483648") &&
+                    !text.Contains("\"free\":-1") && text.Contains("\"error\":\"\""), "free space: " + text);
+                Check(Http(port, "GET", "/api/download", "secret123", null, false, out text) == 200 && text == File.ReadAllText(path) &&
+                    System.Text.RegularExpressions.Regex.IsMatch(lastDisposition, "^attachment; filename=\"lps-basic-Studio-PC-[0-9]{8}-[0-9]{6}\\.ini\"$"),
+                    "download of the saved file: " + lastDisposition);
+                Check(Http(port, "POST", "/api/export", "secret123", null, false, out text) == 403, "copy on the device needs the page's header");
+                Check(Http(port, "POST", "/api/export", "secret123", null, true, out text) == 200 && text.Contains("\"name\":\"lps-basic-Studio-PC-"), "copy saved on the device: " + text);
+                string[] copies = Directory.GetFiles(WebSettings.ExportFolder(path));
+                Check(copies.Length == 1 && File.ReadAllText(copies[0]) == File.ReadAllText(path) && Path.GetDirectoryName(copies[0]) == Path.Combine(dir, "lps-basic-exports"),
+                    "the copy is next to the settings file");
+                string copyName = Path.GetFileName(copies[0]);
+                Check(Http(port, "GET", "/api/exports", "secret123", null, false, out text) == 200 && text.Contains("\"name\":" + WebSettings.Js(copyName)), "copies listed: " + text);
+                Check(Http(port, "GET", "/api/exports/" + copyName, "secret123", null, false, out text) == 200 && text.Contains("port = 2121"), "copy read for Import");
+                Check(Http(port, "GET", "/api/exports/lps-basic-x%2F..%2F..%2Flps-basic.ini", "secret123", null, false, out text) == 404 &&
+                    Http(port, "GET", "/api/exports/lps-basic.ini", "secret123", null, false, out text) == 404, "only copies of the export folder can be read");
             }
             finally
             {
@@ -880,7 +1072,7 @@ namespace LpsBasic.Tests
             List<string> got = new List<string>();
             Func<string, bool, bool, string, RemoteSource> make = delegate(string path, bool subfolders, bool existing, string password)
             {
-                string text = "[Services]\nftp_server = external\n[Source]\nfolder = ftp://127.0.0.1:" + port + path +
+                string text = "[Services]\nftp_server = external\n[Source]\nlocation = ftp://127.0.0.1:" + port + path +
                     "\nremote_user = nas\nremote_password = " + password + "\ninclude_subfolders = " + (subfolders ? "true" : "false") +
                     "\nshow_existing_at_start = " + (existing ? "true" : "false") + "\npoll_interval_seconds = 0.5\n";
                 List<string> e = new List<string>();

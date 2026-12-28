@@ -7,7 +7,7 @@
 | Name | **Live Photo Show** |
 | Acronym | **LPS**: used in folder and file names (`LPS-Basic.exe`, `lps-basic.ini`, `Pictures\LPS-Basic`) and where the full name does not fit (the label under the Android icon) |
 | Edition | **Basic** (free, open source) |
-| Release | **0.3.0** |
+| Release | **0.3.1** |
 
 <img src="assets/LPS%20logo%20quadro%20256.png" width="96" alt="Live Photo Show Basic logo">
 
@@ -37,8 +37,9 @@ Ready-made files for Windows, Android and the Raspberry Pi: see [Download](#down
 ## Quick start (Windows)
 
 1. Connect a Wi-Fi Router (using its external DHCP server*) to the PC (better by cable).
-2. Run `setup-network.ps1` once as administrator (firewall rule).
-3. Start `LPS-Basic.exe`: it creates `lps-basic.ini` on first start; start it again.
+2. Run `LPS-Basic-<version>-windows-setup.exe`: a guided installation that asks for confirmation at each step and
+   adds the firewall rule; nothing to type.
+3. Start **Live Photo Show Basic** from the Start menu.
 4. In the camera's FTP profile enter the server address, port, user and password shown on the Live Photo Show Basic screen.
 5. Shoot: every new photo appears on the screen. **Esc** quits.
 
@@ -57,8 +58,8 @@ Step-by-step instructions in the [Android guide](docs/ANDROID-USER-GUIDE.md#how-
 
 ## Download
 
-Ready-made files are on the [Releases](../../releases) page: `LPS-Basic-<version>-windows.zip`,
-`LPS-Basic-<version>-android.apk` and `LPS-Basic-<version>-linux.tar.gz` (Raspberry Pi), each with a `.sha256`
+Ready-made files are on the [Releases](../../releases) page: `LPS-Basic-<version>-windows-setup.exe` (installer),
+`LPS-Basic-<version>-windows.zip` (the same program without installation), `LPS-Basic-<version>-android.apk` and `LPS-Basic-<version>-linux.tar.gz` (Raspberry Pi), each with a `.sha256`
 checksum. They are built from this repository by GitHub
 Actions (`.github/workflows/release.yml`).
 
@@ -71,7 +72,8 @@ removed with it). Test builds made before 0.1.0 (id `local.lpsbasic.poc`) are a 
 ## Build from source
 
 - **Windows:** `windows\build.ps1` (add `-Test` for the automated checks). Uses only the C# compiler included in
-  Windows; output `windows\dist\`.
+  Windows; output `windows\dist\`. Installer: `windows\build-installer.ps1` (needs
+  [Inno Setup 6](https://jrsoftware.org/isinfo.php)), output `windows\dist\LPS-Basic-<version>-windows-setup.exe`.
 - **Android:** JDK 17 and Android SDK (platform 36, build tools 36.0.0); then `.\gradlew.bat :app:assembleDebug`;
   output `app/build/outputs/apk/debug/app-debug.apk` (a test build: it installs next to the real app as
   "LPS Basic test", with its own settings). Host-side logic checks, including the FTP server and client:

@@ -83,7 +83,7 @@ class WebEditorTest(unittest.TestCase):
         with open(self.path) as f:
             text = f.read()
         with open(self.path, "w", newline="\n") as f:
-            f.write(set_value(text, "Source", "folder", photos))
+            f.write(set_value(text, "Source", "location", photos))
         return photos
 
     def test_delete_photos(self):
@@ -115,6 +115,59 @@ class WebEditorTest(unittest.TestCase):
         status, d = self.call("POST", "/api/delete-photos", {})
         self.assertEqual((status, d["deleted"]), (200, 0))
         self.assertTrue(os.path.exists(os.path.join(photos, "a.jpg")))
+
+    def test_device_name_space_export_import(self):
+        with open(self.path) as f:
+            text = f.read()
+        with open(self.path, "w", newline="\n") as f:
+            f.write(set_value(text, "Display", "device_name", "Studio <Pi>"))
+        status, page = self.call("GET", "/")
+        self.assertIn("<b>Studio &lt;Pi&gt;</b>", page)        # escaped
+        self.assertIn('id="export"', page)
+        self.assertIn('id="import"', page)
+        self.assertIn("on the Raspberry Pi", page)
+        os.environ.pop(webedit.PHOTOS_SERVICE_ENV, None)
+        status, sp = self.call("GET", "/api/space")
+        self.assertEqual(status, 200)
+        self.assertEqual(sp["warn"], 2048 * 1048576)
+        self.assertGreater(sp["free"], 0)
+        self.assertGreaterEqual(sp["total"], sp["free"])
+        self.assertNotIn("error", sp)
+        # download to the browser: the saved file, with a file name
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        c.request("GET", "/api/download", headers={"Authorization": "Basic " + base64.b64encode(b"any:secret123").decode()})
+        r = c.getresponse()
+        data = r.read()
+        c.close()
+        self.assertEqual(r.status, 200)
+        self.assertEqual(data.decode(), self.file())
+        self.assertRegex(r.getheader("Content-Disposition"), r'^attachment; filename="lps-basic-Studio-Pi-\d{8}-\d{6}\.ini"$')
+        # copy on the device
+        self.assertEqual(self.call("POST", "/api/export", {}, header=False)[0], 403)
+        status, e = self.call("POST", "/api/export", {})
+        self.assertEqual(status, 200)
+        self.assertTrue(e["name"].startswith("lps-basic-Studio-Pi-"))
+        self.assertEqual(e["folder"], os.path.join(self.dir, "lps-basic-exports"))
+        status, lst = self.call("GET", "/api/exports")
+        self.assertEqual([f["name"] for f in lst["files"]], [e["name"]])
+        status, got = self.call("GET", "/api/exports/" + e["name"])
+        self.assertEqual((status, got["text"]), (200, self.file()))
+        self.assertEqual(self.call("GET", "/api/exports/lps-basic-x%2F..%2F..%2Flps-basic.ini")[0], 404)
+        self.assertEqual(self.call("GET", "/api/exports/lps-basic.ini")[0], 404)
+
+    def test_export_names_and_limit(self):
+        import datetime
+        t = datetime.datetime(2026, 12, 28, 9, 5, 7)
+        self.assertEqual(webedit.export_file_name("Studio PC / à", t), "lps-basic-Studio-PC-20261228-090507.ini")
+        self.assertEqual(webedit.export_file_name("***", t), "lps-basic-device-20261228-090507.ini")
+        a = webedit.export_copy(self.path, "Pi", t)
+        b = webedit.export_copy(self.path, "Pi", t)
+        self.assertEqual((a, b), ("lps-basic-Pi-20261228-090507.ini", "lps-basic-Pi-20261228-090507-2.ini"))
+        for i in range(webedit.MAX_EXPORTS + 3):
+            webedit.export_copy(self.path, "Pi", t + datetime.timedelta(seconds=i + 1))
+        self.assertEqual(len(webedit.exports(self.path)), webedit.MAX_EXPORTS)
+        self.assertIsNone(webedit.read_export(self.path, "../lps-basic-evil.ini"))
+        self.assertIsNone(webedit.read_export(self.path, "lps-basic.ini"))
 
     def test_logo_in_the_browser_tab(self):
         status, page = self.call("GET", "/")

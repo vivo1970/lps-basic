@@ -30,9 +30,17 @@ namespace LpsBasic
         private readonly Image imgA = new Image();
         private readonly Image imgB = new Image();
         private readonly TextBlock statusText = new TextBlock();
-        private readonly Grid startPanel = new Grid();               // logo (top), status text, contact (bottom)
+        private readonly Grid startPanel = new Grid();               // logo band (top), the moving text below it
+        private readonly Grid logoBand = new Grid();                 // the logo scrolls through it
         private readonly Image logoImage = new Image();
+        private readonly Grid textArea = new Grid();                 // the text block moves up and down in it
+        private readonly StackPanel textBlock = new StackPanel();    // status text and contact address
         private readonly TextBlock contactText = new TextBlock();
+        private readonly TranslateTransform logoMove = new TranslateTransform();
+        private readonly TranslateTransform textMove = new TranslateTransform();
+        private readonly TranslateTransform qrMove = new TranslateTransform();
+        private readonly Stopwatch motionClock = new Stopwatch();  // time since the start screen appeared
+        private bool motionOn;
         private readonly StackPanel qrPanel = new StackPanel();      // QR code of the settings page, bottom right
         private readonly TextBlock qrCaption = new TextBlock();
         private readonly Image qrImage = new Image();
@@ -56,7 +64,7 @@ namespace LpsBasic
             this.warnings = warnings;
             this.configPath = configPath;
 
-            Title = AppInfo.Name;
+            Title = AppInfo.Name + " - " + cfg.EffectiveDeviceName;
             Background = new SolidColorBrush(cfg.BackgroundColor);
             UseLayoutRounding = true;
             SnapsToDevicePixels = true;
@@ -76,6 +84,7 @@ namespace LpsBasic
                 Width = cfg.WindowWidth;
                 Height = cfg.WindowHeight;
                 WindowStartupLocation = WindowStartupLocation.CenterScreen;
+                SourceInitialized += delegate { DarkFrame(); };
             }
 
             outer.ClipToBounds = true;
@@ -100,11 +109,11 @@ namespace LpsBasic
             statusText.TextAlignment = TextAlignment.Center;
             statusText.TextWrapping = TextWrapping.Wrap;
             statusText.HorizontalAlignment = HorizontalAlignment.Center;
-            statusText.VerticalAlignment = VerticalAlignment.Center;
             statusText.Margin = new Thickness(40, 0, 40, 0);
             logoImage.Source = LoadLogo();
             logoImage.Stretch = Stretch.Uniform;
-            logoImage.HorizontalAlignment = HorizontalAlignment.Center;
+            logoImage.HorizontalAlignment = HorizontalAlignment.Left;
+            logoImage.RenderTransform = logoMove;
             RenderOptions.SetBitmapScalingMode(logoImage, BitmapScalingMode.HighQuality);
             contactText.Text = AppInfo.Contact;
             contactText.Foreground = statusText.Foreground;
@@ -119,15 +128,22 @@ namespace LpsBasic
                 try { Process.Start(new ProcessStartInfo(AppInfo.Website) { UseShellExecute = true }); }
                 catch (Exception ex) { Log.Warn("Cannot open {0}: {1}", AppInfo.Website, ex.Message); }
             };
+            // Everything moves against burn-in (StartMotion): the logo through its band, the text block and the QR code
+            // up and down in opposite directions. Their positions are set for every frame while the start screen shows.
+            logoBand.ClipToBounds = true;
+            logoBand.Children.Add(logoImage);
+            textBlock.VerticalAlignment = VerticalAlignment.Top;
+            textBlock.RenderTransform = textMove;
+            textBlock.Children.Add(statusText);
+            textBlock.Children.Add(contactText);
+            textArea.ClipToBounds = true;
+            textArea.Children.Add(textBlock);
             startPanel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             startPanel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            startPanel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            Grid.SetRow(logoImage, 0);
-            Grid.SetRow(statusText, 1);
-            Grid.SetRow(contactText, 2);
-            startPanel.Children.Add(logoImage);
-            startPanel.Children.Add(statusText);
-            startPanel.Children.Add(contactText);
+            Grid.SetRow(logoBand, 0);
+            Grid.SetRow(textArea, 1);
+            startPanel.Children.Add(logoBand);
+            startPanel.Children.Add(textArea);
             startPanel.Visibility = cfg.ShowStatusText ? Visibility.Visible : Visibility.Collapsed;
             Panel.SetZIndex(startPanel, 100);
             stage.Children.Add(startPanel);
@@ -141,7 +157,8 @@ namespace LpsBasic
             qrPanel.Children.Add(qrCaption);
             qrPanel.Children.Add(qrImage);
             qrPanel.HorizontalAlignment = HorizontalAlignment.Right;
-            qrPanel.VerticalAlignment = VerticalAlignment.Bottom;
+            qrPanel.VerticalAlignment = VerticalAlignment.Top;
+            qrPanel.RenderTransform = qrMove;
             qrPanel.Visibility = Visibility.Collapsed;
             Panel.SetZIndex(qrPanel, 101);
             stage.Children.Add(qrPanel);
@@ -195,6 +212,7 @@ namespace LpsBasic
             UpdateStage();
             LoadStartImage();
             UpdateStatusText();
+            SetMotion(startPanel.Visibility == Visibility.Visible);
             Activate();
 
             if (started) return;
@@ -250,8 +268,9 @@ namespace LpsBasic
             statusTimer.Interval = TimeSpan.FromSeconds(3);
             statusTimer.Tick += delegate
             {
-                if (imageShown) statusTimer.Stop();
-                else UpdateStatusText();
+                if (!cfg.Fullscreen) UpdateTitle();          // the addresses can change at any time
+                if (!imageShown) UpdateStatusText();
+                else if (cfg.Fullscreen) statusTimer.Stop();
             };
             statusTimer.Start();
 
@@ -314,13 +333,14 @@ namespace LpsBasic
         /// <summary>QR code of the settings page address in the bottom right corner (black on white, 4-module border).</summary>
         private void ShowQr(string url)
         {
-            if (url == null) { qrPanel.Visibility = Visibility.Collapsed; qrText = ""; return; }
+            if (url == null) { qrPanel.Visibility = Visibility.Collapsed; qrText = ""; TextSides(); return; }
             qrPanel.Visibility = Visibility.Visible;
+            TextSides();
             if (url == qrText) return;
             qrText = url;
             bool[,] m;
             try { m = QrCode.Encode(url); }
-            catch (ArgumentException) { qrPanel.Visibility = Visibility.Collapsed; return; }
+            catch (ArgumentException) { qrPanel.Visibility = Visibility.Collapsed; TextSides(); return; }
             int n = m.GetLength(0), side = n + 8;
             byte[] px = new byte[side * side];
             for (int i = 0; i < px.Length; i++) px[i] = 255;
@@ -361,9 +381,47 @@ namespace LpsBasic
             contactText.Margin = new Thickness(0, edge / 2, 0, edge);
             double side = Math.Min(stage.Width, stage.Height) / 4;
             qrImage.Width = qrImage.Height = side;
-            qrPanel.Margin = new Thickness(Math.Max(20, Math.Min(stage.Width, stage.Height) / 30));
+            double m = Math.Max(20, Math.Min(stage.Width, stage.Height) / 30);
+            qrPanel.Margin = new Thickness(m, 0, m, 0);
+            TextSides();
             Log.Info("Stage {0}x{1} px (layout {2:F0}x{3:F0}, scale {4:F2})",
                 canvasInfo.Width, canvasInfo.Height, stage.Width, stage.Height, dpi.DpiScaleX);
+        }
+
+        /// <summary>The text keeps clear of the QR code at the side (it moves over the whole height).</summary>
+        private void TextSides()
+        {
+            double side = 40;
+            if (qrPanel.Visibility == Visibility.Visible) side = Math.Max(side, qrImage.Width + qrPanel.Margin.Left + qrPanel.Margin.Right);
+            statusText.Margin = new Thickness(side, 0, side, 0);
+        }
+
+        /// <summary>Starts or stops the movement of the start screen (stopped while photos are shown: no work).</summary>
+        private void SetMotion(bool on)
+        {
+            if (on == motionOn) return;
+            motionOn = on;
+            if (on)
+            {
+                motionClock.Restart();
+                CompositionTarget.Rendering += OnMotionFrame;
+            }
+            else
+            {
+                CompositionTarget.Rendering -= OnMotionFrame;
+                motionClock.Stop();
+            }
+        }
+
+        private void OnMotionFrame(object sender, EventArgs e)
+        {
+            double t = motionClock.Elapsed.TotalSeconds;
+            logoMove.X = Math.Round(StartMotion.LogoX(t, logoBand.ActualWidth, logoImage.ActualWidth));
+            double f = StartMotion.VerticalFraction(t);
+            textMove.Y = Math.Round(StartMotion.Offset(f, textArea.ActualHeight, textBlock.ActualHeight));
+            // the QR code: in the same space as the text (below the logo band), the other way
+            double top = logoBand.ActualHeight, space = stage.Height - qrPanel.Margin.Left - top;
+            qrMove.Y = Math.Round(top + StartMotion.Offset(1 - f, space, qrPanel.ActualHeight));
         }
 
         private void LoadStartImage()
@@ -380,6 +438,7 @@ namespace LpsBasic
                 current.Source = bi;
                 startPanel.Visibility = Visibility.Collapsed;
                 qrPanel.Visibility = Visibility.Collapsed;
+                SetMotion(false);
             }
             catch (Exception ex)
             {
@@ -400,8 +459,8 @@ namespace LpsBasic
         {
             if (imageShown || !cfg.ShowStatusText || (current.Source != null && cfg.StartImage.Length > 0)) return;
             List<string> lines = new List<string>();   // shown with one empty line between them
-            lines.Add(AppInfo.Name + " " + AppInfo.Version);
-            if (cfg.SourceFolder.Length == 0) lines.Add("No source folder configured. Edit the [Source] section of lps-basic.ini.");
+            lines.Add(AppInfo.Name + " " + AppInfo.Version + "   -   " + cfg.EffectiveDeviceName);
+            if (cfg.SourceFolder.Length == 0) lines.Add("No photo location configured. Edit [Source] location of lps-basic.ini.");
             else if (sourceStatus.Length > 0) lines.Add(sourceStatus);
             else lines.Add("Waiting for the first photo in " + cfg.SourceFolder);
             if (services != null)
@@ -437,6 +496,43 @@ namespace LpsBasic
             ShowQr(url);
             lines.Add("Settings: " + configPath + "   (Esc = quit)");
             statusText.Text = string.Join("\n\n", lines.ToArray());
+        }
+
+        /// <summary>Window title (fullscreen = false): device name, then the addresses and ports of the FTP server and
+        /// of the settings page, for example "Live Photo Show Basic - Studio PC - FTP 192.168.1.20:21 - Web 192.168.1.20:80".</summary>
+        private void UpdateTitle()
+        {
+            List<string> parts = new List<string>();
+            parts.Add(AppInfo.Name);
+            parts.Add(cfg.EffectiveDeviceName);
+            if (services != null && cfg.BuiltinFtpServer && services.FtpRunning)
+                parts.Add("FTP " + WithPort(NetworkServices.LocalAddresses(cfg.ServerAddress), cfg.FtpPort));
+            if (web != null && web.Running)
+                parts.Add("Web " + WithPort(NetworkServices.LocalAddresses(""), web.Port));
+            string title = string.Join("  -  ", parts.ToArray());
+            if (Title != title) Title = title;
+        }
+
+        private static string WithPort(List<string> addrs, int port)
+        {
+            if (addrs.Count == 0) return "(no network)";
+            List<string> list = new List<string>();
+            foreach (string a in addrs) list.Add(a + ":" + port);
+            return string.Join(", ", list.ToArray());
+        }
+
+        /// <summary>Black window frame with white title text (Windows 11; Windows 10: the dark frame).</summary>
+        private void DarkFrame()
+        {
+            try
+            {
+                IntPtr h = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+                int on = 1, black = 0x000000, white = 0xFFFFFF;          // COLORREF = 0x00BBGGRR
+                Native.DwmSetWindowAttribute(h, Native.DWMWA_USE_IMMERSIVE_DARK_MODE, ref on, 4);
+                Native.DwmSetWindowAttribute(h, Native.DWMWA_CAPTION_COLOR, ref black, 4);
+                Native.DwmSetWindowAttribute(h, Native.DWMWA_TEXT_COLOR, ref white, 4);
+            }
+            catch (Exception ex) { Log.Info("Window frame colours not available: {0}", ex.Message); }
         }
 
         private static BitmapSource LoadLogo()
@@ -500,6 +596,7 @@ namespace LpsBasic
             imageShown = true;
             startPanel.Visibility = Visibility.Collapsed;
             qrPanel.Visibility = Visibility.Collapsed;
+            SetMotion(false);
 
             bool done = false;
             Action finish = delegate
@@ -568,6 +665,7 @@ namespace LpsBasic
 
         private void Shutdown()
         {
+            SetMotion(false);
             if (statusTimer != null) statusTimer.Stop();
             if (startupTimer != null) startupTimer.Stop();
             if (services != null) { services.Stop(); services = null; }

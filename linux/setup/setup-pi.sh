@@ -14,6 +14,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 [ -d "$HERE/lpsbasic" ] || HERE="$(dirname "$HERE")"
 APP_DIR=/opt/lps-basic
 UNIT_DIR=/etc/systemd/system
+JOURNAL_CONF_DIR=/etc/systemd/journald.conf.d
+JOURNAL_CONF=$JOURNAL_CONF_DIR/99-lps-persistent.conf
 BOOT=/boot/firmware
 [ -d "$BOOT" ] || BOOT=/boot
 CONFIG="$BOOT/lps-basic.ini"
@@ -47,6 +49,10 @@ if [ "${1:-}" = "--remove" ]; then
     rm -f "$UNIT_DIR/lps-basic.service" "$UNIT_DIR/lps-basic-network.service" "$UNIT_DIR/lps-basic-web.service" \
           "$UNIT_DIR/lps-basic-photos@.service"
     systemctl daemon-reload
+    if [ -f "$JOURNAL_CONF" ]; then  # back to the Raspberry Pi OS system log (in memory only)
+        rm -f "$JOURNAL_CONF"
+        systemctl restart systemd-journald 2>/dev/null || true
+    fi
     rm -rf "$APP_DIR"
     echo "Removed. Kept: $CONFIG and the photos in ~$RUN_USER/Pictures/LPS-Basic."
     echo "The Wi-Fi driver (if it was installed) stays; remove it with: sudo $DRIVER_SRC/remove-driver.sh"
@@ -238,8 +244,8 @@ CapabilityBoundingSet=CAP_NET_BIND_SERVICE CAP_DAC_OVERRIDE CAP_FOWNER
 [Install]
 WantedBy=multi-user.target
 EOF
-# "Delete photos" of the settings page: count / delete the player's photos as the player's user;
-# the result goes to /run/lps-basic-photos/<count|delete>.json, which the settings page reads
+# "Delete photos" of the settings page: count / delete the player's photos and the free space as the player's user;
+# the result goes to /run/lps-basic-photos/<count|delete|space>.json, which the settings page reads
 cat > "$UNIT_DIR/lps-basic-photos@.service" <<EOF
 [Unit]
 Description=Live Photo Show Basic - photos (%i)
@@ -254,6 +260,21 @@ RuntimeDirectoryMode=0755
 RuntimeDirectoryPreserve=yes
 NoNewPrivileges=yes
 EOF
+# ------------------------------------------------------------------ system log
+# Raspberry Pi OS keeps the system log in memory only: after an unexpected restart nothing is left to say why.
+# Keep it on the card (journalctl -b -1 = the previous start), with limits: journald deletes the oldest part by itself.
+mkdir -p "$JOURNAL_CONF_DIR"
+cat > "$JOURNAL_CONF" <<EOF
+# Live Photo Show Basic: keep the system log across restarts (written by setup-pi.sh, removed by --remove)
+[Journal]
+Storage=persistent
+SystemMaxUse=50M
+SystemKeepFree=500M
+MaxRetentionSec=3month
+EOF
+systemd-tmpfiles --create --prefix /var/log/journal 2>/dev/null || true
+systemctl restart systemd-journald 2>/dev/null && journalctl --flush 2>/dev/null || warn "the system log keeps the new settings after the next restart"
+
 # the screen must never go dark
 if [ -f "$BOOT/cmdline.txt" ] && ! grep -q consoleblank "$BOOT/cmdline.txt"; then
     sed -i '1 s/$/ consoleblank=0/' "$BOOT/cmdline.txt"
@@ -267,6 +288,7 @@ echo "           in a browser: http://192.168.50.1 on the Pi's Wi-Fi, or http://
 echo "           or on a computer (SD card, boot partition), or here: sudo nano $CONFIG"
 echo "Photos:    ~$RUN_USER/Pictures/LPS-Basic"
 echo "Log:       journalctl -u lps-basic -u lps-basic-network -u lps-basic-web"
+echo "           kept across restarts: journalctl -b -1 = the previous start (at most 50 MB, 3 months)"
 if [ "${NEED_REBOOT:-0}" = 1 ]; then
     echo
     echo "Restart the Pi to finish:  sudo reboot"

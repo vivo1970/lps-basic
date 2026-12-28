@@ -59,7 +59,7 @@ class SessionTest(unittest.TestCase):
 
     def write_ini(self, extra=""):
         with open(self.ini, "w") as f:
-            f.write("[Source]\nfolder = %s\n[Display]\nfullscreen = false\nwindow_width = 640\nwindow_height = 360\n"
+            f.write("[Source]\nlocation = %s\n[Display]\nfullscreen = false\nwindow_width = 640\nwindow_height = 360\n"
                     "[Services]\nftp_server = external\n[Transition]\ntype = FADE\nduration_ms = 200\n"
                     "[Logging]\nlog_file = false\n%s" % (self.photos, extra))
 

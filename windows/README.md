@@ -1,4 +1,4 @@
-# Live Photo Show Basic 0.3.0 for Windows - source folder
+# Live Photo Show Basic 0.3.1 for Windows - source folder
 
 This folder holds the Windows program: WPF on .NET Framework 4.8, built with the C# compiler included in Windows,
 with its own FTP server and optional DHCP server.
@@ -14,6 +14,7 @@ with its own FTP server and optional DHCP server.
 | `setup-network.ps1` | firewall rule; optional fixed adapter address for the built-in DHCP |
 | `app.ico`, `app.manifest` | icon and DPI/OS manifest |
 | `build.ps1` | build script; output in `dist\` (not in the repository) |
+| `installer/lps-basic.iss`, `build-installer.ps1` | Windows installer (Inno Setup 6): `dist\LPS-Basic-<version>-windows-setup.exe` |
 
 ## Build
 
@@ -24,6 +25,14 @@ with its own FTP server and optional DHCP server.
                      # mode, connection limit, photos from another FTP server, QR code, settings page in the browser,
                      # DHCP leases and packets)
 ```
+
+```powershell
+.\build-installer.ps1  # after build.ps1: builds the installer with Inno Setup 6 (winget install JRSoftware.InnoSetup)
+```
+
+The installer puts the program in `C:\Program Files\LPS-Basic`; there the program uses
+`C:\ProgramData\LPS-Basic\lps-basic.ini` (a file next to the exe still wins, as in the zip copy). It adds the
+firewall rule and creates the settings file with `LPS-Basic.exe --create-config`. Uninstalling keeps the settings.
 
 The icon `app.ico` is built from `..\assets\LPS logo quadro 256.png` by `..\scripts\make-icons.ps1`.
 

@@ -28,7 +28,7 @@ class MediaStoreSource(private val resolver: ContentResolver, private val cfg: C
         }
         val projection = arrayOf(
             MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME,
-            MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DATE_MODIFIED
+            MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DATE_MODIFIED, MediaStore.MediaColumns.RELATIVE_PATH
         )
         val result = ArrayList<Candidate>()
         val cursor = resolver.query(collection, projection, selection, args, null)
@@ -38,6 +38,7 @@ class MediaStoreSource(private val resolver: ContentResolver, private val cfg: C
                 val name = it.getString(1) ?: continue
                 val dot = name.lastIndexOf('.')
                 if (dot < 0 || name.substring(dot + 1).lowercase(Locale.ROOT) !in cfg.extensions) continue
+                if (cfg.includeSubfolders && !Subfolders.mediaPathAllowed(path, it.getString(4) ?: "")) continue
                 val id = it.getLong(0)
                 result.add(Candidate(id, name, it.getLong(2), it.getLong(3), ContentUris.withAppendedId(collection, id)))
             }

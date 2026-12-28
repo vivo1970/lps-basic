@@ -39,7 +39,7 @@ class DefaultsTest(unittest.TestCase):
     def test_empty_file_uses_defaults_but_needs_folder(self):
         cfg, errors = check("")
         self.assertEqual(len(errors), 1)
-        self.assertIn("[Source] folder is required with ftp_server = external", errors[0])
+        self.assertIn("[Source] location is required with ftp_server = external", errors[0])
 
 
 class StructureTest(unittest.TestCase):
@@ -167,7 +167,7 @@ class PlatformTest(unittest.TestCase):
         self.assertEqual(errors, [])
         self.assertEqual((cfg.ap_band, cfg.ap_channel, cfg.ap_country), ("2.4", 6, "DE"))
         _, errors = check(base + "password = secret123\nband = 2.4\nchannel = 36\n", "pi")
-        self.assertIn("channel = '36' is not valid for band = 2.4 (1 to 13)", errors[0])
+        self.assertIn("channel = '36' is not valid for band = 2.4 (auto, or 1 to 13)", errors[0])
         _, errors = check(base + "password = sécret123\n", "pi")
         self.assertIn("no accented letters", errors[0])
 
@@ -202,30 +202,30 @@ class PlatformTest(unittest.TestCase):
 
     def test_remote_ftp_folder(self):
         ext = "[Services]\nftp_server = external\n[Source]\n"
-        cfg, errors = check(ext + "folder = ftp://192.168.1.10\nremote_user = vivo\nremote_password = p w:@x\n")
+        cfg, errors = check(ext + "location = ftp://192.168.1.10\nremote_user = vivo\nremote_password = p w:@x\n")
         self.assertEqual(errors, [])
         self.assertTrue(cfg.remote_source)
         self.assertEqual((cfg.remote_host, cfg.remote_port, cfg.remote_path), ("192.168.1.10", 21, "/"))
         self.assertEqual((cfg.remote_user, cfg.remote_password), ("vivo", "p w:@x"))
         self.assertEqual(cfg.source_folder, "ftp://192.168.1.10")
-        cfg, errors = check(ext + "folder = FTP://nas.local:2121/Camera/Z8/\n")
+        cfg, errors = check(ext + "location = FTP://nas.local:2121/Camera/Z8/\n")
         self.assertEqual(errors, [])
         self.assertEqual((cfg.remote_host, cfg.remote_port, cfg.remote_path, cfg.remote_user),
                          ("nas.local", 2121, "/Camera/Z8", ""))
-        cfg, errors = check(ext + "folder = /home/me/photos\n")
+        cfg, errors = check(ext + "location = /home/me/photos\n")
         self.assertEqual(errors, [])
         self.assertFalse(cfg.remote_source)
         for bad, text in (("sftp://nas/x", "only ftp:// addresses"), ("ftp://vivo:pw@192.168.1.10/", "remote_user"),
                           ("ftp://192.168.1.10:99999/", "port after ':'"), ("ftp://192.168.1.300/", "not a valid IPv4"),
                           ("ftp:///photos", "write the FTP server's address")):
-            cfg, errors = check(ext + "folder = %s\n" % bad)
+            cfg, errors = check(ext + "location = %s\n" % bad)
             self.assertEqual(len(errors), 1, bad)
             self.assertIn(text, errors[0])
-            self.assertTrue(errors[0].startswith("Line 4: [Source] folder"), errors[0])
+            self.assertTrue(errors[0].startswith("Line 4: [Source] location"), errors[0])
             self.assertFalse(cfg.remote_source)
-        _, errors = check("[Services]\nftp_server = builtin\n[Source]\nfolder = ftp://192.168.1.10/\n")
+        _, errors = check("[Services]\nftp_server = builtin\n[Source]\nlocation = ftp://192.168.1.10/\n")
         self.assertIn("needs ftp_server = external", errors[0])
-        _, errors = check(ext + "folder = ftp://192.168.1.10/\nremote_user = two words\n")
+        _, errors = check(ext + "location = ftp://192.168.1.10/\nremote_user = two words\n")
         self.assertIn("[Source] remote_user must be one word", errors[0])
 
     def test_old_section_names_still_work(self):
@@ -253,6 +253,33 @@ class PlatformTest(unittest.TestCase):
         self.assertIn("[NTP]\nport = 123", new)                 # unknown to the template: kept
         self.assertEqual(upgrade(new, "pi"), new)               # nothing more to do
         self.assertEqual(upgrade(default_ini("linux"), "linux"), default_ini("linux"))
+
+    def test_device_name_and_low_space(self):
+        cfg, errors = check(MIN + "[Display]\ndevice_name =  Studio 1 \n")
+        self.assertEqual((errors, cfg.device_name, C.effective_device_name(cfg)), ([], "Studio 1", "Studio 1"))
+        cfg, _ = check(MIN)
+        self.assertTrue(C.effective_device_name(cfg))          # the host name
+        self.assertEqual(cfg.low_space_warning_mb, 2048)
+        _, errors = check(MIN + "[Display]\ndevice_name = " + "x" * 41 + "\n")
+        self.assertTrue(errors and "device_name must be at most 40 characters" in errors[0], errors)
+        _, errors = check(MIN + "[Web]\nlow_space_warning_mb = -1\n")
+        self.assertTrue(errors and "low_space_warning_mb" in errors[0], errors)
+
+    def test_folder_is_the_old_name_of_location(self):
+        from lpsbasic.default_ini import upgrade
+        ext = "[Services]\nftp_server = external\n[Source]\n"
+        cfg, errors = check(ext + "folder = /srv/photos\n")
+        self.assertEqual((errors, cfg.source_folder), ([], "/srv/photos"))
+        _, errors = check(ext + "folder = ftp://1.2.3\n")
+        self.assertTrue(len(errors) == 1 and errors[0].startswith("Line 4: [Source] location"), errors)
+        for text in ("location = /a\nfolder = /b\n", "folder = /b\nlocation = /a\n"):
+            _, errors = check(ext + text)
+            self.assertEqual(errors, ["Line 5: [Source] location and its old name folder are both set (lines 4 and 5); "
+                                      "keep only location."])
+        old = default_ini("linux").replace("\nlocation =", "\nfolder = /srv/photos")
+        new = upgrade(old, "linux")
+        self.assertIn("\nlocation = /srv/photos\n", new)
+        self.assertNotIn("\nfolder =", new)
 
     def test_dhcp_pool_rules(self):
         base = ("[Services]\nap_wifi = builtin\ndhcp_server = builtin\nftp_server = builtin\n[AccessPoint]\n"

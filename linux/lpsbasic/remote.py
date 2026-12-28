@@ -130,11 +130,11 @@ def describe_error(ex, port):
     if isinstance(ex, FolderNotFound):
         return str(ex)
     if isinstance(ex, socket.gaierror):
-        return "unknown server name (check the address in [Source] folder)"
+        return "unknown server name (check the address in [Source] location)"
     if isinstance(ex, ConnectionRefusedError):
         return "connection refused on port %d (is the FTP service of that device switched on?)" % port
     if isinstance(ex, (socket.timeout, TimeoutError)):
-        return "no answer (check the address in [Source] folder and that this device is on the same network)"
+        return "no answer (check the address in [Source] location and that this device is on the same network)"
     if isinstance(ex, EOFError):
         return "the server closed the connection"
     code = getattr(ex, "errno", None)

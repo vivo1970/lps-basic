@@ -112,8 +112,9 @@ class Services:
             pass
         elif ap.get("state") == "running":
             band = "2.4 GHz" if ap.get("band") == "2.4" else "5 GHz"
-            lines.append("Wi-Fi network for the camera:  %s   Password: %s   (%s, channel %s, %s)"
-                         % (ap.get("ssid", ""), self.cfg.ap_password, band, ap.get("channel", ""), ap.get("interface", "")))
+            lines.append("Wi-Fi network for the camera:  %s   Password: %s   (%s, channel %s%s, %s)"
+                         % (ap.get("ssid", ""), self.cfg.ap_password, band, ap.get("channel", ""),
+                            " chosen automatically" if ap.get("auto") else "", ap.get("interface", "")))
             if ap.get("note"):
                 lines.append(ap["note"])
         else:
@@ -151,8 +152,11 @@ class Services:
             lines.append(msg)
             problems.append(msg)
         elif mode == "access_point" and state == "running":
-            lines.append("Second Wi-Fi network for the camera:  %s   Password: %s   (2.4 GHz, channel %s, %s)"
-                         % (w2.get("ssid", ""), self.cfg.wifi2_password, w2.get("channel", ""), w2.get("interface", "")))
+            lines.append("Second Wi-Fi network for the camera:  %s   Password: %s   (2.4 GHz, channel %s%s, %s)"
+                         % (w2.get("ssid", ""), self.cfg.wifi2_password, w2.get("channel", ""),
+                            " chosen automatically" if w2.get("auto") else "", w2.get("interface", "")))
+            if w2.get("note"):
+                lines.append(w2["note"])
         elif mode == "client" and state == "connected":
             lines.append("Second Wi-Fi: connected to %s, address %s%s" % (w2.get("ssid", ""), w2.get("address", ""), where))
         elif mode == "client" and state == "other":
@@ -174,6 +178,11 @@ class Services:
                 result.append(self._ftp_status)
         result.extend(self._network_lines_and_problems()[1])
         return result
+
+    @property
+    def ftp_running(self):
+        with self._lock:
+            return self._ftp is not None
 
     def status_lines(self):
         lines = self._network_lines_and_problems()[0]

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.InteropServices;
 
 namespace LpsBasic
 {
@@ -43,6 +44,42 @@ namespace LpsBasic
                         "Live Photo Show Basic does not delete them. Delete them with that program.";
             return list;
         }
+
+        public sealed class Space
+        {
+            public string Folder = "";
+            public long Free = -1, Total = -1;   // bytes; -1 = unknown
+            public string Error = "";
+        }
+
+        /// <summary>Free space of the disk where the photos are stored (the photo folder, also of another FTP program,
+        /// or the cache of the photos downloaded with location = ftp://...). A folder not created yet: its parent.</summary>
+        public static Space FreeSpace(Config cfg, string remoteCache)
+        {
+            Space s = new Space();
+            s.Folder = cfg.RemoteSource ? remoteCache : cfg.SourceFolder;
+            if (string.IsNullOrEmpty(s.Folder)) { s.Error = "no photo folder"; return s; }
+            try
+            {
+                string dir = Path.GetFullPath(s.Folder);
+                while (dir != null && !Directory.Exists(dir)) dir = Path.GetDirectoryName(dir);
+                if (dir == null) { s.Error = "the folder is not available"; return s; }
+                ulong free, total, totalFree;
+                if (!GetDiskFreeSpaceEx(dir, out free, out total, out totalFree))
+                {
+                    s.Error = new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error()).Message;
+                    return s;
+                }
+                s.Free = (long)free;
+                s.Total = (long)total;
+            }
+            catch (Exception ex) { s.Error = ex.Message; }
+            return s;
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GetDiskFreeSpaceEx(string directory, out ulong freeForUser, out ulong total, out ulong totalFree);
 
         public static Result Count(Config cfg, string remoteCache) { return Run(cfg, remoteCache, false); }
 

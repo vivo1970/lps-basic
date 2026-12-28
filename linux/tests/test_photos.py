@@ -51,7 +51,7 @@ class PhotosTest(unittest.TestCase):
         ini = os.path.join(self.dir, "lps-basic.ini")
         folder = os.path.join(self.dir, "p")
         with open(ini, "w") as f:
-            f.write("[Source]\nfolder = %s\n[Services]\nftp_server = builtin\n" % folder)
+            f.write("[Source]\nlocation = %s\n[Services]\nftp_server = builtin\n" % folder)
         os.makedirs(folder)
         self.touch(os.path.join("p", "x.jpg"), 2048)
         out = os.path.join(self.dir, "count.json")

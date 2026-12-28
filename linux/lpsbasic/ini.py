@@ -8,6 +8,8 @@ Remembers line numbers and reports malformed lines, settings outside a section, 
 _INVALID = "\0invalid"
 # sections renamed after 0.1.0: files written by older versions keep working
 OLD_SECTION_NAMES = {"ftp": "FTP server", "dhcp": "DHCP server"}
+# settings renamed after 0.3.0 ("section.old key" -> new key); the upgrade of the settings file writes the new name
+OLD_KEY_NAMES = {"source.folder": "location"}
 
 
 class IniFile:
@@ -20,6 +22,7 @@ class IniFile:
         self._used = set()
         self._known = {}         # section(lower) -> (name as asked, [keys as asked])
         self._problems = []      # (line, text)
+        self._renamed = {}       # "section.key"(lower) -> the old name it was written with
 
     def entries(self):
         """(section, key, value) of every setting, in file order (sections under their current names)."""
@@ -61,6 +64,11 @@ class IniFile:
                 ini._problems.append((no, "'%s' is not a setting (expected name = value)." % _shorten(line)))
                 continue
             key = line[:eq].strip()
+            old_key = None
+            if section not in (None, _INVALID):
+                new_key = OLD_KEY_NAMES.get(section.lower() + "." + key.lower())
+                if new_key:
+                    old_key, key = key, new_key
             value = line[eq + 1:].strip()
             if len(value) >= 2 and value[0] == '"' and value[-1] == '"':
                 value = value[1:-1]
@@ -72,9 +80,16 @@ class IniFile:
             sec = ini._data.setdefault(section.lower(), {})
             ident = section.lower() + "." + key.lower()
             if key.lower() in sec:
-                ini._problems.append((no, "[%s] %s appears again (first on line %d); keep one."
-                                      % (section, key, ini._key_lines[ident])))
+                first = old_key or ini._renamed.get(ident)
+                if first:
+                    ini._problems.append((no, "[%s] %s and its old name %s are both set (lines %d and %d); keep only %s."
+                                          % (section, key, first, ini._key_lines[ident], no, key)))
+                else:
+                    ini._problems.append((no, "[%s] %s appears again (first on line %d); keep one."
+                                          % (section, key, ini._key_lines[ident])))
                 continue
+            if old_key:
+                ini._renamed[ident] = old_key
             sec[key.lower()] = value
             ini._key_lines[ident] = no
             ini._key_names[ident] = key

@@ -11,7 +11,7 @@ namespace LpsBasic
     public static class AppInfo
     {
         public const string Name = "Live Photo Show Basic";
-        public const string Version = "0.3.0";
+        public const string Version = "0.3.1";
         public const string Contact = "info@andreavivoda.com";
         public const string Website = "https://www.andreavivoda.com/";   // the contact address on the start screen opens it
     }
@@ -37,11 +37,19 @@ namespace LpsBasic
         private readonly Dictionary<string, List<string>> known = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
         private readonly List<KeyValuePair<int, string>> problems = new List<KeyValuePair<int, string>>();
         private readonly List<string[]> entries = new List<string[]>();   // section, key, value in file order
+        private readonly Dictionary<string, string> renamedKeys = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); // id -> old name used
 
         /// <summary>Sections renamed after 0.1.0: files written by older versions keep working.</summary>
         public static readonly Dictionary<string, string> OldSectionNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             { "FTP", "FTP server" }, { "DHCP", "DHCP server" }
+        };
+
+        /// <summary>Settings renamed after 0.3.0 ("section.old key" -> new key): files written by older versions keep
+        /// working, and the upgrade of the settings file writes the new name.</summary>
+        public static readonly Dictionary<string, string> OldKeyNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            { "Source.folder", "location" }
         };
 
         public static IniFile Parse(string text)
@@ -83,6 +91,8 @@ namespace LpsBasic
                     continue;
                 }
                 string key = line.Substring(0, eq).Trim();
+                string oldKey = null, newKey;
+                if (section != null && OldKeyNames.TryGetValue(section + "." + key, out newKey)) { oldKey = key; key = newKey; }
                 string value = line.Substring(eq + 1).Trim();
                 if (value.Length >= 2 && value[0] == '"' && value[value.Length - 1] == '"')
                     value = value.Substring(1, value.Length - 2);
@@ -101,10 +111,15 @@ namespace LpsBasic
                 string id = section + "." + key;
                 if (sec.ContainsKey(key))
                 {
-                    ini.problems.Add(new KeyValuePair<int, string>(no, "[" + section + "] " + key + " appears again (first on line " +
-                        ini.keyLines[id] + "); keep one."));
+                    string first;
+                    if (oldKey == null) ini.renamedKeys.TryGetValue(id, out first); else first = oldKey;
+                    ini.problems.Add(new KeyValuePair<int, string>(no, first != null
+                        ? "[" + section + "] " + key + " and its old name " + first + " are both set (lines " + ini.keyLines[id] + " and " +
+                          no + "); keep only " + key + "."
+                        : "[" + section + "] " + key + " appears again (first on line " + ini.keyLines[id] + "); keep one."));
                     continue;
                 }
+                if (oldKey != null) ini.renamedKeys[id] = oldKey;
                 sec[key] = value;
                 ini.entries.Add(new string[] { section, key, value });
                 ini.keyLines[id] = no;
@@ -198,7 +213,7 @@ namespace LpsBasic
     {
         // [Source]
         public string SourceFolder = "";
-        // folder = ftp://host[:port]/path: the photos are downloaded from that FTP server (for example a NAS)
+        // location = ftp://host[:port]/path: the photos are downloaded from that FTP server (for example a NAS)
         public string RemoteHost = "";
         public int RemotePort = 21;
         public string RemotePath = "/";
@@ -209,8 +224,8 @@ namespace LpsBasic
         /// <summary>A copy with the same values (used for the watcher of the download cache).</summary>
         public Config Clone() { return (Config)MemberwiseClone(); }
 
-        public bool IncludeSubfolders = false;
-        public List<string> Extensions = new List<string> { "jpg", "jpeg", "heic", "heif", "hif" };
+        public bool IncludeSubfolders = true;
+        public List<string> Extensions = new List<string> { "jpg", "jpeg" };
         public double PollIntervalSeconds = 2;
         public bool ShowExistingAtStart = false;
         public LatestBy LatestBy = LatestBy.Either;
@@ -232,6 +247,7 @@ namespace LpsBasic
         public bool KeepAwake = true;
         public string StartImage = "";
         public bool ShowStatusText = true;
+        public string DeviceName = "";         // "" = the name of this PC (see EffectiveDeviceName)
         public HeicOrientation HeicOrientation = HeicOrientation.Wic;
         public int WindowWidth = 1280;
         public int WindowHeight = 720;
@@ -270,9 +286,15 @@ namespace LpsBasic
         public string DhcpRouter = "self";     // self, none, or an IPv4 address
 
         // [Web] settings page in the browser
+        public const int MaxDeviceName = 40;
+
+        /// <summary>[Display] device_name, or the name of this PC when it is empty.</summary>
+        public string EffectiveDeviceName { get { return DeviceName.Length > 0 ? DeviceName : Environment.MachineName; } }
+
         public bool WebEditor = true;
         public int WebPort = 80;
         public string WebPassword = "";        // "" = page off
+        public int LowSpaceWarningMb = 2048;   // the settings page warns below this free space; 0 = never
 
         // [Logging]
         public bool LogFile = true;
@@ -302,7 +324,7 @@ namespace LpsBasic
             List<KeyValuePair<int, string>> p = new List<KeyValuePair<int, string>>();
 
             // ---- Source
-            string folder = (ini.Get("Source", "folder") ?? "").Trim();
+            string folder = (ini.Get("Source", "location") ?? "").Trim();
             if (Regex.IsMatch(folder, "^[a-z][a-z0-9+.-]*://", RegexOptions.IgnoreCase))
             {
                 c.SourceFolder = folder;
@@ -366,6 +388,15 @@ namespace LpsBasic
             c.KeepAwake = Bool(ini, "Display", "keep_awake", c.KeepAwake, p);
             c.StartImage = Environment.ExpandEnvironmentVariables((ini.Get("Display", "start_image") ?? "").Trim());
             c.ShowStatusText = Bool(ini, "Display", "show_status_text", c.ShowStatusText, p);
+            string dn = ini.Get("Display", "device_name");
+            if (dn != null)
+            {
+                c.DeviceName = dn.Trim();
+                bool plain = true;
+                foreach (char ch in c.DeviceName) if (char.IsControl(ch)) plain = false;
+                if (c.DeviceName.Length > MaxDeviceName || !plain)
+                    Add(p, ini, "Display", "device_name", "must be at most " + MaxDeviceName + " characters (letters, digits, spaces and symbols).");
+            }
             c.HeicOrientation = Choice(ini, "Display", "heic_orientation", c.HeicOrientation, p,
                 new string[] { "wic", "exif", "none" },
                 new HeicOrientation[] { HeicOrientation.Wic, HeicOrientation.Exif, HeicOrientation.None });
@@ -457,6 +488,7 @@ namespace LpsBasic
             // ---- Web
             c.WebEditor = Bool(ini, "Web", "editor", c.WebEditor, p);
             c.WebPort = Int(ini, "Web", "port", c.WebPort, 1, 65535, p);
+            c.LowSpaceWarningMb = Int(ini, "Web", "low_space_warning_mb", c.LowSpaceWarningMb, 0, 10000000, p);
             string wp = ini.Get("Web", "password");
             if (wp != null)
             {
@@ -474,10 +506,10 @@ namespace LpsBasic
 
             // ---- combinations that cannot work
             if (!c.BuiltinFtpServer && c.SourceFolder.Length == 0)
-                Add(p, ini, "Source", "folder", "is required with ftp_server = external (the folder where the other FTP server stores the photos).",
+                Add(p, ini, "Source", "location", "is required with ftp_server = external (the folder where the other FTP server stores the photos).",
                     ini.Line("Services", "ftp_server"));
             if (c.BuiltinFtpServer && c.RemoteSource)
-                Add(p, ini, "Source", "folder", "= " + c.SourceFolder + " needs ftp_server = external: the photos are downloaded from that FTP server, the camera does not upload to this PC.");
+                Add(p, ini, "Source", "location", "= " + c.SourceFolder + " needs ftp_server = external: the photos are downloaded from that FTP server, the camera does not upload to this PC.");
             if (c.BuiltinDhcpServer && c.ServerAddress.Length == 0)
                 Add(p, ini, "Services", "dhcp_server", "= builtin needs [Network] server_address (the fixed address of this PC on the access point's network).");
             if (c.BuiltinFtpServer && c.FtpPort >= c.FtpPassiveFirst && c.FtpPort <= c.FtpPassiveLast)
@@ -555,7 +587,7 @@ namespace LpsBasic
             return text;
         }
 
-        /// <summary>folder = ftp://host[:port][/path]: another FTP server (for example a NAS) that receives the photos.</summary>
+        /// <summary>location = ftp://host[:port][/path]: another FTP server (for example a NAS) that receives the photos.</summary>
         private static void ParseRemote(string url, Config c, IniFile ini, List<KeyValuePair<int, string>> p)
         {
             Match m = Regex.Match(url, "^([a-z][a-z0-9+.-]*)://([^/]*)(/.*)?$", RegexOptions.IgnoreCase);
@@ -563,12 +595,12 @@ namespace LpsBasic
             string path = m.Groups[3].Success ? m.Groups[3].Value : "/";
             if (scheme != "ftp")
             {
-                Add(p, ini, "Source", "folder", "= '" + url + "': only ftp:// addresses are supported (plain FTP, as used by cameras and NAS FTP services), or a folder of this PC.");
+                Add(p, ini, "Source", "location", "= '" + url + "': only ftp:// addresses are supported (plain FTP, as used by cameras and NAS FTP services), or a folder of this PC.");
                 return;
             }
             if (hostPort.IndexOf('@') >= 0)
             {
-                Add(p, ini, "Source", "folder", "= '" + url + "': write the user and the password in remote_user and remote_password, not in the address (ftp://192.168.1.10/folder).");
+                Add(p, ini, "Source", "location", "= '" + url + "': write the user and the password in remote_user and remote_password, not in the address (ftp://192.168.1.10/folder).");
                 return;
             }
             string host = hostPort;
@@ -580,13 +612,13 @@ namespace LpsBasic
                 string pt = hostPort.Substring(colon + 1);
                 if (!Regex.IsMatch(pt, "^[0-9]{1,5}$") || !int.TryParse(pt, out port) || port < 1 || port > 65535)
                 {
-                    Add(p, ini, "Source", "folder", "= '" + url + "': the port after ':' must be a number 1-65535.");
+                    Add(p, ini, "Source", "location", "= '" + url + "': the port after ':' must be a number 1-65535.");
                     return;
                 }
             }
             if (!Regex.IsMatch(host, "^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$"))
             {
-                Add(p, ini, "Source", "folder", "= '" + url + "': write the FTP server's address, for example ftp://192.168.1.10/photos.");
+                Add(p, ini, "Source", "location", "= '" + url + "': write the FTP server's address, for example ftp://192.168.1.10/photos.");
                 return;
             }
             if (Regex.IsMatch(host, "^[0-9.]+$"))
@@ -594,7 +626,7 @@ namespace LpsBasic
                 System.Net.IPAddress ip;
                 if (!Regex.IsMatch(host, "^[0-9]{1,3}(\\.[0-9]{1,3}){3}$") || !System.Net.IPAddress.TryParse(host, out ip))
                 {
-                    Add(p, ini, "Source", "folder", "= '" + url + "': '" + host + "' is not a valid IPv4 address.");
+                    Add(p, ini, "Source", "location", "= '" + url + "': '" + host + "' is not a valid IPv4 address.");
                     return;
                 }
                 host = ip.ToString();

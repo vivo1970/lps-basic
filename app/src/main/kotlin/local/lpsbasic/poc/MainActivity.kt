@@ -1,6 +1,7 @@
 package local.lpsbasic.poc
 
 import android.Manifest
+import android.animation.TimeAnimator
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -46,7 +47,12 @@ class MainActivity : Activity() {
     private lateinit var imgA: ImageView
     private lateinit var imgB: ImageView
     private lateinit var status: TextView
-    private lateinit var startPanel: LinearLayout     // logo (top), status text, contact address (bottom)
+    private lateinit var startPanel: LinearLayout     // logo band (top), the moving text below it
+    private lateinit var logo: ImageView              // scrolls through logoBand
+    private lateinit var logoBand: FrameLayout
+    private lateinit var textArea: FrameLayout        // textBlock (status text, contact address) moves up and down in it
+    private lateinit var textBlock: LinearLayout
+    private var motion: TimeAnimator? = null          // runs while the start screen shows (StartMotion)
     private var current: ImageView? = null
     private var imageShown = false
     private var sourceStatus = ""
@@ -62,7 +68,7 @@ class MainActivity : Activity() {
     @Volatile private var ftpStatus = ""
     private val events = ArrayList<String>()   // the last FTP events, shown on the start screen
 
-    // photos from another FTP server (folder = ftp://...)
+    // photos from another FTP server (location = ftp://...)
     private var remote: RemoteSource? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -107,6 +113,7 @@ class MainActivity : Activity() {
     override fun onStop() {
         super.onStop()
         status.removeCallbacks(refreshStatus)
+        stopMotion()
         finishTransitionNow()
         stopWatcher()
         remote?.stop()
@@ -205,15 +212,15 @@ class MainActivity : Activity() {
             textSize = 18f
             gravity = Gravity.CENTER
             setPadding(48, 0, 48, 0)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
         val dp = resources.displayMetrics.density
-        val logo = ImageView(this).apply {
+        logo = ImageView(this).apply {
             setImageResource(R.drawable.lps_logo)
             scaleType = ImageView.ScaleType.FIT_CENTER
             adjustViewBounds = true
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (72 * dp).toInt()).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (72 * dp).toInt()).apply {
+                gravity = Gravity.START or Gravity.TOP
                 topMargin = (16 * dp).toInt()
                 bottomMargin = (8 * dp).toInt()
             }
@@ -234,12 +241,29 @@ class MainActivity : Activity() {
                 bottomMargin = (16 * dp).toInt()
             }
         }
+        // Everything moves against burn-in (StartMotion): the logo through its band, the text block up and down.
+        logoBand = FrameLayout(this).apply {
+            clipChildren = true
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            addView(logo)
+        }
+        textBlock = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP)
+            addView(status)
+            addView(contact)
+        }
+        textArea = FrameLayout(this).apply {
+            clipChildren = true
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            addView(textBlock)
+        }
         startPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-            addView(logo)
-            addView(status)
-            addView(contact)
+            addView(logoBand)
+            addView(textArea)
         }
         stage.addView(imgA)
         stage.addView(imgB)
@@ -280,8 +304,8 @@ class MainActivity : Activity() {
             showStatus(lines)
             return
         }
-        if (imageShown || !cfg.showStatusText) { startPanel.visibility = View.GONE; return }
-        val lines = mutableListOf("Live Photo Show Basic ${BuildConfigInfo.version(this)}")
+        if (imageShown || !cfg.showStatusText) { startPanel.visibility = View.GONE; stopMotion(); return }
+        val lines = mutableListOf<String>()
         when (cfg.sourceMode) {
             SourceMode.BUILTIN_FTP -> {
                 lines += sourceStatus.ifEmpty { "Waiting for the first photo from the camera" }
@@ -303,7 +327,15 @@ class MainActivity : Activity() {
             }
         }
         lines += "Long-press the screen to change the settings."
-        showStatus(lines)
+        // The phone's name on its own line, right below the program name.
+        showStatus(lines, "Live Photo Show Basic ${BuildConfigInfo.version(this)}\n${deviceName()}")
+    }
+
+    /** [Display] device_name, or the phone's name (Settings > About phone), or its model. */
+    private fun deviceName(): String {
+        if (cfg.deviceName.isNotEmpty()) return cfg.deviceName
+        val name = try { android.provider.Settings.Global.getString(contentResolver, android.provider.Settings.Global.DEVICE_NAME) } catch (e: Exception) { null }
+        return name?.takeIf { it.isNotBlank() } ?: Build.MODEL ?: "Android"
     }
 
     /** The values to enter in the camera's FTP profile, or why the built-in FTP server is not running. */
@@ -315,10 +347,31 @@ class MainActivity : Activity() {
         return "Camera FTP settings:  server $server   port ${cfg.ftpPort}   user ${cfg.ftpUser}   Password: ${cfg.ftpPassword}"
     }
 
-    /** The start screen text with one empty line between its lines. */
-    private fun showStatus(lines: List<String>) {
-        status.text = lines.flatMap { it.split("\n") }.filter { it.isNotBlank() }.joinToString("\n\n")
+    /** The start screen text with one empty line between its lines; [heading] goes on top as it is. */
+    private fun showStatus(lines: List<String>, heading: String? = null) {
+        val body = lines.flatMap { it.split("\n") }.filter { it.isNotBlank() }.joinToString("\n\n")
+        status.text = if (heading == null) body else heading + "\n\n" + body
         startPanel.visibility = View.VISIBLE
+        startMotion()
+    }
+
+    /** Moves the start screen for every frame while it shows; stopped while photos are shown (no work). */
+    private fun startMotion() {
+        if (motion != null) return
+        motion = TimeAnimator().apply {
+            setTimeListener { _, totalMs, _ ->
+                val t = totalMs / 1000.0
+                logo.translationX = Math.round(StartMotion.logoX(t, logoBand.width.toDouble(), logo.width.toDouble())).toFloat()
+                val f = StartMotion.verticalFraction(t)
+                textBlock.translationY = Math.round(StartMotion.offset(f, textArea.height.toDouble(), textBlock.height.toDouble())).toFloat()
+            }
+            start()
+        }
+    }
+
+    private fun stopMotion() {
+        motion?.cancel()
+        motion = null
     }
 
     // ---- watcher
@@ -487,6 +540,7 @@ class MainActivity : Activity() {
         current = next
         imageShown = true
         startPanel.visibility = View.GONE
+        stopMotion()
 
         var done = false
         val finish = {
@@ -551,7 +605,7 @@ class MainActivity : Activity() {
         /** Folder of the photos received by the built-in FTP server (readable over USB). */
         fun receivedFolder(context: Context): File = File(context.getExternalFilesDir(null) ?: context.filesDir, "Received")
 
-        /** Cache of the photos downloaded from another FTP server (folder = ftp://...). */
+        /** Cache of the photos downloaded from another FTP server (location = ftp://...). */
         fun remoteCache(context: Context): File = File(context.cacheDir, "remote-cache")
 
         /** lps-basic.ini in the app's external files folder (readable and editable over USB), else internal storage. */

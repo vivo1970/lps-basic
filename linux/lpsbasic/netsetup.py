@@ -12,6 +12,7 @@ network is set up again.
 
 import json
 import logging
+import math
 import os
 import re
 import signal
@@ -150,6 +151,111 @@ def radio_plan(cfg, supports_5ghz):
     if cfg.ap_band == "5" and not supports_5ghz:
         return "2.4", 6, "This Wi-Fi interface has no 5 GHz: using 2.4 GHz, channel 6."
     return cfg.ap_band, cfg.ap_channel, ""
+
+
+# ---- channel = auto: the least busy channel, from a scan of the networks around
+
+AUTO_CHANNELS = {"2.4": [1, 6, 11], "5": [36, 40, 44, 48]}   # 2.4: the channels that do not overlap; 5: no radar
+_OWN_NETWORK_DBM = -30.0     # a channel to avoid (our other network) counts as a very strong network on it
+
+
+def freq_channel(mhz):
+    """Wi-Fi channel number of a frequency in MHz (0 when unknown)."""
+    if mhz == 2484:
+        return 14
+    if 2412 <= mhz <= 2472:
+        return (mhz - 2407) // 5
+    if 5000 <= mhz <= 5900:
+        return (mhz - 5000) // 5
+    return 0
+
+
+def parse_scan(text):
+    """[(channel, signal dBm, 'above' | 'below' | '')] of the networks in the output of `iw dev <if> scan`."""
+    nets, cur = [], None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if raw.startswith("BSS "):
+            if cur and cur[0]:
+                nets.append(tuple(cur))
+            cur = [0, -100.0, ""]
+        elif cur is None:
+            continue
+        elif line.startswith("freq:"):
+            try:
+                cur[0] = freq_channel(int(float(line.split(":", 1)[1])))
+            except ValueError:
+                pass
+        elif line.startswith("signal:"):
+            try:
+                cur[1] = float(line.split(":", 1)[1].split()[0])
+            except (ValueError, IndexError):
+                pass
+        elif line.startswith("* secondary channel offset:"):
+            v = line.split(":", 1)[1].strip()
+            cur[2] = v if v in ("above", "below") else ""
+    if cur and cur[0]:
+        nets.append(tuple(cur))
+    return nets
+
+
+def _overlap(band, net_channel, second, candidate):
+    """How much a network on net_channel disturbs our network on candidate (0 .. 1)."""
+    if band == "2.4":
+        if net_channel > 14:
+            return 0.0
+        centres = [net_channel] + ([net_channel + 4] if second == "above" else [net_channel - 4] if second == "below" else [])
+        return max(max(0.0, 1.0 - abs(c - candidate) / 5.0) for c in centres)
+    if net_channel < 32:
+        return 0.0
+    if net_channel == candidate:
+        return 1.0
+    return 0.5 if 36 <= net_channel <= 48 else 0.0     # inside the 36 - 48 block our 80 MHz network uses
+
+
+def channel_scores(nets, band, avoid=()):
+    """{channel: interference in mW} for the candidate channels of the band (lower = quieter)."""
+    nets = list(nets) + [(a, _OWN_NETWORK_DBM, "") for a in avoid]
+    return {c: sum(_overlap(band, ch, second, c) * 10 ** (dbm / 10.0) for ch, dbm, second in nets)
+            for c in AUTO_CHANNELS[band]}
+
+
+def choose_channel(nets, band, avoid=()):
+    """(channel, one line for the log): the quietest candidate; equal scores keep the order 1, 6, 11 / 36 ... 48."""
+    scores = channel_scores(nets, band, avoid)
+    best = min(AUTO_CHANNELS[band], key=lambda c: (scores[c], AUTO_CHANNELS[band].index(c)))
+    heard = sum(1 for ch, _, _ in nets if (ch <= 14) == (band == "2.4"))
+
+    def dbm(mw):
+        return "free" if mw <= 0 else "%.0f dBm" % (10 * math.log10(mw))
+    detail = ", ".join("%d: %s" % (c, dbm(scores[c])) for c in AUTO_CHANNELS[band])
+    return best, "%d network(s) heard on %s GHz; interference %s" % (heard, band, detail)
+
+
+def scan(iface, attempts=3):
+    """Output of `iw dev <iface> scan` ("" when it fails); the interface must be up and not yet an access point."""
+    for i in range(attempts):
+        try:
+            r = subprocess.run(["iw", "dev", iface, "scan"], capture_output=True, text=True, timeout=25)
+        except (OSError, subprocess.SubprocessError) as ex:
+            log.info("Wi-Fi scan on %s failed: %s", iface, ex)
+            return ""
+        if r.returncode == 0:
+            return r.stdout or "\n"     # "\n": the scan worked, nothing around
+        log.info("Wi-Fi scan on %s: %s", iface, (r.stderr or r.stdout).strip())
+        time.sleep(1.5)        # "Device or resource busy" right after the interface came up
+    return ""
+
+
+def auto_channel(iface, band, fallback, avoid=()):
+    """(channel, note for the start screen): the least busy channel, or the fallback when the scan fails."""
+    text = scan(iface)
+    if not text:
+        log.warning("Channel auto: no scan on %s, using channel %d.", iface, fallback)
+        return fallback, "Channel auto: the Wi-Fi scan failed, channel %d is used." % fallback
+    channel, detail = choose_channel(parse_scan(text), band, avoid)
+    log.info("Channel auto on %s: %s -> channel %d", iface, detail, channel)
+    return channel, ""
 
 
 def hostapd_conf(iface, cfg, band, channel, wide=True, ssid=None, password=None):
@@ -444,6 +550,9 @@ class NetworkService:
         self.unmanaged.add(name)
         if not prepare_interface(name, cfg):
             return self._ap_error("cannot set address %s on %s" % (cfg.server_address, name), retry=True)
+        if cfg.ap_channel_auto:
+            channel, auto_note = auto_channel(name, band, channel)
+            note = (note + " " + auto_note).strip()
         self.hostapd, tail = self._hostapd(HOSTAPD_CONF, name, cfg, band, channel)
         if self.hostapd is None:
             return self._ap_error("the Wi-Fi adapter %s refused the access point settings (hostapd: %s)"
@@ -451,7 +560,8 @@ class NetworkService:
         # some drivers drop the address when the interface changes mode
         _run(["ip", "addr", "replace", "%s/24" % cfg.server_address, "dev", name])
         self.status["ap"] = {"state": "running", "interface": name, "ssid": cfg.ap_ssid, "band": band,
-                             "channel": channel, "address": cfg.server_address, "note": note}
+                             "channel": channel, "auto": cfg.ap_channel_auto, "address": cfg.server_address,
+                             "note": note}
         log.info("Wi-Fi network %s on %s (%s GHz, channel %d), address %s", cfg.ap_ssid, name, band, channel,
                  cfg.server_address)
 
@@ -510,16 +620,24 @@ class NetworkService:
         if not prepare_interface(iface, cfg, cfg.wifi2_address):
             w2.update(state="error", error="cannot set address %s on %s" % (cfg.wifi2_address, iface))
             return
-        self.hostapd2, tail = self._hostapd(HOSTAPD2_CONF, iface, cfg, "2.4", cfg.wifi2_channel, cfg.wifi2_ssid,
+        channel = cfg.wifi2_channel
+        if cfg.wifi2_channel_auto:
+            ap = self.status.get("ap", {})
+            avoid = [ap["channel"]] if ap.get("state") == "running" and ap.get("band") == "2.4" else []
+            fallback = channel if channel not in avoid else (11 if avoid[0] <= 6 else 1)
+            channel, auto_note = auto_channel(iface, "2.4", fallback, avoid)
+            if auto_note:
+                w2["note"] = auto_note
+        self.hostapd2, tail = self._hostapd(HOSTAPD2_CONF, iface, cfg, "2.4", channel, cfg.wifi2_ssid,
                                             cfg.wifi2_password, label="hostapd (second Wi-Fi)")
         if self.hostapd2 is None:
             w2.update(state="error", error="the Wi-Fi adapter %s refused the access point settings (hostapd: %s)"
                       % (iface, " ".join(tail[-2:]) or "no answer"))
             return
         _run(["ip", "addr", "replace", "%s/24" % cfg.wifi2_address, "dev", iface])
-        w2.update(state="running", band="2.4", channel=cfg.wifi2_channel, address=cfg.wifi2_address)
+        w2.update(state="running", band="2.4", channel=channel, auto=cfg.wifi2_channel_auto, address=cfg.wifi2_address)
         log.info("Second Wi-Fi network %s on %s (2.4 GHz, channel %d), address %s", cfg.wifi2_ssid, iface,
-                 cfg.wifi2_channel, cfg.wifi2_address)
+                 channel, cfg.wifi2_address)
 
     def _refresh_client(self):
         w2 = self.status.get("wifi2", {})

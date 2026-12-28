@@ -150,11 +150,18 @@ fun main() {
         check(c.sourceMode == SourceMode.BUILTIN_FTP && c.folder == "", "default: built-in FTP server, folder empty (${c.sourceMode} '${c.folder}')")
         check(c.ftpPort == 2121 && c.ftpUser == "camera" && c.ftpPassword == "camera" && c.ftpMaxConnections == 8, "FTP server defaults")
         check(c.transition == Transition.FADE && c.transitionMs == 800, "default transition")
-        check(!c.showExistingAtStart && c.extensions.contains("heic") && !c.extensions.contains("nef"), "defaults")
+        check(!c.showExistingAtStart && c.extensions == listOf("jpg", "jpeg"), "defaults (extensions jpg, jpeg)")
+        check(c.stabilityMs == 500 && c.includeSubfolders, "stability_ms 500 and include_subfolders true (${c.stabilityMs} ${c.includeSubfolders})")
+        check(Config().stabilityMs == 500 && Config().includeSubfolders, "the same defaults without a file")
+        check(c.deviceName == "", "device_name empty by default (the phone's name)")
+        val wd = ArrayList<String>()
+        check(Config.parse("[Display]\ndevice_name =  Studio 1 \n", wd).deviceName == "Studio 1" && wd.isEmpty(), "device_name read: $wd")
+        Config.parse("[Display]\ndevice_name = ${"x".repeat(41)}\n", wd)
+        check(wd.size == 1 && wd[0].contains("[Display] device_name must be at most 40 characters"), "device_name too long: $wd")
 
         val w2 = ArrayList<String>()
         val c2 = Config.parse(
-            "[Source]\nfolder = \\DCIM\\My_Folder\\\npoll_interval_seconds = 0,1\nextensions = .JPG; HEIC\n" +
+            "[Source]\nlocation = \\DCIM\\My_Folder\\\npoll_interval_seconds = 0,1\nextensions = .JPG; HEIC\n" +
                 "[Display]\nscreen_orientation = sideways\nbackground_color = #102030\nmatch_screen_orientation = yes\n" +
                 "[Transition]\ntype = slide-left\nduration_ms = 99999\nrandom_set = fade, cut, nonsense\n" +
                 "[Services]\nftp_server = builtin\nfoo = bar\n[Nope]\nx=1\n", w2
@@ -173,7 +180,7 @@ fun main() {
         check(w2.any { it.startsWith("Line 6: [Display] screen_orientation") }, "orientation error on line 6")
         check(w2.any { it.startsWith("Line 11: [Transition] duration_ms") }, "duration error on line 11")
         check(w2.any { it.startsWith("Line 12:") && it.contains("nonsense") }, "random_set error on line 12")
-        check(w2.any { it.startsWith("Line 2: [Source] folder") && it.contains("leave it empty") }, "folder with builtin FTP refused: $w2")
+        check(w2.any { it.startsWith("Line 2: [Source] location") && it.contains("leave it empty") }, "location with builtin FTP refused: $w2")
         check(w2.any { it.startsWith("Line 15:") && it.contains("unknown setting 'foo'") }, "unknown key reported")
         check(w2.any { it.startsWith("Line 16:") && it.contains("unknown section [Nope]") }, "unknown section reported")
         check(w2.none { it.startsWith("Line 17") }, "keys of an unknown section are not reported again: $w2")
@@ -187,7 +194,7 @@ fun main() {
         check(w3.any { it == "Line 3: unknown section [Displey] (did you mean [Display]?)." }, "section typo suggested: $w3")
 
         val w4 = ArrayList<String>()
-        Config.parse("folder = x\n[Source]\nfolder = A\nFolder = B\njunk line\n[Source]\n[Bad\n", w4)
+        Config.parse("folder = x\n[Source]\nextensions = jpg\nExtensions = heic\njunk line\n[Source]\n[Bad\n", w4)
         check(w4.any { it.startsWith("Line 1:") && it.contains("before the first [section]") }, "setting before section: $w4")
         check(w4.any { it.startsWith("Line 4:") && it.contains("appears again (first on line 3)") }, "duplicate key (case-insensitive)")
         check(w4.any { it.startsWith("Line 5:") && it.contains("is not a setting") }, "malformed line")
@@ -211,6 +218,14 @@ fun main() {
         check(accepted == 0, "no truncated JPEG accepted ($accepted)")
         check(ImageValidation.validate(j, j.size - 1).verdict == Verdict.INCOMPLETE, "missing last EOI byte is INCOMPLETE")
         check(ImageValidation.validate(j.copyOf(j.size + 4000)).verdict == Verdict.OK, "data after EOI tolerated")
+        // Ultra HDR / MPO: an MPF segment, then the gain map as a second JPEG after the EOI (whole, or still uploading)
+        val map = jpeg(60, 40)
+        val mpf = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE2.toByte(), 0, 10, 'M'.code.toByte(), 'P'.code.toByte(),
+            'F'.code.toByte(), 0, 0, 0, 0, 0)
+        val ultra = mpf + j.copyOfRange(2, j.size) + map
+        check(ImageValidation.validate(ultra).verdict == Verdict.OK, "JPEG with gain map is OK")
+        check(ImageValidation.validate(ultra, ultra.size - map.size / 2).verdict == Verdict.OK, "JPEG with gain map still uploading is OK")
+        check(ImageValidation.validate(ultra, mpf.size + j.size - 4).verdict == Verdict.INCOMPLETE, "its primary image cut is INCOMPLETE")
         val zeros = ByteArray(j.size).also { System.arraycopy(j, 0, it, 0, j.size / 2) }
         check(ImageValidation.validate(zeros).verdict != Verdict.OK, "zero-filled preallocated upload not accepted")
         val garbage = ByteArray(2000).also { java.util.Random(1).nextBytes(it); it[0] = 0xFF.toByte(); it[1] = 0xD8.toByte() }
@@ -301,25 +316,31 @@ fun main() {
         val (cp, ecp) = parse("[Source]\nfolder = DCIM/CameraPort\n[Services]\nap_wifi = external\nftp_server = external\ndhcp_server = external\n")
         check(ecp.isEmpty() && cp.sourceMode == SourceMode.MEDIA_FOLDER && cp.relativePath == "DCIM/CameraPort/", "0.2.0 file: Camera Port ($ecp)")
 
-        val (r, er) = parse("[Source]\nfolder = ftp://192.168.001.10:2121/photos//camera/\nremote_user = nas\nremote_password = se cret\n" +
+        val (r, er) = parse("[Source]\nlocation = ftp://192.168.001.10:2121/photos//camera/\nremote_user = nas\nremote_password = se cret\n" +
             "[Services]\nftp_server = external\n")
         check(er.isEmpty() && r.sourceMode == SourceMode.REMOTE_FTP, "ftp:// source: ${r.sourceMode} $er")
         check(r.remoteHost == "192.168.1.10" && r.remotePort == 2121 && r.remotePath == "/photos/camera", "remote parts ${r.remoteHost} ${r.remotePort} ${r.remotePath}")
         check(r.remoteUser == "nas" && r.remotePassword == "se cret", "remote user and password")
         check(r.remoteUrl == "ftp://192.168.1.10:2121/photos/camera", "remote url ${r.remoteUrl}")
-        check(parse("[Source]\nfolder = FTP://nas.local\n[Services]\nftp_server = external\n").first.let { it.remotePath == "/" && it.remotePort == 21 && it.remoteUrl == "ftp://nas.local/" }, "ftp:// without path and port")
+        check(parse("[Source]\nlocation = FTP://nas.local\n[Services]\nftp_server = external\n").first.let { it.remotePath == "/" && it.remotePort == 21 && it.remoteUrl == "ftp://nas.local/" }, "ftp:// without path and port")
 
         fun error(text: String, contains: String, what: String) {
             val (_, e) = parse(text)
             check(e.size == 1 && e[0].contains(contains), "$what: $e")
         }
         val ext = "[Services]\nftp_server = external\n"
-        error(ext, "folder is required", "external without folder")
-        error("[Source]\nfolder = ftp://user:pw@10.0.0.1/x\n$ext", "remote_user and remote_password", "credentials in the address")
-        error("[Source]\nfolder = sftp://10.0.0.1/x\n$ext", "only ftp://", "other scheme")
-        error("[Source]\nfolder = ftp://10.0.0.1:99999/x\n$ext", "port after", "bad port")
-        error("[Source]\nfolder = ftp://300.1.1.1/x\n$ext", "not a valid IPv4", "bad address")
-        error("[Source]\nfolder = ftp://10.0.0.1/x\n", "leave it empty", "ftp:// with the built-in server")
+        error(ext, "location is required", "external without location")
+        // [Source] folder: the name used up to 0.3.0
+        val (old, eold) = parse("[Source]\nfolder = ftp://10.0.0.1/x\n$ext")
+        check(eold.isEmpty() && old.sourceMode == SourceMode.REMOTE_FTP, "old name folder still read: $eold")
+        error("[Source]\nfolder = ftp://1.2.3/x\n$ext", "Line 2: [Source] location", "errors of the old name point to its line")
+        for (t in listOf("[Source]\nlocation = DCIM/A\nfolder = DCIM/B\n$ext", "[Source]\nfolder = DCIM/B\nlocation = DCIM/A\n$ext"))
+            error(t, "Line 3: [Source] location and its old name folder are both set (lines 2 and 3); keep only location.", "location and folder together")
+        error("[Source]\nlocation = ftp://user:pw@10.0.0.1/x\n$ext", "remote_user and remote_password", "credentials in the address")
+        error("[Source]\nlocation = sftp://10.0.0.1/x\n$ext", "only ftp://", "other scheme")
+        error("[Source]\nlocation = ftp://10.0.0.1:99999/x\n$ext", "port after", "bad port")
+        error("[Source]\nlocation = ftp://300.1.1.1/x\n$ext", "not a valid IPv4", "bad address")
+        error("[Source]\nlocation = ftp://10.0.0.1/x\n", "leave it empty", "ftp:// with the built-in server")
         error("[Source]\nremote_user = a b\n", "one word", "remote_user with a space")
         error("[FTP server]\nport = 21\n", "between 1024 and 65535", "port below 1024")
         error("[FTP server]\npassive_ports = 10-20\n", "50000-50100", "bad passive ports")
@@ -509,12 +530,24 @@ fun main() {
         File(root, ".b.JPG.1234abcd.lps-upload").writeBytes(j)
         File(root, "raw.nef").writeBytes(j)
         File(root, "sub").mkdirs(); File(root, "sub/c.jpg").writeBytes(j)
-        val cfg = Config().also { it.stabilityMs = 0 }
+        val cfg = Config().also { it.stabilityMs = 0; it.includeSubfolders = false }
         val src = FolderSource(root, cfg)
         val l1 = src.list()
         check(l1.map { it.name }.sorted() == listOf("a.jpg", "b.JPG"), "only visible photos of the folder: ${l1.map { it.name }}")
         check(l1.first { it.name == "a.jpg" }.id < l1.first { it.name == "b.JPG" }.id, "ids follow the modification time")
         check(FolderSource(root, Config().also { it.includeSubfolders = true }).list().any { it.name == "c.jpg" }, "sub-folders with include_subfolders")
+        File(root, "1/2/3/4/5/6/7/8/9").mkdirs(); File(root, ".hidden").mkdirs()
+        File(root, "1/2/3/4/5/6/7/8/d8.jpg").writeBytes(j); File(root, "1/2/3/4/5/6/7/8/9/d9.jpg").writeBytes(j); File(root, ".hidden/h.jpg").writeBytes(j)
+        val deep = FolderSource(root, Config()).list().map { it.name }
+        check("d8.jpg" in deep && "d9.jpg" !in deep && "h.jpg" !in deep, "8 levels down shown, 9 levels and hidden folders not: $deep")
+        File(root, "1").deleteRecursively(); File(root, ".hidden").deleteRecursively()
+        val base = "DCIM/CameraPort/"
+        check(Subfolders.mediaPathAllowed(base, "DCIM/CameraPort/") && Subfolders.mediaPathAllowed(base, "dcim/cameraport/2026-12-28/"),
+            "MediaStore: the folder itself and a sub-folder")
+        check(Subfolders.mediaPathAllowed(base, base + "1/2/3/4/5/6/7/8/") && !Subfolders.mediaPathAllowed(base, base + "1/2/3/4/5/6/7/8/9/"),
+            "MediaStore: 8 levels down, not 9")
+        check(!Subfolders.mediaPathAllowed(base, base + ".thumbnails/") && !Subfolders.mediaPathAllowed(base, "DCIM/Camera/"),
+            "MediaStore: hidden folders and other folders refused")
         val shown = ArrayList<String>()
         lateinit var w: Watcher<String>
         cfg.pollIntervalSeconds = 30.0
@@ -526,6 +559,29 @@ fun main() {
         check(waitFor(3000) { synchronized(shown) { shown == listOf("new.jpg") } }, "wake() shows a new photo before the poll interval: $shown")
         w.stop()
         root.deleteRecursively()
+    }
+
+    section("Start screen movement") {
+        fun near(a: Double, b: Double) = kotlin.math.abs(a - b) < 1e-6
+        val seg = StartMotion.PAUSE_S + StartMotion.MOVE_S
+        val sweep = seg * StartMotion.STEPS
+        check(near(StartMotion.logoX(0.0, 1000.0, 200.0), 400.0), "logo in the middle at the start")
+        check(near(StartMotion.logoX(StartMotion.LOGO_CROSS_S, 1000.0, 200.0), 400.0), "logo round again after one crossing")
+        val xs = (0 until (StartMotion.LOGO_CROSS_S * 10).toInt()).map { StartMotion.logoX(it / 10.0, 1000.0, 200.0) }
+        val jumps = xs.zipWithNext { a, b -> b - a }
+        check(jumps.count { it < 0 } == 1 && jumps.none { it == 0.0 }, "logo moves right without stopping, comes back on the left once")
+        check(xs.min() >= -200.0 && xs.max() <= 1000.0, "logo within its band")
+        check(near(StartMotion.verticalFraction(0.0), 0.5), "text in the middle at the start")
+        check(near(StartMotion.verticalFraction(StartMotion.PAUSE_S - 0.1), 0.5), "first a pause")
+        check(near(StartMotion.verticalFraction(seg), 0.75), "one step on")
+        check(near(StartMotion.verticalFraction(seg + StartMotion.PAUSE_S / 2), 0.75), "still between moves")
+        check(near(StartMotion.verticalFraction(2 * seg), 1.0), "the end of its space")
+        check(near(StartMotion.verticalFraction(2 * seg + sweep), 0.0), "then the other end")
+        check(near(StartMotion.verticalFraction(2 * sweep), 0.5), "and round again")
+        val vs = (0 until (2 * sweep * 4).toInt()).map { StartMotion.verticalFraction(it / 4.0) }
+        check(vs.all { it in 0.0..1.0 } && vs.zipWithNext { a, b -> kotlin.math.abs(b - a) }.max() < 0.1, "between 0 and 1, no jumps")
+        check(near(StartMotion.offset(1.0, 500.0, 200.0), 300.0) && near(StartMotion.offset(0.0, 500.0, 200.0), 0.0), "offset within the space")
+        check(near(StartMotion.offset(1.0, 500.0, 700.0), -200.0), "taller than its space: it scrolls")
     }
 
     section("Delete photos") {

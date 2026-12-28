@@ -2,6 +2,72 @@
 
 All notable changes to Live Photo Show Basic are documented in this file.
 
+## [Unreleased]
+
+## [0.3.1] - 2026-12-28
+
+### Added
+
+- **Windows installer** `LPS-Basic-<version>-windows-setup.exe` (Inno Setup): guided installation that shows each
+  step and asks for confirmation, with nothing to type; the first page has links to the project on GitHub, the
+  e-mail address and the website. It installs the program in `C:\Program Files\LPS-Basic`,
+  creates the settings file in `C:\ProgramData\LPS-Basic` (one file for all users of the PC, writable by them), adds
+  the Windows Firewall rule (task, checked by default), and Start menu shortcuts for the program, the settings file
+  and the user guide (desktop shortcut optional). Updating keeps the settings; uninstalling (Windows Settings > Apps)
+  removes the program, the shortcuts and the firewall rule and keeps the settings and the photos. The zip without
+  installation stays available.
+
+- **`[Display] device_name`** (all platforms): a name to tell several devices apart, at most 40 characters; empty = the
+  name of the PC, the Pi's host name or the phone's name. Shown on the start screen and on the settings page.
+- **Settings page (Windows, Raspberry Pi / Linux): Export and Import** of the settings file. Export: download to the
+  phone or computer that shows the page, or a copy saved on the device (folder `lps-basic-exports` next to
+  `lps-basic.ini`, the newest 20 are kept). Import: a file of the phone or computer, or one of the copies saved on the
+  device, loaded into the editor and checked; nothing changes until Save & Restart.
+- **Settings page: free space** where the photos are stored, and a warning over the page (only there, never on the
+  display) below `[Web] low_space_warning_mb` (default 2048 = 2 GB; 0 = off), with a shortcut to Delete photos.
+- **Window title** with `fullscreen = false`: the device name and the addresses and ports of the FTP server and of the
+  settings page, for example `Live Photo Show Basic - Studio PC - FTP 192.168.1.20:21 - Web 192.168.1.20:80`. On
+  Windows the title bar is black with white text (Windows 11; dark on Windows 10). On a Linux desktop the colours of
+  the title bar are chosen by the desktop.
+- **Moving start screen** (all platforms), against burn-in of screens that show it for a long time: the logo
+  scrolls without stopping through the band at the top (it leaves on the right and comes back on the left, about
+  40 seconds across); the text with the contact address and the QR codes move up and down to the ends of their space
+  in steps (8 seconds still, 4 seconds of slow movement, 4 steps from one end to the other), text and QR codes in
+  opposite directions. A text taller than the screen scrolls the same way, so its hidden part shows too. It stops
+  while photos are shown.
+- Android: the phone's name on its own line below the program name on the start screen.
+- **Raspberry Pi: `channel = auto`** (new default for `[AccessPoint]` and `[Second Wi-Fi]`; also an empty
+  `channel`): at every start of the Wi-Fi network the Pi scans the networks around and takes the least busy channel
+  (signal strength of each network and how much its channel overlaps: 1, 6 or 11 at 2.4 GHz, 36 - 48 at 5 GHz, no
+  radar channels); the second network keeps away from the first. The start screen shows "channel N chosen
+  automatically", the log the measurements; if the scan fails, channel 36 or 6 as before. A number still fixes the
+  channel.
+- JPEG photos with an HDR gain map (Ultra HDR, MPO) are shown as their normal (SDR) image on every platform, also
+  while the gain map is still uploading (checked by new tests).
+- **Raspberry Pi: the system log is kept across restarts** (`setup-pi.sh`; Raspberry Pi OS keeps it in memory only),
+  so the cause of an unexpected restart can be read afterwards with `journalctl -b -1` (power cut, low voltage, freeze
+  and watchdog restart). It never takes more than 50 MB, leaves at least 500 MB free and keeps at most 3 months; the
+  system deletes the oldest part by itself. `setup-pi.sh --remove` goes back to the Raspberry Pi OS setting. The user
+  guide explains how to read it.
+
+### Changed
+
+- Windows: an installed program (under Program Files) uses `C:\ProgramData\LPS-Basic\lps-basic.ini`; a settings file
+  next to `LPS-Basic.exe` still wins (zip copy). The log file `lps-basic.log` is written next to the settings file.
+- **`[Source] folder` is now `[Source] location`** (all platforms): it can be a folder or an `ftp://` address. Files
+  of 0.3.0 and earlier keep working: `folder` is read as `location`, and on Windows and the Raspberry Pi / Linux the
+  settings file is rewritten with the new name at the next start. Both names in one file are an error that says which
+  one to keep.
+- **`include_subfolders = true` is the new default** (all platforms), for cameras that upload into folders they
+  create (one per day, `DCIM/100XXXXX`, ...). Sub-folders are watched up to 8 levels down on every platform and for
+  every photo source (before: no limit for a folder of the PC/device and for Camera Port); folders whose name starts
+  with "." are skipped; a sub-folder that cannot be read no longer stops the whole scan. Existing settings files keep
+  their value.
+- Android: `stability_ms` default 500 (was 300), as on Windows and the Raspberry Pi.
+- `extensions` default `jpg, jpeg` on every platform (Windows and Android had `jpg, jpeg, heic, heif, hif`): add
+  `heic, heif, hif` to show HEIC/HEIF photos. Existing settings files keep their value.
+- Settings file: `[Web] editor` explains what `true` (settings page on) and `false` (no page) mean.
+
 ## [0.3.0] - 2026-12-28
 
 ### Added

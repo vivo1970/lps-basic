@@ -73,6 +73,25 @@ class DecodeTest(unittest.TestCase):
         canvas = imaging.Canvas(screen[0], screen[1], rotation)
         return imaging.decode(data, orientation, c, canvas).frame
 
+    def test_jpeg_with_gain_map_shows_its_primary_image(self):
+        # Ultra HDR / MPO: a normal JPEG, then a second JPEG (the gain map) after its EOI, listed in an MPF segment.
+        # Shown as the normal (SDR) photo; a file whose gain map is still uploading is shown the same way.
+        primary = Image.new("RGB", (1600, 1200), (200, 30, 30))
+        gain_map = Image.new("RGB", (400, 300), (30, 30, 200))
+        buf = io.BytesIO()
+        primary.save(buf, "MPO", save_all=True, append_images=[gain_map], quality=85)
+        data = buf.getvalue()
+        self.assertIn(b"MPF\x00", data[:2000])
+        second = data.index(b"\xff\xd8", 4)
+        while data[second:second + 3] != b"\xff\xd8\xff" or data.rfind(b"\xff\xd9", 0, second) < 0:
+            second = data.index(b"\xff\xd8", second + 2)
+        for d in (data, data[:second + (len(data) - second) // 2]):
+            r = validation.validate(d)
+            self.assertEqual(r.verdict, validation.OK)
+            f = self.frame(d, 1, cfg())
+            self.assertGreater(f.getpixel((640, 360))[0], 150)   # the red primary image, not the blue map
+            self.assertLess(f.getpixel((640, 360))[2], 80)
+
     def test_fit_landscape_and_portrait(self):
         f = self.frame(jpeg(4000, 3000), 1, cfg())
         self.assertEqual(f.size, (1280, 720))
@@ -209,6 +228,32 @@ class WatcherTest(unittest.TestCase):
         self.write(os.path.join("sub", "deep.jpg"), jpeg())
         self.assertTrue(w.tick())
         self.assertEqual(self.shown, ["deep.jpg"])
+
+    def test_subfolder_depth_and_hidden(self):
+        deep8 = os.path.join(*"12345678")
+        deep9 = os.path.join(deep8, "9")
+        for d in (deep9, ".hidden"):
+            os.makedirs(os.path.join(self.dir, d))
+        w = self.make()                    # include_subfolders = true is the default
+        w.tick()
+        self.write(os.path.join(deep8, "b.jpg"), jpeg(), age=5)
+        self.assertTrue(w.tick())
+        self.assertEqual(self.shown, ["b.jpg"])
+        w.signal_idle()
+        self.write(os.path.join(deep9, "c.jpg"), jpeg())
+        self.write(os.path.join(".hidden", "d.jpg"), jpeg())
+        self.assertFalse(w.tick())         # 9 levels down and hidden folders are not watched
+        self.assertEqual(self.shown, ["b.jpg"])
+
+    def test_subfolders_off(self):
+        os.mkdir(os.path.join(self.dir, "sub"))
+        w = self.make(include_subfolders=False)
+        w.tick()
+        self.write(os.path.join("sub", "a.jpg"), jpeg())
+        self.assertFalse(w.tick())
+        self.write("top.jpg", jpeg())
+        self.assertTrue(w.tick())
+        self.assertEqual(self.shown, ["top.jpg"])
 
 
 if __name__ == "__main__":
