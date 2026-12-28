@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Windows.Media;
 
 namespace LpsBasic
@@ -10,7 +11,8 @@ namespace LpsBasic
     public static class AppInfo
     {
         public const string Name = "Live Photo Show Basic";
-        public const string Version = "0.1.0";
+        public const string Version = "0.2.0";
+        public const string Contact = "info@andreavivoda.com";
     }
 
     public enum TransitionType { Cut, Fade, SlideLeft, SlideRight, SlideUp, SlideDown, Random }
@@ -33,6 +35,13 @@ namespace LpsBasic
         // every section/key the program asks for, present or not: the list of known names
         private readonly Dictionary<string, List<string>> known = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
         private readonly List<KeyValuePair<int, string>> problems = new List<KeyValuePair<int, string>>();
+        private readonly List<string[]> entries = new List<string[]>();   // section, key, value in file order
+
+        /// <summary>Sections renamed after 0.1.0: files written by older versions keep working.</summary>
+        public static readonly Dictionary<string, string> OldSectionNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            { "FTP", "FTP server" }, { "DHCP", "DHCP server" }
+        };
 
         public static IniFile Parse(string text)
         {
@@ -54,6 +63,8 @@ namespace LpsBasic
                         continue;
                     }
                     section = line.Substring(1, line.Length - 2).Trim();
+                    string renamed;
+                    if (OldSectionNames.TryGetValue(section, out renamed)) section = renamed;
                     if (ini.sectionLines.ContainsKey(section))
                         ini.problems.Add(new KeyValuePair<int, string>(no, "section [" + section + "] appears again (first on line " +
                             ini.sectionLines[section] + "); keep one."));
@@ -94,6 +105,7 @@ namespace LpsBasic
                     continue;
                 }
                 sec[key] = value;
+                ini.entries.Add(new string[] { section, key, value });
                 ini.keyLines[id] = no;
                 ini.keyNames[id] = key;
             }
@@ -116,6 +128,12 @@ namespace LpsBasic
             }
             return null;
         }
+
+        /// <summary>Every setting as { section, key, value }, in file order (old section names already renamed).</summary>
+        public List<string[]> Entries() { return new List<string[]>(entries); }
+
+        /// <summary>True when lines could not be read (broken section names, lines without '=', repeated names).</summary>
+        public bool HasStructuralProblems { get { return problems.Count > 0; } }
 
         /// <summary>Line number of a setting, 0 if absent.</summary>
         public int Line(string section, string key)
@@ -179,6 +197,17 @@ namespace LpsBasic
     {
         // [Source]
         public string SourceFolder = "";
+        // folder = ftp://host[:port]/path: the photos are downloaded from that FTP server (for example a NAS)
+        public string RemoteHost = "";
+        public int RemotePort = 21;
+        public string RemotePath = "/";
+        public string RemoteUser = "";         // "" = anonymous
+        public string RemotePassword = "";
+        public bool RemoteSource { get { return RemoteHost.Length > 0; } }
+
+        /// <summary>A copy with the same values (used for the watcher of the download cache).</summary>
+        public Config Clone() { return (Config)MemberwiseClone(); }
+
         public bool IncludeSubfolders = false;
         public List<string> Extensions = new List<string> { "jpg", "jpeg", "heic", "heif", "hif" };
         public double PollIntervalSeconds = 2;
@@ -225,18 +254,24 @@ namespace LpsBasic
         // [Network]
         public string ServerAddress = "";      // fixed IPv4 address of this PC on the access point's network; "" = any
 
-        // [FTP]
+        // [FTP server]
         public int FtpPort = 21;
         public string FtpUser = "camera";
         public string FtpPassword = "camera";
         public int FtpPassiveFirst = 50000;
         public int FtpPassiveLast = 50100;
+        public int FtpMaxConnections = 8;      // FTP clients connected at the same time
 
-        // [DHCP]
+        // [DHCP server]
         public string DhcpPoolStart = "";      // "" = .100 of the server's network
         public string DhcpPoolEnd = "";        // "" = .199 of the server's network
         public int DhcpLeaseMinutes = 720;
         public string DhcpRouter = "self";     // self, none, or an IPv4 address
+
+        // [Web] settings page in the browser
+        public bool WebEditor = true;
+        public int WebPort = 80;
+        public string WebPassword = "";        // "" = page off
 
         // [Logging]
         public bool LogFile = true;
@@ -266,7 +301,21 @@ namespace LpsBasic
             List<KeyValuePair<int, string>> p = new List<KeyValuePair<int, string>>();
 
             // ---- Source
-            c.SourceFolder = Environment.ExpandEnvironmentVariables((ini.Get("Source", "folder") ?? "").Trim());
+            string folder = (ini.Get("Source", "folder") ?? "").Trim();
+            if (Regex.IsMatch(folder, "^[a-z][a-z0-9+.-]*://", RegexOptions.IgnoreCase))
+            {
+                c.SourceFolder = folder;
+                ParseRemote(folder, c, ini, p);
+            }
+            else c.SourceFolder = Environment.ExpandEnvironmentVariables(folder);
+            string ru = ini.Get("Source", "remote_user");
+            if (ru != null)
+            {
+                if (ru.Trim().IndexOf(' ') >= 0) Add(p, ini, "Source", "remote_user", "must be one word without spaces.");
+                else c.RemoteUser = ru.Trim();
+            }
+            string rp = ini.Get("Source", "remote_password");
+            if (rp != null) c.RemotePassword = rp;
             c.IncludeSubfolders = Bool(ini, "Source", "include_subfolders", c.IncludeSubfolders, p);
             string ext = ini.Get("Source", "extensions");
             if (ext != null)
@@ -368,16 +417,16 @@ namespace LpsBasic
             c.ServerAddress = Address(ini, "Network", "server_address", "", p);
 
             // ---- FTP
-            c.FtpPort = Int(ini, "FTP", "port", c.FtpPort, 1, 65535, p);
-            string fu = ini.Get("FTP", "user");
+            c.FtpPort = Int(ini, "FTP server", "port", c.FtpPort, 1, 65535, p);
+            string fu = ini.Get("FTP server", "user");
             if (fu != null)
             {
                 if (fu.Trim().Length > 0 && fu.Trim().IndexOf(' ') < 0) c.FtpUser = fu.Trim();
-                else Add(p, ini, "FTP", "user", "must be one word without spaces.");
+                else Add(p, ini, "FTP server", "user", "must be one word without spaces.");
             }
-            string fp = ini.Get("FTP", "password");
+            string fp = ini.Get("FTP server", "password");
             if (fp != null) c.FtpPassword = fp;
-            string pr = ini.Get("FTP", "passive_ports");
+            string pr = ini.Get("FTP server", "passive_ports");
             if (pr != null)
             {
                 string[] parts = pr.Split('-');
@@ -388,19 +437,33 @@ namespace LpsBasic
                     c.FtpPassiveFirst = a;
                     c.FtpPassiveLast = b;
                 }
-                else Add(p, ini, "FTP", "passive_ports", "= '" + pr + "' must look like 50000-50100 (ports 1024-65535, first <= last).");
+                else Add(p, ini, "FTP server", "passive_ports", "= '" + pr + "' must look like 50000-50100 (ports 1024-65535, first <= last).");
             }
+            c.FtpMaxConnections = Int(ini, "FTP server", "max_connections", c.FtpMaxConnections, 1, 50, p);
 
             // ---- DHCP
-            c.DhcpPoolStart = Address(ini, "DHCP", "pool_start", "", p);
-            c.DhcpPoolEnd = Address(ini, "DHCP", "pool_end", "", p);
-            c.DhcpLeaseMinutes = Int(ini, "DHCP", "lease_minutes", c.DhcpLeaseMinutes, 5, 10080, p);
-            string router = ini.Get("DHCP", "router");
+            c.DhcpPoolStart = Address(ini, "DHCP server", "pool_start", "", p);
+            c.DhcpPoolEnd = Address(ini, "DHCP server", "pool_end", "", p);
+            c.DhcpLeaseMinutes = Int(ini, "DHCP server", "lease_minutes", c.DhcpLeaseMinutes, 5, 10080, p);
+            string router = ini.Get("DHCP server", "router");
             if (router != null)
             {
                 string r = router.Trim().ToLowerInvariant();
                 if (r == "self" || r == "none") c.DhcpRouter = r;
-                else c.DhcpRouter = Address(ini, "DHCP", "router", "self", p);
+                else c.DhcpRouter = Address(ini, "DHCP server", "router", "self", p);
+            }
+
+            // ---- Web
+            c.WebEditor = Bool(ini, "Web", "editor", c.WebEditor, p);
+            c.WebPort = Int(ini, "Web", "port", c.WebPort, 1, 65535, p);
+            string wp = ini.Get("Web", "password");
+            if (wp != null)
+            {
+                c.WebPassword = wp;
+                bool printable = true;
+                foreach (char ch in wp) if (ch < 32 || ch > 126) printable = false;
+                if (wp.Length > 0 && (wp.Length < 8 || wp.Length > 63 || !printable))
+                    Add(p, ini, "Web", "password", "must be 8 to 63 characters (letters, digits and symbols, no accented letters).");
             }
 
             // ---- Logging
@@ -412,19 +475,24 @@ namespace LpsBasic
             if (!c.BuiltinFtpServer && c.SourceFolder.Length == 0)
                 Add(p, ini, "Source", "folder", "is required with ftp_server = external (the folder where the other FTP server stores the photos).",
                     ini.Line("Services", "ftp_server"));
+            if (c.BuiltinFtpServer && c.RemoteSource)
+                Add(p, ini, "Source", "folder", "= " + c.SourceFolder + " needs ftp_server = external: the photos are downloaded from that FTP server, the camera does not upload to this PC.");
             if (c.BuiltinDhcpServer && c.ServerAddress.Length == 0)
                 Add(p, ini, "Services", "dhcp_server", "= builtin needs [Network] server_address (the fixed address of this PC on the access point's network).");
             if (c.BuiltinFtpServer && c.FtpPort >= c.FtpPassiveFirst && c.FtpPort <= c.FtpPassiveLast)
-                Add(p, ini, "FTP", "port", "= " + c.FtpPort + " is inside passive_ports " + c.FtpPassiveFirst + "-" + c.FtpPassiveLast + ".");
+                Add(p, ini, "FTP server", "port", "= " + c.FtpPort + " is inside passive_ports " + c.FtpPassiveFirst + "-" + c.FtpPassiveLast + ".");
             if (c.DhcpPoolStart.Length > 0 && c.DhcpPoolEnd.Length > 0 &&
                 Ip4Compare(c.DhcpPoolStart, c.DhcpPoolEnd) > 0)
-                Add(p, ini, "DHCP", "pool_start", "= " + c.DhcpPoolStart + " is after pool_end = " + c.DhcpPoolEnd + ".");
+                Add(p, ini, "DHCP server", "pool_start", "= " + c.DhcpPoolStart + " is after pool_end = " + c.DhcpPoolEnd + ".");
             foreach (string k in new string[] { "pool_start", "pool_end" })
             {
                 string v = k == "pool_start" ? c.DhcpPoolStart : c.DhcpPoolEnd;
                 if (v.Length > 0 && v == c.ServerAddress)
-                    Add(p, ini, "DHCP", k, "= " + v + " is the address of this PC (server_address); choose other addresses.");
+                    Add(p, ini, "DHCP server", k, "= " + v + " is the address of this PC (server_address); choose other addresses.");
             }
+            // without a password the settings page simply stays off (shown on the start screen): not an error
+            if (c.WebEditor && c.BuiltinFtpServer && (c.WebPort == c.FtpPort || (c.WebPort >= c.FtpPassiveFirst && c.WebPort <= c.FtpPassiveLast)))
+                Add(p, ini, "Web", "port", "= " + c.WebPort + " is already used by the FTP server ([FTP server] port / passive_ports).");
             if (c.StartImage.Length > 0 && !File.Exists(c.StartImage))
                 Add(p, ini, "Display", "start_image", "= '" + c.StartImage + "': file not found.");
 
@@ -433,6 +501,108 @@ namespace LpsBasic
             foreach (KeyValuePair<int, string> e in p)
                 errors.Add((e.Key > 0 ? "Line " + e.Key + ": " : "") + e.Value);
             return c;
+        }
+
+        /// <summary>Replaces "key = ..." inside [section] of an ini text (added at the end of the section when missing).</summary>
+        public static string SetValue(string text, string section, string key, string value)
+        {
+            string nl = text.Contains("\r\n") ? "\r\n" : "\n";
+            List<string> lines = new List<string>(text.Replace("\r\n", "\n").Split('\n'));
+            int start = -1;
+            for (int i = 0; i < lines.Count; i++)
+            {
+                string s = lines[i].Trim();
+                if (s.StartsWith("[") && s.EndsWith("]"))
+                {
+                    if (start >= 0) { lines.Insert(i, key + " = " + value); return string.Join(nl, lines.ToArray()); }
+                    if (string.Equals(s.Substring(1, s.Length - 2).Trim(), section, StringComparison.OrdinalIgnoreCase)) start = i;
+                    continue;
+                }
+                int eq = s.IndexOf('=');
+                if (start >= 0 && eq > 0 && !s.StartsWith(";") && !s.StartsWith("#") &&
+                    string.Equals(s.Substring(0, eq).Trim(), key, StringComparison.OrdinalIgnoreCase))
+                {
+                    lines[i] = key + " = " + value;
+                    return string.Join(nl, lines.ToArray());
+                }
+            }
+            if (start < 0) return text.TrimEnd('\r', '\n') + nl + nl + "[" + section + "]" + nl + key + " = " + value + nl;
+            lines.Add(key + " = " + value);
+            return string.Join(nl, lines.ToArray());
+        }
+
+        /// <summary>A value as it must be written so that it reads back the same (quotes keep outer spaces).</summary>
+        private static string Quoted(string value)
+        {
+            if (value != value.Trim() || (value.Length >= 2 && value[0] == '"' && value[value.Length - 1] == '"'))
+                return "\"" + value + "\"";
+            return value;
+        }
+
+        /// <summary>The settings file of this version (new settings, new comments, renamed sections) with every value
+        /// of an older file. Settings this version does not know stay in their section, so that the check still shows
+        /// them. Upgrading an up-to-date file gives the same file.</summary>
+        public static string Upgrade(string oldText, string template)
+        {
+            IniFile old = IniFile.Parse(oldText);
+            IniFile tpl = IniFile.Parse(template);
+            string text = template;
+            foreach (string[] e in old.Entries())
+            {
+                if (tpl.Get(e[0], e[1]) != e[2]) text = SetValue(text, e[0], e[1], Quoted(e[2]));
+            }
+            return text;
+        }
+
+        /// <summary>folder = ftp://host[:port][/path]: another FTP server (for example a NAS) that receives the photos.</summary>
+        private static void ParseRemote(string url, Config c, IniFile ini, List<KeyValuePair<int, string>> p)
+        {
+            Match m = Regex.Match(url, "^([a-z][a-z0-9+.-]*)://([^/]*)(/.*)?$", RegexOptions.IgnoreCase);
+            string scheme = m.Groups[1].Value.ToLowerInvariant(), hostPort = m.Groups[2].Value;
+            string path = m.Groups[3].Success ? m.Groups[3].Value : "/";
+            if (scheme != "ftp")
+            {
+                Add(p, ini, "Source", "folder", "= '" + url + "': only ftp:// addresses are supported (plain FTP, as used by cameras and NAS FTP services), or a folder of this PC.");
+                return;
+            }
+            if (hostPort.IndexOf('@') >= 0)
+            {
+                Add(p, ini, "Source", "folder", "= '" + url + "': write the user and the password in remote_user and remote_password, not in the address (ftp://192.168.1.10/folder).");
+                return;
+            }
+            string host = hostPort;
+            int port = 21;
+            int colon = hostPort.LastIndexOf(':');
+            if (colon >= 0)
+            {
+                host = hostPort.Substring(0, colon);
+                string pt = hostPort.Substring(colon + 1);
+                if (!Regex.IsMatch(pt, "^[0-9]{1,5}$") || !int.TryParse(pt, out port) || port < 1 || port > 65535)
+                {
+                    Add(p, ini, "Source", "folder", "= '" + url + "': the port after ':' must be a number 1-65535.");
+                    return;
+                }
+            }
+            if (!Regex.IsMatch(host, "^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$"))
+            {
+                Add(p, ini, "Source", "folder", "= '" + url + "': write the FTP server's address, for example ftp://192.168.1.10/photos.");
+                return;
+            }
+            if (Regex.IsMatch(host, "^[0-9.]+$"))
+            {
+                System.Net.IPAddress ip;
+                if (!Regex.IsMatch(host, "^[0-9]{1,3}(\\.[0-9]{1,3}){3}$") || !System.Net.IPAddress.TryParse(host, out ip))
+                {
+                    Add(p, ini, "Source", "folder", "= '" + url + "': '" + host + "' is not a valid IPv4 address.");
+                    return;
+                }
+                host = ip.ToString();
+            }
+            c.RemoteHost = host;
+            c.RemotePort = port;
+            List<string> parts = new List<string>();
+            foreach (string s in path.Split('/')) if (s.Length > 0) parts.Add(s);
+            c.RemotePath = "/" + string.Join("/", parts.ToArray());
         }
 
         private static int Ip4Compare(string a, string b)

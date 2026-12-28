@@ -8,8 +8,8 @@ using System.Windows.Threading;
 
 [assembly: AssemblyTitle("Live Photo Show Basic")]
 [assembly: AssemblyProduct("Live Photo Show Basic")]
-[assembly: AssemblyVersion("0.1.0.0")]
-[assembly: AssemblyFileVersion("0.1.0.0")]
+[assembly: AssemblyVersion("0.2.0.0")]
+[assembly: AssemblyFileVersion("0.2.0.0")]
 
 namespace LpsBasic
 {
@@ -41,6 +41,37 @@ namespace LpsBasic
                 return 0;
             }
 
+            // One copy only, checked before anything else (a second copy must not rewrite the settings file or
+            // open windows). Global: also against a copy started by another Windows user on this PC.
+            Mutex single = null;
+            bool owned = false;
+            try
+            {
+                single = new Mutex(false, @"Global\LpsBasic.SingleInstance");
+                // wait briefly so that a restart right after closing still works
+                try { owned = single.WaitOne(10000, false); }
+                catch (AbandonedMutexException) { owned = true; } // previous copy crashed
+            }
+            catch (UnauthorizedAccessException) { }              // created by a copy of another user
+            if (!owned)
+            {
+                if (single != null) single.Dispose();
+                MessageBox.Show("Live Photo Show Basic is already running on this PC. Press Esc in its window to close it.",
+                    AppInfo.Name, MessageBoxButton.OK, MessageBoxImage.Information);
+                return 0;
+            }
+            try { return Run(cfgPath, exeDir); }
+            finally
+            {
+                single.ReleaseMutex();
+                single.Dispose();
+            }
+        }
+
+        private static int Run(string cfgPath, string exeDir)
+        {
+            string upgradeNote = UpgradeConfig(cfgPath);
+
             // The configuration is checked before anything runs: with any error Live Photo Show Basic does not start.
             Application app = new Application();
             app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
@@ -54,20 +85,9 @@ namespace LpsBasic
                 cfg = pw.FixedConfig;
             }
             List<string> warnings = new List<string>();   // run-time notes shown on the start screen
+            if (upgradeNote != null) warnings.Add(upgradeNote);
 
-            using (Mutex single = new Mutex(false, "LpsBasic.SingleInstance"))
             {
-                // One instance only. Wait briefly so that a restart right after closing still works.
-                bool owned;
-                try { owned = single.WaitOne(10000, false); }
-                catch (AbandonedMutexException) { owned = true; } // previous instance crashed
-                if (!owned)
-                {
-                    MessageBox.Show("Live Photo Show Basic is already running. Press Esc in its window to close it.",
-                        AppInfo.Name, MessageBoxButton.OK, MessageBoxImage.Information);
-                    return 0;
-                }
-
                 Log.Init(cfg.LogFile, cfg.LogLevel, exeDir);
                 Log.Info("{0} {1} starting. Config: {2}", AppInfo.Name, AppInfo.Version, cfgPath);
                 if (cfg.BuiltinFtpServer && cfg.SourceFolder.Length == 0)
@@ -97,18 +117,61 @@ namespace LpsBasic
                 };
                 int rc = app.Run(new MainWindow(cfg, warnings, cfgPath));
                 Log.Info("Exit.");
-                single.ReleaseMutex();
                 return rc;
             }
         }
 
+        /// <summary>A settings file written by an older version gets the new settings and comments of this version,
+        /// with all its values kept (the old file stays as .previous). Returns a note for the start screen, or null.</summary>
+        private static string UpgradeConfig(string path)
+        {
+            try
+            {
+                string old = File.ReadAllText(path, System.Text.Encoding.UTF8);
+                string text = UpgradedText(old, WebSettings.DefaultText(), WebSettings.NewPassword());
+                if (text == null) return null;
+                WebSettings.Save(path, text);
+                return "The settings file was updated to this version (your values are kept; the old file is " +
+                    Path.GetFileName(path) + ".previous).";
+            }
+            catch (Exception ex)
+            {
+                return "Cannot update the settings file to this version: " + ex.Message;
+            }
+        }
+
+        /// <summary>The upgraded text, or null when the file is already up to date or cannot be read safely
+        /// (lines with errors: the check shows them first). A file from before the settings page gets its own password.</summary>
+        public static string UpgradedText(string old, string template, string newPassword)
+        {
+            if (old.Length > 0 && old[0] == '\uFEFF') old = old.Substring(1);
+            IniFile ini = IniFile.Parse(old);
+            if (ini.HasStructuralProblems) return null;
+            string text = Config.Upgrade(old, template);
+            bool hasPassword = false;
+            foreach (string[] e in ini.Entries())
+                if (string.Equals(e[0], "Web", StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(e[1], "password", StringComparison.OrdinalIgnoreCase)) hasPassword = true;
+            if (!hasPassword) text = Config.SetValue(text, "Web", "password", newPassword);
+            if (Normalized(text) == Normalized(old)) return null;
+            return text;
+        }
+
+        private static string Normalized(string s)
+        {
+            string[] lines = s.Replace("\r\n", "\n").TrimEnd('\n').Split('\n');
+            for (int i = 0; i < lines.Length; i++) lines[i] = lines[i].TrimEnd();
+            return string.Join("\n", lines);
+        }
+
         private static void WriteDefaultConfig(string path)
         {
-            using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("LpsBasic.default.ini"))
+            // with its own password, so that the settings page in the browser works from the start
+            string text = Config.SetValue(WebSettings.DefaultText(), "Web", "password", WebSettings.NewPassword());
+            using (FileStream fs = new FileStream(path, FileMode.CreateNew, FileAccess.Write))
             {
-                if (s == null) throw new InvalidOperationException("Default configuration resource is missing.");
-                using (FileStream fs = new FileStream(path, FileMode.CreateNew, FileAccess.Write))
-                    s.CopyTo(fs);
+                byte[] b = new System.Text.UTF8Encoding(false).GetBytes(text);
+                fs.Write(b, 0, b.Length);
             }
         }
     }

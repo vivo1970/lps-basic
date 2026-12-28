@@ -17,7 +17,7 @@ namespace LpsBasic
     public sealed class FtpServer
     {
         public const string TempSuffix = ".lps-upload";
-        private const int MaxSessions = 8;
+        private readonly int maxSessions;   // [FTP server] max_connections
 
         private readonly IPAddress bindAddress;
         private readonly int port;
@@ -35,7 +35,12 @@ namespace LpsBasic
 
         public FtpServer(IPAddress bindAddress, int port, string user, string password, int passiveFirst, int passiveLast,
             string root, Action<string, IPAddress> onUploaded, Action<string> onEvent)
+            : this(bindAddress, port, user, password, passiveFirst, passiveLast, root, onUploaded, onEvent, 8) { }
+
+        public FtpServer(IPAddress bindAddress, int port, string user, string password, int passiveFirst, int passiveLast,
+            string root, Action<string, IPAddress> onUploaded, Action<string> onEvent, int maxConnections)
         {
+            this.maxSessions = Math.Max(1, maxConnections);
             this.bindAddress = bindAddress;
             this.port = port;
             this.user = user;
@@ -87,16 +92,22 @@ namespace LpsBasic
                 }
                 Session s = new Session(this, client);
                 bool full;
+                int count;
                 lock (gate)
                 {
-                    full = sessions.Count >= MaxSessions;
+                    count = sessions.Count;
+                    full = count >= maxSessions;
                     if (!full) sessions.Add(s);
                 }
                 if (full)
                 {
+                    string from = "?";
+                    try { from = ((IPEndPoint)client.Client.RemoteEndPoint).Address.ToString(); } catch (Exception) { }
+                    Log.Warn("FTP: connection from {0} refused: already {1} connected ([FTP server] max_connections = {2})", from, count, maxSessions);
+                    onEvent("FTP connection from " + from + " refused: already " + count + " connected (max_connections)");
                     try
                     {
-                        byte[] msg = Encoding.ASCII.GetBytes("421 Too many connections.\r\n");
+                        byte[] msg = Encoding.ASCII.GetBytes("421 Too many connections (at most " + maxSessions + "). Try again later.\r\n");
                         client.GetStream().Write(msg, 0, msg.Length);
                     }
                     catch (Exception) { }

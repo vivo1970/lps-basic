@@ -34,10 +34,22 @@ namespace LpsBasic.Tests
             Run("Services config", ServicesConfigTests);
             Run("Configuration check (blocking errors)", ConfigCheckTests);
             Run("FTP server", FtpTests);
+            Run("FTP connection limit", FtpLimitTests);
+            Run("Photos from another FTP server", RemoteSourceTests);
+            Run("QR code", QrTests);
+            Run("Settings page in the browser", WebTests);
+            Run("Settings file upgrade", UpgradeTests);
             Run("DHCP leases and packets", DhcpTests);
             Console.WriteLine();
             Console.WriteLine("{0} checks, {1} failed", checks, failures);
             return failures == 0 ? 0 : 1;
+        }
+
+        /// <summary>The server answers first and then restarts: give the callback a moment.</summary>
+        private static bool Soon(Func<bool> condition)
+        {
+            for (int i = 0; i < 40; i++) { if (condition()) return true; Thread.Sleep(50); }
+            return condition();
         }
 
         private static void Run(string name, Action test)
@@ -48,6 +60,35 @@ namespace LpsBasic.Tests
         }
 
         // ------------------------------------------------------------------ helpers
+
+        private static void UpgradeTests()
+        {
+            string tpl = WebSettings.DefaultText();
+            // a 0.1.0 file: old section names, no [Web], one changed value, one setting this version does not know
+            string old = "[Source]\r\nfolder = D:\\Photos\r\n\r\n[FTP]\r\nport = 2121\r\nuser = cam\r\n\r\n" +
+                "[DHCP]\r\nlease_minutes = 30\r\n\r\n[Display]\r\nmystery = 1\r\n";
+            string up = Program.UpgradedText(old, tpl, "Abc123xyz9");
+            Check(up != null, "an old file is upgraded");
+            List<string> errors = new List<string>();
+            IniFile ini = IniFile.Parse(up);
+            Check(ini.Get("Source", "folder") == "D:\\Photos", "folder kept");
+            Check(ini.Get("FTP server", "port") == "2121" && ini.Get("FTP server", "user") == "cam", "[FTP] values moved to [FTP server]");
+            Check(ini.Get("DHCP server", "lease_minutes") == "30", "[DHCP] values moved to [DHCP server]");
+            Check(ini.Get("Display", "mystery") == "1", "unknown setting kept");
+            Check(ini.Get("Web", "password") == "Abc123xyz9", "a password is set when the old file had none");
+            Check(ini.Get("FTP server", "max_connections") == "8", "new setting with its default");
+            Check(!up.Contains("[FTP]\r") && !up.Contains("[FTP]\n"), "old section name gone");
+            Check(Program.UpgradedText(up, tpl, "Other12345") == null, "upgrading again changes nothing");
+            // an empty password chosen by the user stays empty
+            string noWeb = Program.UpgradedText(Config.SetValue(tpl, "Web", "password", ""), tpl, "Abc123xyz9");
+            Check(noWeb == null, "an up-to-date file with an empty password is left alone");
+            // a file whose lines cannot be read is left for the check to show
+            Check(Program.UpgradedText("[Source\nfolder = x\n", tpl, "Abc123xyz9") == null, "broken file not touched");
+            Check(Program.UpgradedText("\uFEFF" + up, tpl, "x") == null, "byte order mark ignored");
+            // value with outer spaces keeps its quotes
+            string q = Program.UpgradedText("[Source]\nfolder = \"  D:\\\\x  \"\n[Web]\npassword = p\n", tpl, "x");
+            Check(q != null && IniFile.Parse(q).Get("Source", "folder") == "  D:\\\\x  ", "quoted value read back the same");
+        }
 
         private static readonly byte[][] Quad =
         {
@@ -507,8 +548,8 @@ namespace LpsBasic.Tests
             List<string> w = new List<string>();
             Config c = Config.Parse(
                 "[Services]\nap_wifi = builtin\nftp_server = builtin\ndhcp_server = builtin\n" +
-                "[Network]\nserver_address = 192.168.50.1\n[FTP]\nport = 2121\nuser = nikon\npassword = \"a b\"\npassive_ports = 51000-51010\n" +
-                "[DHCP]\npool_start = 192.168.50.20\npool_end = 192.168.50.30\nlease_minutes = 1\nrouter = none\n", w);
+                "[Network]\nserver_address = 192.168.50.1\n[FTP server]\nport = 2121\nuser = nikon\npassword = \"a b\"\npassive_ports = 51000-51010\n" +
+                "[DHCP server]\npool_start = 192.168.50.20\npool_end = 192.168.50.30\nlease_minutes = 1\nrouter = none\n", w);
             Check(!c.BuiltinApWifi && w.Exists(delegate(string s) { return s.Contains("ap_wifi"); }), "ap_wifi builtin refused on Windows");
             Check(c.BuiltinFtpServer && c.BuiltinDhcpServer, "service flags");
             Check(c.ServerAddress == "192.168.50.1", "server address");
@@ -518,7 +559,7 @@ namespace LpsBasic.Tests
             Check(c.DhcpLeaseMinutes == 5, "lease clamped to 5 minutes");
 
             w.Clear();
-            c = Config.Parse("[Services]\ndhcp_server = builtin\n[Network]\nserver_address = 300.1.2.3\n[FTP]\npassive_ports = 10-5\nuser = two words\n", w);
+            c = Config.Parse("[Services]\ndhcp_server = builtin\n[Network]\nserver_address = 300.1.2.3\n[FTP server]\npassive_ports = 10-5\nuser = two words\n", w);
             Check(c.ServerAddress == "", "invalid address ignored");
             Check(w.Exists(delegate(string s) { return s.Contains("not an IPv4"); }), "invalid address reported");
             Check(w.Exists(delegate(string s) { return s.Contains("needs [Network] server_address"); }), "DHCP without address reported");
@@ -569,11 +610,11 @@ namespace LpsBasic.Tests
             Check(e.Count == 1 && Has(e, "[Source] folder is required with ftp_server = external"), "external FTP needs a folder");
             e = Errors("[Services]\nftp_server = builtin\ndhcp_server = builtin\n");
             Check(e.Count == 1 && Has(e, "needs [Network] server_address") && Has(e, "Line 3:"), "built-in DHCP needs server_address");
-            e = Errors(ok + "[FTP]\nport = 50005\n");
+            e = Errors(ok + "[FTP server]\nport = 50005\n");
             Check(Has(e, "inside passive_ports"), "FTP port inside the passive range");
-            e = Errors(ok + "[Network]\nserver_address = 192.168.50.1\n[DHCP]\npool_start = 192.168.50.200\npool_end = 192.168.50.100\n");
+            e = Errors(ok + "[Network]\nserver_address = 192.168.50.1\n[DHCP server]\npool_start = 192.168.50.200\npool_end = 192.168.50.100\n");
             Check(Has(e, "is after pool_end"), "DHCP pool start after end");
-            e = Errors(ok + "[Network]\nserver_address = 192.168.50.1\n[DHCP]\npool_start = 192.168.50.1\n");
+            e = Errors(ok + "[Network]\nserver_address = 192.168.50.1\n[DHCP server]\npool_start = 192.168.50.1\n");
             Check(Has(e, "is the address of this PC"), "DHCP pool containing the server address");
             e = Errors(ok + "[Display]\nstart_image = C:\\does\\not\\exist.png\n");
             Check(Has(e, "file not found"), "missing start image");
@@ -588,6 +629,303 @@ namespace LpsBasic.Tests
             e = new List<string>();
             Config.Load(path, e);
             Check(e.Count == 1 && Has(e, "cannot be read"), "unreadable file is an error");
+        }
+
+        private static void RemoteConfigTests()
+        {
+            string ext = "[Services]\nftp_server = external\n[Source]\n";
+            List<string> e = new List<string>();
+            Config c = Config.Parse(ext + "folder = ftp://192.168.1.10\nremote_user = vivo\nremote_password = p w:@x\n", e);
+            Check(e.Count == 0 && c.RemoteSource && c.RemoteHost == "192.168.1.10" && c.RemotePort == 21 && c.RemotePath == "/" &&
+                c.RemoteUser == "vivo" && c.RemotePassword == "p w:@x" && c.SourceFolder == "ftp://192.168.1.10",
+                "ftp:// folder: " + string.Join(" | ", e.ToArray()));
+            e.Clear();
+            c = Config.Parse(ext + "folder = FTP://nas.local:2121/Camera/Z8/\n", e);
+            Check(e.Count == 0 && c.RemoteHost == "nas.local" && c.RemotePort == 2121 && c.RemotePath == "/Camera/Z8", "ftp:// with port and folder");
+            e.Clear();
+            c = Config.Parse(ext + "folder = \\\\nas\\photos\n", e);
+            Check(e.Count == 0 && !c.RemoteSource && c.SourceFolder == "\\\\nas\\photos", "network share path is a folder");
+            string[,] bad = { { "sftp://nas/x", "only ftp:// addresses" }, { "ftp://vivo:pw@192.168.1.10/", "remote_user" },
+                { "ftp://192.168.1.10:99999/", "port after ':'" }, { "ftp://192.168.1.300/", "not a valid IPv4" },
+                { "ftp:///photos", "write the FTP server's address" } };
+            for (int i = 0; i < bad.GetLength(0); i++)
+            {
+                e = new List<string>();
+                c = Config.Parse(ext + "folder = " + bad[i, 0] + "\n", e);
+                Check(e.Count == 1 && e[0].StartsWith("Line 4: [Source] folder") && e[0].Contains(bad[i, 1]) && !c.RemoteSource,
+                    "bad remote folder " + bad[i, 0] + ": " + string.Join(" | ", e.ToArray()));
+            }
+            e = Errors("[Services]\nftp_server = builtin\n[Source]\nfolder = ftp://192.168.1.10/\n");
+            Check(Has(e, "needs ftp_server = external"), "ftp:// folder with the built-in FTP server");
+            e = Errors(ext + "folder = ftp://192.168.1.10/\nremote_user = two words\n");
+            Check(Has(e, "[Source] remote_user must be one word"), "remote_user with a space");
+            e = new List<string>();
+            c = Config.Parse("[Services]\nftp_server = builtin\n", e);
+            Check(c.FtpMaxConnections == 8, "default max_connections 8");
+            e = new List<string>();
+            c = Config.Parse("[Services]\nftp_server = builtin\n[FTP]\nport = 2121\nmax_connections = 3\n[DHCP]\nlease_minutes = 60\n", e);
+            Check(e.Count == 0 && c.FtpPort == 2121 && c.FtpMaxConnections == 3 && c.DhcpLeaseMinutes == 60,
+                "old section names [FTP] and [DHCP] still work: " + string.Join(" | ", e.ToArray()));
+            e = Errors("[Services]\nftp_server = builtin\n[FTP server]\nmax_connections = 0\n");
+            Check(Has(e, "[FTP server] max_connections = 0 must be between 1 and 50"), "max_connections range");
+
+            DateTime now = new DateTime(2026, 12, 28, 12, 0, 0);
+            RemoteSource.Entry en = RemoteSource.ParseListLine("-rw-r--r--   1 vivo     everyone  5979434 Dec  6 01:13 _Z521554.JPG", now);
+            Check(en != null && en.Name == "_Z521554.JPG" && !en.IsDir && en.Size == 5979434 &&
+                en.Stamp == (long)(new DateTime(2026, 12, 6, 1, 13, 0) - new DateTime(1970, 1, 1)).TotalSeconds, "LIST line (NAS)");
+            en = RemoteSource.ParseListLine("drwxrwxrwx   3 0        0            4096 Dec  6 01:00 @Recycle", now);
+            Check(en != null && en.IsDir && en.Name == "@Recycle", "LIST folder line");
+            en = RemoteSource.ParseListLine("-rw-r--r-- 1 lps lps        12345 Mar 02  2024 old photo.jpg", now);
+            Check(en != null && en.Name == "old photo.jpg" && en.Size == 12345, "LIST line with year and space in the name");
+            en = RemoteSource.ParseListLine("-rw-r--r-- 1 owner 77 Dec 31 23:59 a.jpg", new DateTime(2027, 1, 1, 0, 5, 0));
+            Check(en != null && en.Stamp == (long)(new DateTime(2026, 12, 31, 23, 59, 0) - new DateTime(1970, 1, 1)).TotalSeconds, "December seen in January is last year");
+            Check(RemoteSource.ParseListLine("lrwxrwxrwx 1 a b 4 Dec  6 01:00 link -> x.jpg", now) == null, "links ignored");
+            en = RemoteSource.ParseListLine("12-06-26  01:15PM              5781719 DSC_0001.JPG", now);
+            Check(en != null && en.Name == "DSC_0001.JPG" && en.Size == 5781719 &&
+                en.Stamp == (long)(new DateTime(2026, 12, 6, 13, 15, 0) - new DateTime(1970, 1, 1)).TotalSeconds, "DOS LIST line");
+            en = RemoteSource.ParseMlsdLine("modify=20261206001539;perm=adfr;size=5781719;type=file;UNIX.mode=0666; _Z521556.JPG");
+            Check(en != null && en.Name == "_Z521556.JPG" && en.Size == 5781719 && !en.IsDir &&
+                en.Stamp == (long)(new DateTime(2026, 12, 6, 0, 15, 39) - new DateTime(1970, 1, 1)).TotalSeconds, "MLSD line");
+            Check(RemoteSource.ParseMlsdLine("modify=20261206001538;type=cdir; .") == null, "MLSD current folder ignored");
+            Check(RemoteSource.SkippedFolder("@Recycle") && RemoteSource.SkippedFolder("#recycle") && !RemoteSource.SkippedFolder("DCIM"), "recycle bins skipped");
+        }
+
+        private static void QrTests()
+        {
+            // the same reference as linux/tests/test_qr.py (checked against the "qrcode" library and a QR reader)
+            string[] reference = { "1111111001001100001111111", "1000001000101111001000001", "1011101011111001001011101", "1011101011000101101011101", "1011101010000010001011101", "1000001010010001101000001", "1111111010101010101111111", "0000000011000011100000000", "1011111001110101101111100", "1000010110111110010000010", "1110101100101101001101011", "0010110011000000100010001", "0111111011010100001110111", "1000100011001110000001010", "1011011001000001010101011", "1010000101101001000001001", "1010111011001100111110100", "0000000010100010100011100", "1111111001011000101011111", "1000001011110011100011000", "1011101011110001111111111", "1011101010101101101110111", "1011101011000110010000101", "1000001001001100101111001", "1111111010001011011111111",  };
+            bool[,] m = QrCode.Encode("http://192.168.50.1:81");
+            bool same = m.GetLength(0) == reference.Length;
+            for (int y = 0; same && y < reference.Length; y++)
+                for (int x = 0; x < reference.Length; x++)
+                    if (m[y, x] != (reference[y][x] == '1')) same = false;
+            Check(same, "QR symbol identical to the reference (and to the Python encoder)");
+            Check(QrCode.Encode("http://192.168.50.1").GetLength(0) == 25 && QrCode.Encode(new string('x', 100)).GetLength(0) == 41 &&
+                QrCode.Encode(new string('x', 213)).GetLength(0) == 57, "QR sizes");
+            bool tooLong = false;
+            try { QrCode.Encode(new string('x', 214)); } catch (ArgumentException) { tooLong = true; }
+            Check(tooLong, "text too long for version 10 refused");
+        }
+
+        private static int Http(int port, string method, string path, string password, string body, bool header, out string text)
+        {
+            HttpWebRequest r = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:" + port + path);
+            r.Method = method;
+            r.Proxy = null;
+            r.Timeout = 10000;
+            r.KeepAlive = false;
+            if (password != null) r.Headers["Authorization"] = "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes("any:" + password));
+            if (header) r.Headers["X-Requested-With"] = "lps-basic";
+            if (body != null)
+            {
+                byte[] b = Encoding.UTF8.GetBytes(body);
+                r.ContentType = "application/json";
+                r.ContentLength = b.Length;
+                using (Stream s = r.GetRequestStream()) s.Write(b, 0, b.Length);
+            }
+            else if (method == "POST") r.ContentLength = 0;
+            HttpWebResponse resp;
+            try { resp = (HttpWebResponse)r.GetResponse(); }
+            catch (WebException ex) { resp = (HttpWebResponse)ex.Response; if (resp == null) throw; }
+            using (resp)
+            using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+            {
+                text = sr.ReadToEnd();
+                return (int)resp.StatusCode;
+            }
+        }
+
+        private static void WebTests()
+        {
+            List<string> e = new List<string>();
+            Config c = Config.Parse("[Services]\nftp_server = builtin\n", e);
+            Check(c.WebEditor && c.WebPort == 80 && c.WebPassword == "", "[Web] defaults: on, port 80, no password (page off)");
+            e = Errors("[Services]\nftp_server = builtin\n[Web]\npassword = short\n");
+            Check(Has(e, "[Web] password must be 8 to 63 characters"), "short page password");
+            e = Errors("[Services]\nftp_server = builtin\n[Web]\nport = 21\n");
+            Check(Has(e, "[Web] port = 21 is already used by the FTP server"), "page port = FTP port");
+            string pw = WebSettings.NewPassword();
+            Check(pw.Length == 10 && Config.Parse(Config.SetValue(WebSettings.DefaultText(), "Web", "password", pw), e = new List<string>()).WebPassword == pw && e.Count == 0,
+                "first start: default file with a generated page password");
+            Check(WebSettings.BodyText(Encoding.UTF8.GetBytes("{\"text\": \"a\\n\\\"b\\u00e8\"}")) == "a\n\"b\u00e8", "JSON body read");
+            Check(WebSettings.BodyText(Encoding.UTF8.GetBytes("{\"text\": 5}")) == null, "bad JSON body refused");
+
+            string dir = Path.Combine(Path.GetTempPath(), "lps-web-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            string path = Path.Combine(dir, "lps-basic.ini");
+            string good = "[Services]\r\nftp_server = builtin\r\n[Web]\r\npassword = secret123\r\n";
+            File.WriteAllText(path, good);
+            int restarts = 0;
+            c = Config.Load(path, e = new List<string>());
+            TcpListener busy = new TcpListener(IPAddress.Loopback, 0);
+            busy.ExclusiveAddressUse = true;
+            busy.Start();
+            c.WebPort = ((IPEndPoint)busy.LocalEndpoint).Port;                 // [Web] port used by another program
+            WebSettings web = new WebSettings(path, c, delegate { Interlocked.Increment(ref restarts); });
+            try
+            {
+                web.Start(IPAddress.Loopback, 300);
+                Check(web.Running && web.Port > c.WebPort, "busy [Web] port: the next free port (" + web.Port + ")");
+                int port = web.Port;
+                string text;
+                Check(Http(port, "GET", "/", null, null, false, out text) == 401, "page needs the password");
+                Check(Http(port, "GET", "/", "wrong-pass", null, false, out text) == 401, "wrong password refused");
+                Check(Http(port, "GET", "/", "secret123", null, false, out text) == 200 && text.Contains("id=\"restart\"") && !text.Contains("{{"), "page served");
+                Check(Http(port, "GET", "/favicon.ico", null, null, false, out text) == 200, "icon without password");
+                Check(Http(port, "GET", "/api/settings", "secret123", null, false, out text) == 200 && text.Contains("ftp_server = builtin"), "settings loaded");
+                Check(Http(port, "POST", "/api/check", "secret123", "{\"text\":\"[Display]\\ntipe = 1\\n\"}", true, out text) == 200 && text.Contains("unknown setting"), "check lists errors");
+                Check(Http(port, "POST", "/api/save", "secret123", "{\"text\":\"[Display]\\ntipe = 1\\n\"}", true, out text) == 422 && File.ReadAllText(path) == good, "file with errors not saved");
+                Check(Http(port, "POST", "/api/save", "secret123", "{\"text\":\"[Services]\\nftp_server = builtin\\n[Web]\\npassword = secret123\\n[FTP server]\\nport = 2121\\n\"}", false, out text) == 403, "save needs the page's header");
+                Check(Http(port, "POST", "/api/save", "secret123", "{\"text\":\"[Services]\\nftp_server = builtin\\n[Web]\\npassword = secret123\\n[FTP server]\\nport = 2121\\n\"}", true, out text) == 200 &&
+                    File.ReadAllText(path).Contains("port = 2121\r\n") && File.Exists(path + ".previous") && Soon(() => restarts == 1), "saved (CRLF, previous kept), program restarts");
+                Check(Http(port, "GET", "/api/defaults", "secret123", null, false, out text) == 200 && text.Contains("password = secret123"), "defaults keep the page password");
+                Check(Http(port, "POST", "/api/restart", "secret123", null, true, out text) == 200 && Soon(() => restarts == 2), "Restart button");
+            }
+            finally
+            {
+                web.Stop();
+                busy.Stop();
+                try { Directory.Delete(dir, true); } catch (Exception) { }
+            }
+        }
+
+        private static void FtpLimitTests()
+        {
+            string root = Path.Combine(Path.GetTempPath(), "lps-ftp-" + Guid.NewGuid().ToString("N"));
+            int port = FreeTcpPort();
+            List<string> events = new List<string>();
+            FtpServer srv = new FtpServer(IPAddress.Loopback, port, "cam", "secret", 52020, 52030, root, null,
+                delegate(string e) { lock (events) events.Add(e); }, 2);
+            srv.Start();
+            try
+            {
+                FtpClient a = new FtpClient(), b = new FtpClient();
+                string answer;
+                a.Connect("127.0.0.1", port, 5000); a.Login("cam", "secret", out answer);
+                b.Connect("127.0.0.1", port, 5000); b.Login("cam", "secret", out answer);
+                Check(a.ListLines("LIST").Count == 0, "data connections do not count");
+                bool refused = false;
+                FtpClient c = new FtpClient();
+                try { c.Connect("127.0.0.1", port, 5000); }
+                catch (FtpReplyException ex) { refused = ex.Code == 421; }
+                c.Dispose();
+                Check(refused, "third client refused with 421");
+                lock (events) Check(events.Exists(delegate(string s) { return s.Contains("refused: already 2 connected"); }), "refusal shown on the start screen");
+                b.Dispose();
+                bool accepted = false;
+                for (int i = 0; i < 50 && !accepted; i++)
+                {
+                    FtpClient d = new FtpClient();
+                    try { d.Connect("127.0.0.1", port, 5000); accepted = d.Login("cam", "secret", out answer); }
+                    catch (FtpReplyException) { Thread.Sleep(50); }
+                    finally { d.Dispose(); }
+                }
+                Check(accepted, "accepted again after a client has left");
+                a.Dispose();
+            }
+            finally
+            {
+                srv.Stop();
+                try { Directory.Delete(root, true); } catch (Exception) { }
+            }
+        }
+
+        private static void RemoteSourceTests()
+        {
+            RemoteConfigTests();
+            // the built-in FTP server plays the NAS (it answers LIST only, like servers without MLSD)
+            string root = Path.Combine(Path.GetTempPath(), "lps-remote-" + Guid.NewGuid().ToString("N"));
+            string share = Path.Combine(root, "share"), cache = Path.Combine(root, "cache");
+            Directory.CreateDirectory(share);
+            int port = FreeTcpPort();
+            FtpServer srv = new FtpServer(IPAddress.Loopback, port, "nas", "secret", 52040, 52060, share, null, null);
+            srv.Start();
+            DateTime t0 = DateTime.Now.AddHours(-1);
+            Action<string, byte[], int> put = delegate(string rel, byte[] data, int minutes)
+            {
+                string p = Path.Combine(share, rel.Replace('/', '\\'));
+                Directory.CreateDirectory(Path.GetDirectoryName(p));
+                File.WriteAllBytes(p, data);
+                File.SetLastWriteTime(p, t0.AddMinutes(minutes));
+            };
+            List<string> got = new List<string>();
+            Func<string, bool, bool, string, RemoteSource> make = delegate(string path, bool subfolders, bool existing, string password)
+            {
+                string text = "[Services]\nftp_server = external\n[Source]\nfolder = ftp://127.0.0.1:" + port + path +
+                    "\nremote_user = nas\nremote_password = " + password + "\ninclude_subfolders = " + (subfolders ? "true" : "false") +
+                    "\nshow_existing_at_start = " + (existing ? "true" : "false") + "\npoll_interval_seconds = 0.5\n";
+                List<string> e = new List<string>();
+                Config c = Config.Parse(text, e);
+                Check(e.Count == 0, "remote test settings: " + string.Join(" | ", e.ToArray()));
+                RemoteSource s = new RemoteSource(c, cache, delegate(string p) { lock (got) got.Add(p); }, null);
+                s.PrepareCache();
+                return s;
+            };
+            try
+            {
+                byte[] newest = MakeJpeg(200, 100, 1, false);
+                put("old.jpg", MakeJpeg(64, 48, 1, false), 1);
+                RemoteSource s = make("/", false, false, "secret");
+                s.Connect();
+                Check(!s.Client.Mlsd, "built-in server: LIST is used");
+                Check(s.Poll() == null, "photos already on the server are ignored");
+                put("a.jpg", MakeJpeg(64, 48, 1, false), 2);
+                put("b.jpg", newest, 3);
+                string p1 = s.Poll();
+                Check(p1 != null && Path.GetFileName(p1) == "b.jpg" && File.ReadAllBytes(p1).Length == newest.Length, "newest of a burst downloaded");
+                Check(s.Poll() == null, "older photo of the burst superseded");
+                Check(got.Count == 1, "download notification");
+                byte[] full = MakeJpeg(600, 400, 1, false);
+                put("c.jpg", MakeJpeg(64, 48, 1, false), 4);
+                byte[] half = new byte[full.Length / 2];
+                Array.Copy(full, half, half.Length);
+                put("d.jpg", half, 5);
+                string p2 = s.Poll();
+                Check(p2 != null && Path.GetFileName(p2) == "c.jpg", "incomplete newest: the newest complete one meanwhile");
+                Check(s.Poll() == null, "incomplete photo waits");
+                put("d.jpg", full, 6);
+                string p3 = s.Poll();
+                Check(p3 != null && Path.GetFileName(p3) == "d.jpg", "downloaded when complete");
+                Check(s.StatusLines()[0].Contains("connected, 5 photos in the folder"), "status line: " + s.StatusLines()[0]);
+                Check(Directory.GetFiles(cache, "*" + RemoteSource.TempSuffix).Length == 0, "no temporary file left in the cache");
+                s.Stop();
+
+                put("DCIM/100/x.jpg", MakeJpeg(64, 48, 1, false), 10);
+                put("@Recycle/y.jpg", MakeJpeg(64, 48, 1, false), 20);
+                s = make("/", true, true, "secret");
+                s.Connect();
+                string p4 = s.Poll();
+                Check(p4 != null && Path.GetFileName(p4) == "x.jpg", "sub-folders, recycle bin skipped: " + p4);
+                s.Stop();
+
+                s = make("/", false, false, "wrong");
+                bool loginRefused = false;
+                try { s.Connect(); }
+                catch (Exception ex) { loginRefused = RemoteSource.Describe(ex).Contains("login refused for user 'nas'"); }
+                Check(loginRefused, "wrong password reported");
+                s = make("/missing", false, false, "secret");
+                bool missing = false;
+                try { s.Connect(); }
+                catch (Exception ex) { missing = RemoteSource.Describe(ex).Contains("folder /missing not found"); }
+                Check(missing, "missing folder reported");
+
+                s = make("/", false, false, "secret");
+                s.Start();
+                for (int i = 0; i < 100 && !s.StatusLines()[0].Contains("connected"); i++) Thread.Sleep(50);
+                Check(s.StatusLines()[0].Contains("connected") && s.Problems().Count == 0, "thread connects: " + s.StatusLines()[0]);
+                lock (got) got.Clear();
+                put("live.jpg", MakeJpeg(64, 48, 1, false), 30);
+                for (int i = 0; i < 100; i++) { lock (got) if (got.Count > 0) break; Thread.Sleep(50); }
+                lock (got) Check(got.Count == 1 && Path.GetFileName(got[0]) == "live.jpg", "thread downloads a new photo");
+                System.Diagnostics.Stopwatch sw = System.Diagnostics.Stopwatch.StartNew();
+                s.Stop();
+                Check(sw.ElapsedMilliseconds < 3000, "stops quickly");
+            }
+            finally
+            {
+                srv.Stop();
+                try { Directory.Delete(root, true); } catch (Exception) { }
+            }
         }
 
         private static string FtpUrl(int port, string path) { return "ftp://127.0.0.1:" + port + path; }

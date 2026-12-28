@@ -13,12 +13,17 @@ $refs = @(
     "$fw\System.Xaml.dll", "$fw\System.Windows.Forms.dll", "$fw\System.Drawing.dll"
 ) | ForEach-Object { "/r:$_" }
 $src = @(Get-ChildItem "$root\src\*.cs" | ForEach-Object { $_.FullName })
+# the settings page in the browser is the same as on the Raspberry Pi (one copy, in linux\lpsbasic)
+$web = "$root\..\linux\lpsbasic"
+$res = @("/resource:$root\lps-basic.default.ini,LpsBasic.default.ini", "/resource:$web\settings.html,LpsBasic.settings.html",
+         "/resource:$web\favicon.ico,LpsBasic.favicon.ico", "/resource:$web\icon-180.png,LpsBasic.icon-180.png",
+         "/resource:$web\logo.png,LpsBasic.logo.png")
 $dist = "$root\dist"
 New-Item -ItemType Directory -Force $dist | Out-Null
 
 & $csc /nologo /target:winexe /platform:anycpu /optimize+ /warn:4 /warnaserror+ `
     "/out:$dist\LPS-Basic.exe" "/win32manifest:$root\app.manifest" "/win32icon:$root\app.ico" `
-    "/resource:$root\lps-basic.default.ini,LpsBasic.default.ini" @refs @src
+    @res @refs @src
 if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
 # No copy of the default ini: the program writes lps-basic.ini next to itself on first start
 # (a second, similar file would invite editing the wrong one).
@@ -31,7 +36,7 @@ if ($Test) {
     $out = Join-Path ([System.IO.Path]::GetTempPath()) 'lps-basic-tests'
     New-Item -ItemType Directory -Force $out | Out-Null
     & $csc /nologo /target:exe /optimize+ /main:LpsBasic.Tests.TestMain "/out:$out\LpsBasicTests.exe" `
-        "/resource:$root\lps-basic.default.ini,LpsBasic.default.ini" @refs @src @tests
+        @res @refs @src @tests
     if ($LASTEXITCODE -ne 0) { throw 'Test build failed' }
     & "$out\LpsBasicTests.exe"
     if ($LASTEXITCODE -ne 0) { throw 'Tests failed' }

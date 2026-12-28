@@ -30,10 +30,19 @@ namespace LpsBasic
         private readonly Image imgA = new Image();
         private readonly Image imgB = new Image();
         private readonly TextBlock statusText = new TextBlock();
+        private readonly Grid startPanel = new Grid();               // logo (top), status text, contact (bottom)
+        private readonly Image logoImage = new Image();
+        private readonly TextBlock contactText = new TextBlock();
+        private readonly StackPanel qrPanel = new StackPanel();      // QR code of the settings page, bottom right
+        private readonly TextBlock qrCaption = new TextBlock();
+        private readonly Image qrImage = new Image();
+        private string qrText = "";
+        private WebSettings web;
         private readonly Random rng = new Random();
         private Image current;
         private ImageWatcher watcher;
         private NetworkServices services;
+        private RemoteSource remote;
         private DispatcherTimer statusTimer;
         private volatile CanvasInfo canvasInfo = new CanvasInfo(1920, 1080);
         private bool imageShown;
@@ -92,10 +101,40 @@ namespace LpsBasic
             statusText.TextWrapping = TextWrapping.Wrap;
             statusText.HorizontalAlignment = HorizontalAlignment.Center;
             statusText.VerticalAlignment = VerticalAlignment.Center;
-            statusText.Margin = new Thickness(40);
-            statusText.Visibility = cfg.ShowStatusText ? Visibility.Visible : Visibility.Collapsed;
-            Panel.SetZIndex(statusText, 100);
-            stage.Children.Add(statusText);
+            statusText.Margin = new Thickness(40, 0, 40, 0);
+            logoImage.Source = LoadLogo();
+            logoImage.Stretch = Stretch.Uniform;
+            logoImage.HorizontalAlignment = HorizontalAlignment.Center;
+            RenderOptions.SetBitmapScalingMode(logoImage, BitmapScalingMode.HighQuality);
+            contactText.Text = AppInfo.Contact;
+            contactText.Foreground = statusText.Foreground;
+            contactText.HorizontalAlignment = HorizontalAlignment.Center;
+            startPanel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            startPanel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            startPanel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            Grid.SetRow(logoImage, 0);
+            Grid.SetRow(statusText, 1);
+            Grid.SetRow(contactText, 2);
+            startPanel.Children.Add(logoImage);
+            startPanel.Children.Add(statusText);
+            startPanel.Children.Add(contactText);
+            startPanel.Visibility = cfg.ShowStatusText ? Visibility.Visible : Visibility.Collapsed;
+            Panel.SetZIndex(startPanel, 100);
+            stage.Children.Add(startPanel);
+
+            qrCaption.Text = "Settings";
+            qrCaption.Foreground = statusText.Foreground;
+            qrCaption.HorizontalAlignment = HorizontalAlignment.Center;
+            qrCaption.Margin = new Thickness(0, 0, 0, 4);
+            RenderOptions.SetBitmapScalingMode(qrImage, BitmapScalingMode.NearestNeighbor);
+            qrImage.Stretch = Stretch.Fill;
+            qrPanel.Children.Add(qrCaption);
+            qrPanel.Children.Add(qrImage);
+            qrPanel.HorizontalAlignment = HorizontalAlignment.Right;
+            qrPanel.VerticalAlignment = VerticalAlignment.Bottom;
+            qrPanel.Visibility = Visibility.Collapsed;
+            Panel.SetZIndex(qrPanel, 101);
+            stage.Children.Add(qrPanel);
 
             outer.Children.Add(stage);
             Content = outer;
@@ -150,12 +189,51 @@ namespace LpsBasic
 
             if (started) return;
             started = true;
-            watcher = new ImageWatcher(cfg, delegate { return canvasInfo; }, OnWatcherImage, OnWatcherStatus);
+            Config watchCfg = cfg;
+            if (cfg.RemoteSource)
+            {
+                // photos from another FTP server: downloaded into a cache folder, which the watcher shows from
+                remote = new RemoteSource(cfg, RemoteSource.DefaultCacheFolder(),
+                    delegate(string path) { ImageWatcher w = watcher; if (w != null) w.Wake(); },
+                    delegate { Dispatcher.BeginInvoke(new Action(UpdateStatusText)); });
+                try { remote.PrepareCache(); }
+                catch (Exception ex)
+                {
+                    string w = "Cannot use the cache folder " + remote.Cache + ": " + ex.Message;
+                    warnings.Add(w);
+                    Log.Warn(w);
+                }
+                watchCfg = cfg.Clone();
+                watchCfg.SourceFolder = remote.Cache;
+                watchCfg.IncludeSubfolders = false;
+                watchCfg.ShowExistingAtStart = true;   // the cache is empty at start; RemoteSource decides
+            }
+            watcher = new ImageWatcher(watchCfg, delegate { return canvasInfo; }, OnWatcherImage, OnWatcherStatus);
             watcher.Start();
+            if (remote != null) remote.Start();
             services = new NetworkServices(cfg,
                 delegate(string path) { ImageWatcher w = watcher; if (w != null) w.Wake(); },
                 delegate { Dispatcher.BeginInvoke(new Action(UpdateStatusText)); });
             services.Start();
+
+            // settings page in the browser; Save and Restart start the program again (start screen, new settings)
+            if (cfg.WebEditor && cfg.WebPassword.Length > 0)
+            {
+                web = new WebSettings(configPath, cfg, delegate
+                {
+                    System.Threading.ThreadPool.QueueUserWorkItem(delegate
+                    {
+                        System.Threading.Thread.Sleep(500);   // the answer reaches the browser first
+                        Dispatcher.BeginInvoke(new Action(Restart));
+                    });
+                });
+                WebSettings w = web;
+                System.Threading.ThreadPool.QueueUserWorkItem(delegate
+                {
+                    w.Start(System.Net.IPAddress.Any, 5000);
+                    Dispatcher.BeginInvoke(new Action(UpdateStatusText));
+                });
+            }
 
             // addresses and service states can change (access point plugged in later): refresh the start screen
             statusTimer = new DispatcherTimer();
@@ -183,6 +261,7 @@ namespace LpsBasic
             List<string> list = new List<string>();
             if (imageShown) return list;
             if (services != null) list.AddRange(services.Problems());
+            if (remote != null) list.AddRange(remote.Problems());
             if (sourceStatus.Length > 0) list.Add(sourceStatus);
             return list;
         }
@@ -222,6 +301,27 @@ namespace LpsBasic
         }
 
         /// <summary>Starts a new instance with the (corrected) configuration file and closes this one.</summary>
+        /// <summary>QR code of the settings page address in the bottom right corner (black on white, 4-module border).</summary>
+        private void ShowQr(string url)
+        {
+            if (url == null) { qrPanel.Visibility = Visibility.Collapsed; qrText = ""; return; }
+            qrPanel.Visibility = Visibility.Visible;
+            if (url == qrText) return;
+            qrText = url;
+            bool[,] m;
+            try { m = QrCode.Encode(url); }
+            catch (ArgumentException) { qrPanel.Visibility = Visibility.Collapsed; return; }
+            int n = m.GetLength(0), side = n + 8;
+            byte[] px = new byte[side * side];
+            for (int i = 0; i < px.Length; i++) px[i] = 255;
+            for (int y = 0; y < n; y++)
+                for (int x = 0; x < n; x++)
+                    if (m[y, x]) px[(y + 4) * side + x + 4] = 0;
+            BitmapSource bmp = BitmapSource.Create(side, side, 96, 96, PixelFormats.Gray8, null, px, side);
+            bmp.Freeze();
+            qrImage.Source = bmp;
+        }
+
         private void Restart()
         {
             try
@@ -243,6 +343,15 @@ namespace LpsBasic
             DpiScale dpi = VisualTreeHelper.GetDpi(this);
             canvasInfo = new CanvasInfo((int)Math.Round(stage.Width * dpi.DpiScaleX), (int)Math.Round(stage.Height * dpi.DpiScaleY));
             statusText.FontSize = Math.Max(14, stage.Height / 40);
+            qrCaption.FontSize = statusText.FontSize;
+            contactText.FontSize = statusText.FontSize;
+            double edge = Math.Max(16, stage.Height / 30);
+            logoImage.Height = Math.Max(48, stage.Height / 7);
+            logoImage.Margin = new Thickness(0, edge, 0, edge / 2);
+            contactText.Margin = new Thickness(0, edge / 2, 0, edge);
+            double side = Math.Min(stage.Width, stage.Height) / 4;
+            qrImage.Width = qrImage.Height = side;
+            qrPanel.Margin = new Thickness(Math.Max(20, Math.Min(stage.Width, stage.Height) / 30));
             Log.Info("Stage {0}x{1} px (layout {2:F0}x{3:F0}, scale {4:F2})",
                 canvasInfo.Width, canvasInfo.Height, stage.Width, stage.Height, dpi.DpiScaleX);
         }
@@ -259,7 +368,8 @@ namespace LpsBasic
                 bi.EndInit();
                 bi.Freeze();
                 current.Source = bi;
-                statusText.Visibility = Visibility.Collapsed;
+                startPanel.Visibility = Visibility.Collapsed;
+                qrPanel.Visibility = Visibility.Collapsed;
             }
             catch (Exception ex)
             {
@@ -279,27 +389,62 @@ namespace LpsBasic
         private void UpdateStatusText()
         {
             if (imageShown || !cfg.ShowStatusText || (current.Source != null && cfg.StartImage.Length > 0)) return;
-            StringBuilder sb = new StringBuilder();
-            sb.AppendLine(AppInfo.Name + " " + AppInfo.Version);
-            sb.AppendLine();
-            if (cfg.SourceFolder.Length == 0) sb.AppendLine("No source folder configured. Edit the [Source] section of lps-basic.ini.");
-            else if (sourceStatus.Length > 0) sb.AppendLine(sourceStatus);
-            else sb.AppendLine("Waiting for the first photo in " + cfg.SourceFolder);
+            List<string> lines = new List<string>();   // shown with one empty line between them
+            lines.Add(AppInfo.Name + " " + AppInfo.Version);
+            if (cfg.SourceFolder.Length == 0) lines.Add("No source folder configured. Edit the [Source] section of lps-basic.ini.");
+            else if (sourceStatus.Length > 0) lines.Add(sourceStatus);
+            else lines.Add("Waiting for the first photo in " + cfg.SourceFolder);
             if (services != null)
             {
-                List<string> lines = services.StatusLines();
-                if (lines.Count > 0) sb.AppendLine();
-                foreach (string l in lines) sb.AppendLine(l);
+                if (remote != null) lines.AddRange(remote.StatusLines());
+                lines.AddRange(services.StatusLines());
             }
             int n = 0;
             foreach (string w in warnings)
             {
-                if (n++ >= 6) { sb.AppendLine("..."); break; }
-                sb.AppendLine("! " + w);
+                if (n++ >= 6) { lines.Add("..."); break; }
+                lines.Add("! " + w);
             }
-            sb.AppendLine();
-            sb.AppendLine("Settings: " + configPath + "   (Esc = quit)");
-            statusText.Text = sb.ToString().TrimEnd();
+            string url = null;
+            if (cfg.WebEditor)
+            {
+                // the camera network's address first, then the PC's addresses on its other networks (phones there)
+                List<string> addrs = NetworkServices.LocalAddresses(cfg.ServerAddress);
+                foreach (string a in NetworkServices.LocalAddresses("")) if (!addrs.Contains(a)) addrs.Add(a);
+                if (cfg.WebPassword.Length == 0) lines.Add("Settings page in the browser: off (set [Web] password)");
+                else if (web == null || (!web.Running && web.Error.Length == 0)) lines.Add("Settings page in the browser: starting...");
+                else if (web.Error.Length > 0) lines.Add("Settings page in the browser not running: " + web.Error);
+                else
+                {
+                    string suffix = web.Port == 80 ? "" : ":" + web.Port;
+                    List<string> urls = new List<string>();
+                    for (int i = 0; i < addrs.Count && i < 2; i++) urls.Add("http://" + addrs[i] + suffix);
+                    if (urls.Count > 0) url = urls[0];
+                    lines.Add("Settings in the browser:  " + (urls.Count > 0 ? string.Join("  or  ", urls.ToArray()) : "(no network)") +
+                        "   (Password: " + cfg.WebPassword + ")" + (web.Port != cfg.WebPort ? "   (port " + cfg.WebPort + " is used by another program)" : ""));
+                }
+            }
+            ShowQr(url);
+            lines.Add("Settings: " + configPath + "   (Esc = quit)");
+            statusText.Text = string.Join("\n\n", lines.ToArray());
+        }
+
+        private static BitmapSource LoadLogo()
+        {
+            try
+            {
+                using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("LpsBasic.logo.png"))
+                {
+                    BitmapImage bi = new BitmapImage();
+                    bi.BeginInit();
+                    bi.CacheOption = BitmapCacheOption.OnLoad;
+                    bi.StreamSource = s;
+                    bi.EndInit();
+                    bi.Freeze();
+                    return bi;
+                }
+            }
+            catch (Exception) { return null; }
         }
 
         // ---- presentation
@@ -343,7 +488,8 @@ namespace LpsBasic
             Panel.SetZIndex(prev, 1);
             current = next;
             imageShown = true;
-            statusText.Visibility = Visibility.Collapsed;
+            startPanel.Visibility = Visibility.Collapsed;
+            qrPanel.Visibility = Visibility.Collapsed;
 
             bool done = false;
             Action finish = delegate
@@ -415,6 +561,8 @@ namespace LpsBasic
             if (statusTimer != null) statusTimer.Stop();
             if (startupTimer != null) startupTimer.Stop();
             if (services != null) { services.Stop(); services = null; }
+            if (remote != null) { remote.Stop(); remote = null; }
+            if (web != null) { web.Stop(); web = null; }
             if (watcher != null) { watcher.Stop(); watcher = null; }
             Native.SetThreadExecutionState(Native.ES_CONTINUOUS);
         }

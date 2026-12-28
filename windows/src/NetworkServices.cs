@@ -108,13 +108,13 @@ namespace LpsBasic
         {
             IPAddress addr = BindAddress();
             FtpServer s = new FtpServer(addr, cfg.FtpPort, cfg.FtpUser, cfg.FtpPassword, cfg.FtpPassiveFirst, cfg.FtpPassiveLast,
-                cfg.SourceFolder, delegate(string path, IPAddress from) { onUploaded(path); }, AddEvent);
+                cfg.SourceFolder, delegate(string path, IPAddress from) { onUploaded(path); }, AddEvent, cfg.FtpMaxConnections);
             try { s.Start(); }
             catch (SocketException ex)
             {
                 string why = Describe(ex, cfg.FtpPort, addr);
                 if (ex.SocketErrorCode == SocketError.AddressAlreadyInUse || ex.SocketErrorCode == SocketError.AccessDenied)
-                    why += " (another FTP server, such as IIS FTP? stop it or change [FTP] port)";
+                    why += " (another FTP server, such as IIS FTP? stop it or change [FTP server] port)";
                 return SetStatus(ref ftpStatus, "FTP server not running: " + why, true);
             }
             catch (Exception ex) { return SetStatus(ref ftpStatus, "FTP server not running: " + ex.Message, true); }
@@ -215,7 +215,7 @@ namespace LpsBasic
                 }
                 if (cfg.BuiltinDhcpServer && cfg.ServerAddress.Length > 0)
                 {
-                    if (dhcp != null) lines.Add("DHCP: gives the camera an address from " + Ip4.ToText(dhcp.PoolFirst) + " to " + Ip4.ToText(dhcp.PoolLast));
+                    if (dhcp != null) lines.Add("DHCP server: gives the camera an address from " + Ip4.ToText(dhcp.PoolFirst) + " to " + Ip4.ToText(dhcp.PoolLast));
                     else lines.Add(dhcpStatus.Length > 0 ? dhcpStatus : "DHCP server starting...");
                 }
                 foreach (string e in events) lines.Add(e);

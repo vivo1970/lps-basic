@@ -68,7 +68,7 @@ if ($ftp21) {
         Set-Service ftpsvc -StartupType Manual
     } else {
         Write-Host "3. Port 21 is used by another program (IIS FTP service: $(if ($iis) { $iis.Status } else { 'not installed' }))." -ForegroundColor Yellow
-        Write-Host "   Either run this script with -StopIisFtp, or set another [FTP] port in lps-basic.ini and in the camera."
+        Write-Host "   Either run this script with -StopIisFtp, or set another [FTP server] port in lps-basic.ini and in the camera."
     }
 } else {
     Write-Host "3. Port 21 is free"

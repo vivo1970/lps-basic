@@ -1,4 +1,4 @@
-# Live Photo Show Basic 0.1.0 for Windows - source folder
+# Live Photo Show Basic 0.2.0 for Windows - source folder
 
 This folder holds the Windows program: WPF on .NET Framework 4.8, built with the C# compiler included in Windows,
 with its own FTP server and optional DHCP server.
@@ -21,7 +21,8 @@ with its own FTP server and optional DHCP server.
 .\build.ps1          # builds dist\LPS-Basic.exe (uses the C# compiler included in Windows)
 .\build.ps1 -Test    # also runs the automated checks (configuration, JPEG/HEIC validation, EXIF orientation 1-8
                      # on real pixels, watcher with slow/partial/corrupt uploads, FTP uploads in passive and active
-                     # mode, DHCP leases and packets)
+                     # mode, connection limit, photos from another FTP server, QR code, settings page in the browser,
+                     # DHCP leases and packets)
 ```
 
 The icon `app.ico` is built from `..\assets\LPS logo quadro 256.png` by `..\scripts\make-icons.ps1`.
@@ -29,7 +30,7 @@ The icon `app.ico` is built from `..\assets\LPS logo quadro 256.png` by `..\scri
 ## Field-test checklist
 
 - Setup A (router DHCP, default): start screen shows the PC address; camera connects ("Camera ... connected to FTP").
-- Setup B (built-in DHCP): camera gets its address from the PC (start screen event "DHCP: ... got 192.168.50.x").
+- Setup B (built-in DHCP): camera gets its address from the PC (start screen event "DHCP server: ... got 192.168.50.x").
 - Photos from the camera: shown only when complete, never half-drawn.
 - Wi-Fi lost during an upload, then back: no broken photo shown, uploads resume.
 - Portrait and landscape shots, camera held both ways: always upright. Try `match_screen_orientation`.

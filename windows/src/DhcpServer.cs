@@ -383,7 +383,7 @@ namespace LpsBasic
                 case DhcpPacket.Discover:
                 {
                     uint ip = leases.Offer(mac, requested);
-                    if (ip == 0) { Log.Warn("DHCP: no free address for {0}", who); onEvent("DHCP: no free address left"); return; }
+                    if (ip == 0) { Log.Warn("DHCP: no free address for {0}", who); onEvent("DHCP server: no free address left"); return; }
                     Send(p, p.BuildReply(DhcpPacket.Offer, ip, server, LeaseOptions(true)));
                     Log.Info("DHCP: offer {0} to {1}", Ip4.ToText(ip), who);
                     break;
@@ -397,7 +397,7 @@ namespace LpsBasic
                     {
                         Send(p, p.BuildReply(DhcpPacket.Ack, ip, server, LeaseOptions(true)));
                         Log.Info("DHCP: {0} now uses {1}", who, Ip4.ToText(ip));
-                        onEvent("DHCP: " + (name.Length > 0 ? name : mac) + " got " + Ip4.ToText(ip));
+                        onEvent("DHCP server: " + (name.Length > 0 ? name : mac) + " got " + Ip4.ToText(ip));
                     }
                     else
                     {
