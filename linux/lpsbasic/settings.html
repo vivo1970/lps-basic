@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>{{TITLE}} - settings</title>
+<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<style>
+  :root { color-scheme: light dark; }
+  /* the page fills the visible area: on phones 100vh also counts the part hidden by the browser's address bar,
+     so the buttons would be half below the screen (100dvh = visible area; the script below sets it for older browsers) */
+  html, body { overflow: hidden; }
+  body { margin: 0; font-family: system-ui, sans-serif; display: flex; flex-direction: column;
+         height: 100vh; height: 100dvh; }
+  header { padding: 8px 12px; background: #222; color: #eee; font-size: 15px; flex: none; }
+  header small { color: #aaa; display: block; font-size: 12px; word-break: break-all; }
+  textarea { flex: 1; min-height: 0; width: 100%; box-sizing: border-box; border: 0; padding: 8px; resize: none;
+             font: 13px/1.4 ui-monospace, Menlo, Consolas, monospace; white-space: pre; overflow: auto; }
+  #panel { max-height: 30%; overflow: auto; font-size: 14px; flex: none; }
+  #panel div { padding: 6px 12px; border-top: 1px solid #8884; }
+  #panel .err { color: #c0392b; cursor: pointer; }
+  #panel .ok { color: #1e8449; }
+  nav { display: flex; gap: 6px; padding: 8px 8px max(8px, env(safe-area-inset-bottom)); background: #8882; flex: none; }
+  nav button { flex: 1; min-width: 0; padding: 12px 4px; font-size: 15px; border-radius: 6px; border: 1px solid #8886; }
+  @media (max-width: 480px) {   /* phones: five buttons side by side, labels on two lines if needed */
+    nav { gap: 4px; padding-left: 4px; padding-right: 4px; }
+    nav button { padding: 8px 2px; font-size: 13px; line-height: 1.2; }
+  }
+  nav button:disabled { opacity: 0.45; }
+  #save { background: #1e8449; color: #fff; border-color: #1e8449; }
+  #restart { flex: 0.8; }
+</style>
+</head>
+<body>
+<header>{{TITLE}} - settings<small>{{PATH}}</small></header>
+<textarea id="text" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off"></textarea>
+<div id="panel"></div>
+<nav>
+  <button id="save">Save</button>
+  <button id="check">Check</button>
+  <button id="defaults">Defaults</button>
+  <button id="undo" title="Throw away the changes not saved yet and show the saved file again">Undo changes</button>
+  <button id="restart" title="Restart Live Photo Show Basic: the start screen appears again on the display">Restart</button>
+</nav>
+<script>
+// height of the area really visible (address bar and on-screen keyboard excluded), also where 100dvh is unknown
+function fit() {
+  const vv = window.visualViewport, h = vv ? vv.height * vv.scale : window.innerHeight;   // zoom does not shrink it
+  document.body.style.height = Math.round(h) + "px";
+  window.scrollTo(0, 0);
+}
+fit();
+window.addEventListener("resize", fit);
+if (window.visualViewport) window.visualViewport.addEventListener("resize", fit);
+const ta = document.getElementById("text"), panel = document.getElementById("panel");
+let saved = "";
+const undo = document.getElementById("undo");
+function changed() { undo.disabled = ta.value === saved; }
+ta.addEventListener("input", changed);
+function show(kind, intro, errors) {
+  panel.innerHTML = "";
+  const head = document.createElement("div"); head.className = kind; head.textContent = intro; panel.appendChild(head);
+  for (const e of errors || []) {
+    const d = document.createElement("div"); d.className = "err"; d.textContent = e;
+    const m = /^Line (\d+):/.exec(e); if (m) d.onclick = () => goToLine(+m[1]);
+    panel.appendChild(d);
+  }
+  if (errors && errors.length) { const m = /^Line (\d+):/.exec(errors[0]); if (m) goToLine(+m[1]); }
+}
+function goToLine(n) {
+  const lines = ta.value.split("\n"); let pos = 0;
+  for (let i = 0; i < n - 1 && i < lines.length; i++) pos += lines[i].length + 1;
+  ta.focus(); ta.setSelectionRange(pos, pos + (lines[n - 1] || "").length);
+  const lh = parseFloat(getComputedStyle(ta).lineHeight) || 18; ta.scrollTop = Math.max(0, (n - 4) * lh);
+}
+async function api(path, text) {
+  const opt = text === undefined ? {} : { method: "POST", body: JSON.stringify({ text }),
+    headers: { "Content-Type": "application/json", "X-Requested-With": "lps-basic" } };
+  const r = await fetch(path, opt);
+  let body = {}; try { body = await r.json(); } catch (e) {}
+  return { status: r.status, body };
+}
+async function load(intro) {
+  const r = await api("/api/settings");
+  ta.value = saved = r.body.text || "";
+  changed();
+  if (r.body.errors && r.body.errors.length)
+    show("err", "The saved file has errors: photos are not shown until they are corrected.", r.body.errors);
+  else show("ok", intro, []);
+}
+undo.onclick = () => {
+  if (!confirm("Throw away your changes and show the saved file again?")) return;
+  load("Changes thrown away: this is the saved file.");
+};
+document.getElementById("restart").onclick = async () => {
+  if (ta.value !== saved && !confirm("Your changes are not saved. Restart anyway (without them)?")) return;
+  if (!confirm("Restart Live Photo Show Basic? The display shows the start screen again.")) return;
+  const r = await fetch("/api/restart", { method: "POST", headers: { "X-Requested-With": "lps-basic" } });
+  if (r.status === 200) show("ok", "Restarting: the start screen appears on the display in a few seconds.", []);
+  else show("err", "Restart failed (error " + r.status + ").", []);
+};
+document.getElementById("check").onclick = async () => {
+  const r = await api("/api/check", ta.value);
+  if (r.body.errors && r.body.errors.length) show("err", "Errors (tap one to go to its line):", r.body.errors);
+  else show("ok", "No errors.", []);
+};
+document.getElementById("defaults").onclick = async () => {
+  if (!confirm("Replace the text with the default settings? {{KEPT}} Nothing is saved until you press Save.")) return;
+  const r = await api("/api/defaults"); ta.value = r.body.text || ta.value; changed();
+  show("ok", "Default settings loaded (not saved yet).", []);
+};
+document.getElementById("save").onclick = async () => {
+  const r = await api("/api/save", ta.value);
+  if (r.status === 200) { saved = ta.value; changed(); show("ok", "Saved. Live Photo Show Basic starts again with the new settings in a few seconds.{{SAVE_NOTE}}", []); }
+  else if (r.status === 422) show("err", "Not saved. Correct " + (r.body.errors.length === 1 ? "this error" : "these " + r.body.errors.length + " errors") + " first:", r.body.errors);
+  else show("err", "Not saved: " + (r.body.error || ("error " + r.status)), []);
+};
+window.addEventListener("beforeunload", e => { if (ta.value !== saved) { e.preventDefault(); e.returnValue = ""; } });
+load("Settings loaded. Change them, then Save.");
+</script>
+</body>
+</html>

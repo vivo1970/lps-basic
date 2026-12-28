@@ -1,7 +1,9 @@
 """Raspberry Pi: the Wi-Fi access point and DHCP server for the camera (service lps-basic-network, runs as root).
 
-Reads [Services], [AccessPoint], [Network] and [DHCP] from lps-basic.ini, prepares the Wi-Fi interface (fixed
-address, taken away from NetworkManager), runs hostapd and dnsmasq and keeps them running. It writes its state to
+Reads [Services], [AccessPoint], [Second Wi-Fi], [Network] and [DHCP server] from lps-basic.ini, prepares the Wi-Fi
+interface (fixed address, taken away from NetworkManager), runs hostapd and dnsmasq and keeps them running. The other
+Wi-Fi adapter ([Second Wi-Fi]) is left to the system, joins an existing network through NetworkManager, or is a second
+access point. It writes its state to
 /run/lps-basic/network.json, which the program shows on the start screen. When the settings file changes, the
 network is set up again.
 
@@ -17,6 +19,7 @@ import subprocess
 import sys
 import threading
 import time
+import uuid
 
 from . import config as config_mod
 from .app import default_config_path, file_stamp
@@ -26,12 +29,16 @@ log = logging.getLogger("lps.net")
 RUN_DIR = "/run/lps-basic"
 STATUS_FILE = os.path.join(RUN_DIR, "network.json")
 HOSTAPD_CONF = os.path.join(RUN_DIR, "hostapd.conf")
+HOSTAPD2_CONF = os.path.join(RUN_DIR, "hostapd-second.conf")
+NM_DIR = "/etc/NetworkManager/system-connections"
+CLIENT_NAME = "lps-basic-client"
+CLIENT_FILE = os.path.join(NM_DIR, CLIENT_NAME + ".nmconnection")
 DNSMASQ_CONF = os.path.join(RUN_DIR, "dnsmasq.conf")
 LEASES_FILE = os.path.join(RUN_DIR, "dnsmasq.leases")
 SYS_NET = "/sys/class/net"
 CHECK_S = 3.0
 RETRY_S = 20.0
-NETWORK_SECTIONS = ("[Services]", "[AccessPoint]", "[Network]", "[DHCP]")
+NETWORK_SECTIONS = ("[Services]", "[AccessPoint]", "[Second Wi-Fi]", "[Network]", "[DHCP server]")
 
 
 # ---------------------------------------------------------------- pure helpers (unit-tested)
@@ -73,6 +80,71 @@ def choose_interface(setting, interfaces):
     return n, usb, None
 
 
+def choose_second_interface(setting, interfaces, used):
+    """(name, problem): the Wi-Fi interface for [Second Wi-Fi]; auto = one that [AccessPoint] does not use, the
+    built-in Wi-Fi first."""
+    if setting != "auto":
+        if setting == used:
+            return None, "%s is already used by [AccessPoint]: choose the other Wi-Fi adapter (or auto)" % setting
+        for n, _ in interfaces:
+            if n == setting:
+                return n, None
+        return None, "Wi-Fi interface %s not found%s" % (
+            setting, " (available: %s)" % ", ".join(n for n, _ in interfaces) if interfaces else "")
+    free = sorted((n for n in interfaces if n[0] != used), key=lambda x: (x[1], x[0]))
+    if not free:
+        return None, ("no second Wi-Fi adapter: %s" % ("the only one (%s) makes the network of [AccessPoint]" % used
+                                                       if used else "no Wi-Fi interface found"))
+    return free[0][0], None
+
+
+def _kf(value):
+    """A value for a NetworkManager keyfile (GKeyFile escapes)."""
+    v = value.replace("\\", "\\\\").replace("\n", "\\n").replace("\t", "\\t").replace("\r", "\\r")
+    return "\\s" + v[1:] if v.startswith(" ") else v
+
+
+def client_keyfile(iface, ssid, password):
+    """NetworkManager connection that joins an existing Wi-Fi network (empty password = open network)."""
+    lines = [
+        "# written by Live Photo Show Basic (lps-basic-network) from [Second Wi-Fi]; changes are overwritten",
+        "[connection]",
+        "id=" + CLIENT_NAME,
+        "uuid=" + str(uuid.uuid5(uuid.NAMESPACE_DNS, CLIENT_NAME + ".lps-basic")),
+        "type=wifi",
+        "interface-name=" + iface,
+        "autoconnect=true",
+        "autoconnect-priority=100",
+        "",
+        "[wifi]",
+        "mode=infrastructure",
+        "ssid=" + _kf(ssid),
+        "",
+    ]
+    if password:
+        lines += ["[wifi-security]", "key-mgmt=wpa-psk", "psk=" + _kf(password), ""]
+    lines += ["[ipv4]", "method=auto", "", "[ipv6]", "method=auto", ""]
+    return "\n".join(lines)
+
+
+def parse_device_show(text):
+    """(state number, connection name, IPv4 address) from 'nmcli -g GENERAL.STATE,GENERAL.CONNECTION,IP4.ADDRESS
+    device show <iface>'."""
+    rows = [r.strip() for r in text.splitlines()]
+    state = 0
+    if rows:
+        m = re.match(r"(\d+)", rows[0])
+        state = int(m.group(1)) if m else 0
+    conn = rows[1] if len(rows) > 1 else ""
+    addr = ""
+    for r in rows[2:]:
+        m = re.match(r"(\d+\.\d+\.\d+\.\d+)/", r)
+        if m:
+            addr = m.group(1)
+            break
+    return state, conn, addr
+
+
 def radio_plan(cfg, supports_5ghz):
     """(band, channel, note). Falls back to 2.4 GHz when the interface cannot do 5 GHz."""
     if cfg.ap_band == "5" and not supports_5ghz:
@@ -80,12 +152,12 @@ def radio_plan(cfg, supports_5ghz):
     return cfg.ap_band, cfg.ap_channel, ""
 
 
-def hostapd_conf(iface, cfg, band, channel, wide=True):
+def hostapd_conf(iface, cfg, band, channel, wide=True, ssid=None, password=None):
     lines = [
         "# written by Live Photo Show Basic (lps-basic-network); changes are overwritten",
         "interface=%s" % iface,
         "driver=nl80211",
-        "ssid=%s" % cfg.ap_ssid,
+        "ssid=%s" % (cfg.ap_ssid if ssid is None else ssid),
         "utf8_ssid=1",
         "country_code=%s" % cfg.ap_country,
         "ieee80211d=1",
@@ -95,7 +167,7 @@ def hostapd_conf(iface, cfg, band, channel, wide=True):
         "wpa=2",
         "wpa_key_mgmt=WPA-PSK",
         "rsn_pairwise=CCMP",
-        "wpa_passphrase=%s" % cfg.ap_password,
+        "wpa_passphrase=%s" % (cfg.ap_password if password is None else password),
         "ieee80211n=1",
     ]
     if band == "5":
@@ -112,30 +184,42 @@ def hostapd_conf(iface, cfg, band, channel, wide=True):
     return "\n".join(lines) + "\n"
 
 
-def dnsmasq_conf(iface, cfg, leases_file=LEASES_FILE):
+def dnsmasq_conf(iface, cfg, leases_file=LEASES_FILE, second_iface=None):
+    """DHCP for the network of [AccessPoint] and, with second_iface, for the second access point."""
     first, last = cfg.dhcp_pool()
     if cfg.dhcp_router == "self":
-        router = "dhcp-option=option:router,%s" % cfg.server_address
+        router = "dhcp-option=tag:ap1,option:router,%s" % cfg.server_address
     elif cfg.dhcp_router == "none":
-        router = "dhcp-option=option:router"
+        router = "dhcp-option=tag:ap1,option:router"
     else:
-        router = "dhcp-option=option:router,%s" % cfg.dhcp_router
-    return "\n".join([
+        router = "dhcp-option=tag:ap1,option:router,%s" % cfg.dhcp_router
+    lines = [
         "# written by Live Photo Show Basic (lps-basic-network); changes are overwritten",
         "interface=%s" % iface,
+    ]
+    if second_iface:
+        lines.append("interface=%s" % second_iface)
+    lines += [
         "bind-interfaces",
         "except-interface=lo",
         "port=0",                      # no DNS server: DHCP only
         "no-resolv",
         "no-hosts",
         "dhcp-authoritative",
-        "dhcp-range=%s,%s,255.255.255.0,%dm" % (first, last, cfg.dhcp_lease_minutes),
+        "dhcp-range=set:ap1,%s,%s,255.255.255.0,%dm" % (first, last, cfg.dhcp_lease_minutes),
         router,
+    ]
+    if second_iface:
+        f2, l2 = cfg.wifi2_pool()
+        lines += ["dhcp-range=set:ap2,%s,%s,255.255.255.0,%dm" % (f2, l2, cfg.dhcp_lease_minutes),
+                  "dhcp-option=tag:ap2,option:router" + ("," + cfg.wifi2_address if cfg.dhcp_router == "self" else "")]
+    lines += [
         "dhcp-option=option:dns-server",
         "dhcp-leasefile=%s" % leases_file,
         "pid-file=%s" % os.path.join(RUN_DIR, "dnsmasq.pid"),
         "log-dhcp",
-    ]) + "\n"
+    ]
+    return "\n".join(lines) + "\n"
 
 
 def read_leases(path=LEASES_FILE, now=None):
@@ -163,9 +247,9 @@ def read_leases(path=LEASES_FILE, now=None):
 
 # ---------------------------------------------------------------- system actions
 
-def _run(cmd, check=False):
+def _run(cmd, check=False, timeout=15):
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     except (OSError, subprocess.SubprocessError) as ex:
         log.warning("%s: %s", " ".join(cmd), ex)
         return False
@@ -184,19 +268,39 @@ def supports_5ghz(iface):
     return re.search(r"\b5[1-8]\d\d(\.\d)? MHz", out) is not None
 
 
-def prepare_interface(iface, cfg):
+def prepare_interface(iface, cfg, address=None):
     _run(["rfkill", "unblock", "wlan"])
     _run(["nmcli", "device", "set", iface, "managed", "no"])
     _run(["iw", "reg", "set", cfg.ap_country])
     _run(["ip", "link", "set", iface, "down"])
     _run(["ip", "addr", "flush", "dev", iface])
     _run(["ip", "link", "set", iface, "up"], check=True)
-    return _run(["ip", "addr", "replace", "%s/24" % cfg.server_address, "dev", iface], check=True)
+    return _run(["ip", "addr", "replace", "%s/24" % (address or cfg.server_address), "dev", iface], check=True)
 
 
 def release_interface(iface):
     _run(["ip", "addr", "flush", "dev", iface])
     _run(["nmcli", "device", "set", iface, "managed", "yes"])
+
+
+def client_device_state(iface):
+    try:
+        out = subprocess.run(["nmcli", "-g", "GENERAL.STATE,GENERAL.CONNECTION,IP4.ADDRESS", "device", "show", iface],
+                             capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return 0, "", ""
+    return parse_device_show(out)
+
+
+def remove_client_profile():
+    if os.path.exists(CLIENT_FILE):
+        log.info("Second Wi-Fi: removing the connection %s (mode is no longer client).", CLIENT_NAME)
+        if not _run(["nmcli", "connection", "delete", CLIENT_NAME]):
+            try:
+                os.remove(CLIENT_FILE)
+            except OSError:
+                pass
+            _run(["nmcli", "connection", "reload"])
 
 
 def _write(path, text, mode=0o644):
@@ -248,8 +352,12 @@ class NetworkService:
         self.path = path
         self.stop_event = threading.Event()
         self.hostapd = None
+        self.hostapd2 = None
         self.dnsmasq = None
         self.iface = None
+        self.iface2 = None
+        self.unmanaged = set()      # interfaces taken away from NetworkManager for an access point
+        self.interface_names = []   # Wi-Fi interfaces when the network was set up (plugging an adapter: again)
         self.status = {}
 
     def run(self):
@@ -264,79 +372,192 @@ class NetworkService:
                 if file_stamp(self.path) != stamp:
                     log.info("Settings file changed: setting up the network again.")
                     break
-                if self.status.get("ap", {}).get("state") == "running":
-                    if not (self.hostapd and self.hostapd.alive()) or not os.path.exists(os.path.join(SYS_NET, self.iface)):
-                        log.warning("Access point stopped: starting again.")
-                        break
-                    if self.dnsmasq is not None and not self.dnsmasq.alive():
-                        log.warning("DHCP server stopped: starting again.")
-                        break
-                    self.status["clients"] = read_leases()
-                    self._publish()
-                elif self.status.get("retry") and time.monotonic() >= next_retry:
+                if self._broken():
                     break
+                if self.status.get("ap", {}).get("state") == "running" or \
+                        self.status.get("wifi2", {}).get("mode") == "access_point":
+                    self.status["clients"] = read_leases()
+                self._refresh_client()
+                self._publish()
+                if time.monotonic() >= next_retry:
+                    if self.status.get("retry"):
+                        break
+                    if [n for n, _ in wireless_interfaces()] != self.interface_names:
+                        log.info("Wi-Fi adapters changed: setting up the network again.")
+                        break
+                    next_retry = time.monotonic() + RETRY_S
             self._teardown(release=False)
         self._teardown(release=True)
+
+    def _broken(self):
+        if self.status.get("ap", {}).get("state") == "running":
+            if not (self.hostapd and self.hostapd.alive()) or not os.path.exists(os.path.join(SYS_NET, self.iface)):
+                log.warning("Access point stopped: starting again.")
+                return True
+        w2 = self.status.get("wifi2", {})
+        if w2.get("mode") == "access_point" and w2.get("state") == "running":
+            if not (self.hostapd2 and self.hostapd2.alive()) or not os.path.exists(os.path.join(SYS_NET, self.iface2)):
+                log.warning("Second access point stopped: starting again.")
+                return True
+        if self.dnsmasq is not None and not self.dnsmasq.alive():
+            log.warning("DHCP server stopped: starting again.")
+            return True
+        return False
 
     def _apply(self):
         errors = []
         cfg = config_mod.load(self.path, "pi", errors) if os.path.exists(self.path) else None
         if cfg is None:
             return self._set_error("settings file %s not found" % self.path)
-        if not cfg.builtin_ap_wifi:
-            self.status = {"ap": {"state": "off"}, "dhcp": {"state": "off"}}
-            return self._publish()
-        bad = network_errors(errors)
-        if bad:
+        if network_errors(errors):
             return self._set_error("the settings file has errors in the network settings (see the screen)")
+        interfaces = wireless_interfaces()
+        self.interface_names = [n for n, _ in interfaces]
+        self.status = {"ap": {"state": "off"}, "dhcp": {"state": "off"}, "wifi2": {"state": "off", "mode": "off"},
+                       "clients": []}
+        ap_iface = None
+        if cfg.builtin_ap_wifi:
+            ap_iface, _, _ = choose_interface(cfg.ap_interface, interfaces)
+        iface2, problem2 = (None, None)
+        if cfg.wifi2_mode != "off":
+            iface2, problem2 = choose_second_interface(cfg.wifi2_interface, interfaces, ap_iface)
+        # interfaces that are no longer access points go back to NetworkManager
+        wanted_ap = {ap_iface} | ({iface2} if cfg.wifi2_mode == "access_point" else set())
+        for n in sorted(self.unmanaged - wanted_ap):
+            release_interface(n)
+            self.unmanaged.discard(n)
+        if cfg.builtin_ap_wifi:
+            self._start_ap(cfg, interfaces)
+        self._start_wifi2(cfg, iface2, problem2)
+        if cfg.builtin_dhcp_server and self.status["ap"].get("state") == "running":
+            self._start_dhcp(cfg)
+        self._publish()
 
-        name, usb, problem = choose_interface(cfg.ap_interface, wireless_interfaces())
+    def _start_ap(self, cfg, interfaces):
+        name, usb, problem = choose_interface(cfg.ap_interface, interfaces)
         if problem:
-            return self._set_error(problem, retry=True)
+            return self._ap_error(problem, retry=True)
         band, channel, note = radio_plan(cfg, supports_5ghz(name))
         if not usb and cfg.ap_interface == "auto":
             note = ("No USB Wi-Fi adapter found: using the built-in Wi-Fi. " + note).strip()
         self.iface = name
+        self.unmanaged.add(name)
         if not prepare_interface(name, cfg):
-            return self._set_error("cannot set address %s on %s" % (cfg.server_address, name), retry=True)
-
-        last_tail = []
-        for wide in (True, False):
-            _write(HOSTAPD_CONF, hostapd_conf(name, cfg, band, channel, wide), 0o600)
-            self.hostapd = _Child("hostapd", ["hostapd", HOSTAPD_CONF], marker="AP-ENABLED")
-            if self.hostapd.seen.wait(15) and self.hostapd.alive():
-                break
-            last_tail = self.hostapd.tail
-            log.warning("hostapd did not start%s: %s", " with the wide channel" if wide else "", " | ".join(last_tail))
-            self.hostapd.stop()
-            self.hostapd = None
+            return self._ap_error("cannot set address %s on %s" % (cfg.server_address, name), retry=True)
+        self.hostapd, tail = self._hostapd(HOSTAPD_CONF, name, cfg, band, channel)
         if self.hostapd is None:
-            return self._set_error("the Wi-Fi adapter %s refused the access point settings (hostapd: %s)"
-                                   % (name, " ".join(last_tail[-2:]) or "no answer"), retry=True)
+            return self._ap_error("the Wi-Fi adapter %s refused the access point settings (hostapd: %s)"
+                                  % (name, " ".join(tail[-2:]) or "no answer"), retry=True)
         # some drivers drop the address when the interface changes mode
         _run(["ip", "addr", "replace", "%s/24" % cfg.server_address, "dev", name])
-
-        ap = {"state": "running", "interface": name, "ssid": cfg.ap_ssid, "band": band, "channel": channel,
-              "address": cfg.server_address, "note": note}
-        dhcp = {"state": "off"}
-        if cfg.builtin_dhcp_server:
-            try:
-                os.remove(LEASES_FILE)
-            except OSError:
-                pass
-            _write(DNSMASQ_CONF, dnsmasq_conf(name, cfg))
-            self.dnsmasq = _Child("dnsmasq", ["dnsmasq", "--keep-in-foreground", "--conf-file=" + DNSMASQ_CONF,
-                                              "--log-facility=-"])
-            time.sleep(1.5)
-            if self.dnsmasq.alive():
-                dhcp = {"state": "running", "pool": list(cfg.dhcp_pool())}
-            else:
-                dhcp = {"state": "error", "error": "dnsmasq stopped: " + " ".join(self.dnsmasq.tail)}
-                self.dnsmasq = None
-        self.status = {"ap": ap, "dhcp": dhcp, "clients": []}
+        self.status["ap"] = {"state": "running", "interface": name, "ssid": cfg.ap_ssid, "band": band,
+                             "channel": channel, "address": cfg.server_address, "note": note}
         log.info("Wi-Fi network %s on %s (%s GHz, channel %d), address %s", cfg.ap_ssid, name, band, channel,
                  cfg.server_address)
-        self._publish()
+
+    def _hostapd(self, conf, name, cfg, band, channel, ssid=None, password=None, label="hostapd"):
+        """(running hostapd, last output lines): the wide channel first, then a plain one."""
+        tail = []
+        for wide in (True, False):
+            _write(conf, hostapd_conf(name, cfg, band, channel, wide, ssid, password), 0o600)
+            child = _Child(label, ["hostapd", conf], marker="AP-ENABLED")
+            if child.seen.wait(15) and child.alive():
+                return child, []
+            tail = child.tail
+            log.warning("%s did not start%s: %s", label, " with the wide channel" if wide else "", " | ".join(tail))
+            child.stop()
+        return None, tail
+
+    def _start_wifi2(self, cfg, iface, problem):
+        mode = cfg.wifi2_mode
+        if mode != "client":
+            remove_client_profile()
+        if mode == "off":
+            return
+        w2 = {"mode": mode, "ssid": cfg.wifi2_ssid}
+        self.status["wifi2"] = w2
+        if problem:
+            w2.update(state="error", error=problem)
+            log.warning("Second Wi-Fi not running: %s", problem)
+            return
+        self.iface2 = iface
+        w2["interface"] = iface
+        if mode == "client":
+            text = client_keyfile(iface, cfg.wifi2_ssid, cfg.wifi2_password)
+            try:
+                with open(CLIENT_FILE, "r", encoding="utf-8") as f:
+                    same = f.read() == text
+            except OSError:
+                same = False
+            state, conn, _ = client_device_state(iface)
+            if same and conn == CLIENT_NAME and state >= 30:
+                log.info("Second Wi-Fi: already joined to %s on %s.", cfg.wifi2_ssid, iface)
+            else:
+                os.makedirs(NM_DIR, exist_ok=True)
+                _write(CLIENT_FILE, text, 0o600)
+                _run(["nmcli", "connection", "reload"])
+                _run(["nmcli", "device", "set", iface, "managed", "yes"])
+                log.info("Second Wi-Fi: joining %s on %s.", cfg.wifi2_ssid, iface)
+                # in the background: joining can take a while and must not hold up the access point
+                threading.Thread(target=_run, args=(["nmcli", "--wait", "40", "connection", "up", CLIENT_NAME,
+                                                      "ifname", iface],), kwargs={"check": True, "timeout": 50},
+                                 daemon=True).start()
+            w2["state"] = "connecting"
+            self._refresh_client()
+            return
+        # access_point (2.4 GHz)
+        self.unmanaged.add(iface)
+        if not prepare_interface(iface, cfg, cfg.wifi2_address):
+            w2.update(state="error", error="cannot set address %s on %s" % (cfg.wifi2_address, iface))
+            return
+        self.hostapd2, tail = self._hostapd(HOSTAPD2_CONF, iface, cfg, "2.4", cfg.wifi2_channel, cfg.wifi2_ssid,
+                                            cfg.wifi2_password, label="hostapd (second Wi-Fi)")
+        if self.hostapd2 is None:
+            w2.update(state="error", error="the Wi-Fi adapter %s refused the access point settings (hostapd: %s)"
+                      % (iface, " ".join(tail[-2:]) or "no answer"))
+            return
+        _run(["ip", "addr", "replace", "%s/24" % cfg.wifi2_address, "dev", iface])
+        w2.update(state="running", band="2.4", channel=cfg.wifi2_channel, address=cfg.wifi2_address)
+        log.info("Second Wi-Fi network %s on %s (2.4 GHz, channel %d), address %s", cfg.wifi2_ssid, iface,
+                 cfg.wifi2_channel, cfg.wifi2_address)
+
+    def _refresh_client(self):
+        w2 = self.status.get("wifi2", {})
+        if w2.get("mode") != "client" or w2.get("state") == "error" or not self.iface2:
+            return
+        state, conn, addr = client_device_state(self.iface2)
+        if state >= 100 and conn == CLIENT_NAME:
+            w2.update(state="connected", address=addr, other="")
+        elif state >= 100 and conn:
+            # NetworkManager fell back to another saved network (wrong name or password, or out of range)
+            w2.update(state="other", address=addr, other=conn)
+        else:
+            w2.update(state="connecting", address="", other="")
+
+    def _start_dhcp(self, cfg):
+        try:
+            os.remove(LEASES_FILE)
+        except OSError:
+            pass
+        w2 = self.status["wifi2"]
+        second = self.iface2 if w2.get("mode") == "access_point" and w2.get("state") == "running" else None
+        _write(DNSMASQ_CONF, dnsmasq_conf(self.iface, cfg, second_iface=second))
+        self.dnsmasq = _Child("dnsmasq", ["dnsmasq", "--keep-in-foreground", "--conf-file=" + DNSMASQ_CONF,
+                                          "--log-facility=-"])
+        time.sleep(1.5)
+        if self.dnsmasq.alive():
+            self.status["dhcp"] = {"state": "running", "pool": list(cfg.dhcp_pool())}
+            if second:
+                self.status["dhcp"]["pool2"] = list(cfg.wifi2_pool())
+        else:
+            self.status["dhcp"] = {"state": "error", "error": "dnsmasq stopped: " + " ".join(self.dnsmasq.tail)}
+            self.dnsmasq = None
+
+    def _ap_error(self, text, retry=False):
+        log.warning("Wi-Fi network not running: %s", text)
+        self.status["ap"] = {"state": "error", "error": text}
+        if retry:
+            self.status["retry"] = True
 
     def _set_error(self, text, retry=False):
         log.warning("Wi-Fi network not running: %s", text)
@@ -353,12 +574,14 @@ class NetworkService:
             log.warning("Cannot write %s: %s", STATUS_FILE, ex)
 
     def _teardown(self, release):
-        for child in (self.dnsmasq, self.hostapd):
+        for child in (self.dnsmasq, self.hostapd2, self.hostapd):
             if child is not None:
                 child.stop()
-        self.dnsmasq = self.hostapd = None
-        if release and self.iface:
-            release_interface(self.iface)
+        self.dnsmasq = self.hostapd = self.hostapd2 = None
+        if release:
+            for n in sorted(self.unmanaged):
+                release_interface(n)
+            self.unmanaged.clear()
 
 
 def main(argv=None):

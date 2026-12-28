@@ -12,8 +12,12 @@ runs on a Linux desktop and, for tests, on Windows.
 | `lpsbasic/config.py`, `ini.py`, `default_ini.py` | `lps-basic.ini`: format, blocking check (same messages as Windows/Android), default file |
 | `lpsbasic/watcher.py`, `imaging.py`, `validation.py` | newest complete photo, JPEG structure check, decoding at screen size, orientation |
 | `lpsbasic/display.py`, `app.py` | full screen (SDL2, KMS/DRM on the Pi), transitions, start and error screens, reload on file change |
-| `lpsbasic/ftp.py`, `services.py` | built-in FTP server (uploads renamed when complete), start screen lines |
+| `lpsbasic/ftp.py`, `services.py` | built-in FTP server (uploads renamed when complete, `max_connections`), start screen lines |
+| `lpsbasic/remote.py` | `folder = ftp://...`: downloads the newest photo from another FTP server (NAS) into a cache folder |
 | `lpsbasic/netsetup.py` | Pi only, root service `lps-basic-network`: Wi-Fi access point (hostapd) and DHCP (dnsmasq) |
+| `lpsbasic/webedit.py`, `settings.html` | Pi only, root service `lps-basic-web`: settings page in the browser (password, check before save, defaults, restart); the Windows edition serves the same `settings.html` |
+| `lpsbasic/qr.py` | QR code of the settings page on the start screen (same encoder as `windows/src/QrCode.cs`) |
+| `lpsbasic/single.py` | only one copy of the player at a time (flock on `/run/lock/lps-basic.lock`) |
 | `setup/setup-pi.sh` | installation on Raspberry Pi OS Lite, Archer T2U Plus driver, systemd services |
 | `package.sh` | release archive `dist/LPS-Basic-<version>-linux.tar.gz` |
 | `tests/` | automated tests (`python3 -m unittest discover -s tests -t .`) |
@@ -37,5 +41,6 @@ On Windows (tests only): create a virtual environment and install `pygame-ce pil
 
 ## Not yet verified on real hardware
 
-The access point (hostapd/dnsmasq), the Archer T2U Plus driver build, the KMS/DRM full screen without a desktop
-and the speed on a Pi 3B are written but must be checked on the Pi (see the open points in the scope document).
+Checked on a Pi 3B+ (Raspberry Pi OS Lite, Debian 13): the access point on the Archer T2U Plus (5 GHz channel 36,
+in-kernel driver), the KMS/DRM full screen with the GPU (FADE at 60 fps, 1080p), 24 MP JPEGs on screen 1 to 1.6 s
+after the upload, the settings page. Still open: the field test with a real camera.

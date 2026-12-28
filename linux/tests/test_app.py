@@ -75,8 +75,32 @@ class SessionTest(unittest.TestCase):
         r = run_program([self.ini, "--exit-after", "5"], {"LPS_BASIC_SCREENSHOT": shot})
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("Showing IMG_1.jpg (1600x900", r.stdout)
+        self.assertIn("GPU drawing", r.stdout)
+        self.assertIn("Transition FADE:", r.stdout)
         px = Image.open(shot).convert("RGB").getpixel((320, 180))
         self.assertTrue(px[1] > 150 and px[0] < 80, px)
+
+    def test_software_drawing_and_slide(self):
+        self.write_ini()
+        with open(self.ini) as f:
+            text = f.read().replace("type = FADE", "type = SLIDE_LEFT")
+        with open(self.ini, "w") as f:
+            f.write(text)
+        shot = os.path.join(self.dir, "shot.png")
+
+        def drop():
+            time.sleep(1.5)
+            Image.new("RGB", (800, 800), (240, 240, 20)).save(os.path.join(self.photos, "sq.jpg"), quality=90)
+
+        threading.Thread(target=drop, daemon=True).start()
+        r = run_program([self.ini, "--exit-after", "5"], {"LPS_BASIC_SCREENSHOT": shot, "LPS_BASIC_RENDERER": "software"})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("software drawing", r.stdout)
+        self.assertIn("Transition SLIDE_LEFT:", r.stdout)
+        img = Image.open(shot).convert("RGB")
+        self.assertEqual(img.getpixel((20, 180)), (0, 0, 0))           # square photo: black side bars
+        px = img.getpixel((320, 180))
+        self.assertTrue(px[0] > 200 and px[2] < 80, px)
 
     def test_errors_are_shown_and_fixed_file_starts(self):
         self.write_ini("[Display]\nfullscreen = maybe\n")  # repeated section and a wrong value

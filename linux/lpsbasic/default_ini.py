@@ -10,11 +10,22 @@ _TEMPLATE = """\
 ; Booleans: true / false. Paths: full paths, e.g. {path_example}
 {quit_note}
 [Source]
-; Folder of the incoming photos.
-; Built-in FTP server (see [Services]): the camera's uploads are stored here.
-;   Empty = the "LPS-Basic" folder inside your Pictures folder ({default_folder}).
-; External FTP server: the folder where that server stores the uploads. REQUIRED.
+; Where the photos come from. Three cases (ftp_server is set in [Services]):
+;  1. ftp_server = builtin: the camera uploads to the FTP server of this device ([FTP server] section).
+;     folder = where the received photos are stored.
+;     Empty = the "LPS-Basic" folder inside your Pictures folder ({default_folder}).
+;  2. ftp_server = external, and that other FTP server stores the photos on this device (another FTP program,
+;     or a mounted network share): folder = that folder, for example {folder_example}. REQUIRED.
+;  3. ftp_server = external, and the FTP server is another device, for example a NAS that receives the
+;     camera's uploads: folder = ftp:// + its address + its folder, for example
+;         folder = ftp://192.168.1.10/photos      (other port: ftp://192.168.1.10:2121/photos)
+;     with its user and password in remote_user and remote_password below. The newest photo is downloaded every
+;     poll_interval_seconds (the last ones are kept in a cache folder of this device; nothing is changed on the
+;     server).
 folder =
+; Case 3 only: user and password of the FTP server written in folder (empty user = anonymous login).
+remote_user =
+remote_password =
 ; Also watch the sub-folders of the folder above.
 include_subfolders = false
 ; File types to show (comma separated, not case sensitive). JPEG only in this version{heic_note}.
@@ -40,6 +51,7 @@ max_megapixels = 100
 fullscreen = true
 ; primary, or the number of the screen (1 = first, 2 = second, ...).
 monitor = primary
+; true = no mouse pointer on the screen (in full screen; on the Raspberry Pi always).
 hide_cursor = true
 ; Color of the unused screen areas around the photo (#RRGGBB).
 background_color = #000000
@@ -82,6 +94,7 @@ random_set = FADE, SLIDE_LEFT, SLIDE_RIGHT, SLIDE_UP, SLIDE_DOWN
 {services_intro}
 ap_wifi = {ap}
 dhcp_server = {dhcp}
+; ftp_server = external: the photos come from another FTP server; see [Source] folder.
 ftp_server = builtin
 ; If a needed service or the photo folder is still not working after this many seconds, before the first photo,
 ; the start screen lists the problems. 0 = never; at most 3600.
@@ -102,14 +115,14 @@ band = 5
 channel = 36
 ; Two-letter country code (IT, DE, FR, GB, US, ...): sets the Wi-Fi rules of your country.
 country = {country}
-
+{second_wifi}
 [Network]
 ; IPv4 address of this device on the camera's network. The camera's FTP server address is this.
 ; Empty with ap_wifi = builtin: 192.168.50.1.
 ; Empty otherwise: the FTP server answers on every network; the start screen shows the addresses to use.
 server_address =
 
-[FTP]
+[FTP server]
 ; Used when ftp_server = builtin. Enter the same values in the camera's FTP profile.
 ; Plain FTP (no SSL/TLS), passive mode recommended.
 port = 21
@@ -117,8 +130,11 @@ user = camera
 password = camera
 ; TCP ports used for passive-mode data connections.
 passive_ports = 50000-50100
+; How many FTP clients may be connected at the same time (1 - 50). A camera uses one connection, sometimes two;
+; more are refused ("421 Too many connections") until one of them disconnects.
+max_connections = 8
 
-[DHCP]
+[DHCP server]
 ; Used when dhcp_server = builtin. Addresses given to the camera on the Pi's Wi-Fi network.
 ; Empty = .100 to .199 of the server_address network.
 pool_start =
@@ -128,11 +144,46 @@ lease_minutes = 720
 ; Gateway announced to the devices: self (this device), none, or an address.
 router = self
 
+[Web]
+; Raspberry Pi only: a page to change this file from the browser of a phone or computer, with the same check
+; (a file with errors is never saved). Address: http://<server address> (http://192.168.50.1 on the Pi's Wi-Fi).
+editor = true
+; TCP port of the page (80 = no number needed in the address). If another program already uses it, the next
+; free port is used (81, 82, ...) and the start screen shows the address with that port.
+port = 80
+; Password asked by the browser (any user name), 8 - 63 characters. Empty = the Wi-Fi password of [AccessPoint].
+; With ap_wifi = external and no password here the page stays off.
+password =
+
 [Logging]
 ; Write lps-basic.log ({log_place}; kept small, two files of at most 1 MB).
 log_file = true
 ; error, warn or info.
 log_level = info
+"""
+
+
+_SECOND_WIFI = """
+[Second Wi-Fi]
+; The Pi's other Wi-Fi adapter: the one that [AccessPoint] does not use (with the USB adapter making the camera's
+; network, this is the Pi's built-in Wi-Fi).
+;   off          = left to Raspberry Pi OS (for example the Wi-Fi network chosen when the SD card was written)
+;   client       = joins an existing Wi-Fi network (home, venue): to reach an FTP server or NAS on that network
+;                  ([Source] folder = ftp://...) and to open the settings page from it
+;   access_point = a second Wi-Fi network for cameras, at 2.4 GHz (for cameras without 5 GHz), with its own name
+;                  and password; the cameras get addresses from 100 to 199 of its network
+mode = off
+; auto = the Wi-Fi adapter that [AccessPoint] does not use; or a name like wlan0.
+interface = auto
+; client: name and password of the network to join (empty password = open network).
+; access_point: name (different from [AccessPoint]) and password (8 - 63 characters) of the second network.
+ssid =
+password =
+; access_point only: 2.4 GHz channel, 1 - 13. Empty = 1 (11 if [AccessPoint] uses 2.4 GHz channels 1 - 6).
+channel =
+; access_point only: this device's address on the second network; the cameras' FTP server address there.
+; Empty = 192.168.51.1.
+address =
 """
 
 
@@ -151,11 +202,60 @@ def default_ini(platform, ap_password="", country="IT"):
         quit_note="; Press Esc to quit the program.\n" if not pi else
         "; Change this file on the SD card (boot partition) from any computer, or over SSH.\n",
         default_folder="Pictures\\LPS-Basic" if windows else "~/Pictures/LPS-Basic",
+        folder_example="D:\\FTP\\photos or \\\\NAS\\photos" if windows else "/srv/ftp/photos",
         heic_note=" (HEIC/HEIF is not supported on the Raspberry Pi)" if pi else "",
         services_intro=intro,
         ap="builtin" if pi else "external",
         dhcp="builtin" if pi else "external",
         ap_password=ap_password,
         country=country,
+        second_wifi=_SECOND_WIFI if pi else "",
         log_place="next to this file" if windows else "in ~/.local/state/lps-basic",
     )
+
+
+def set_value(text, section, key, value):
+    """Replaces 'key = ...' inside [section] (added after the section header when missing)."""
+    lines = text.split("\n")
+    start = None
+    for i, line in enumerate(lines):
+        s = line.strip()
+        if s.startswith("[") and s.endswith("]"):
+            if start is not None:
+                lines.insert(i, "%s = %s" % (key, value))
+                return "\n".join(lines)
+            if s[1:-1].strip().lower() == section.lower():
+                start = i
+            continue
+        if start is not None and "=" in s and not s.startswith((";", "#")) and \
+                s.split("=", 1)[0].strip().lower() == key.lower():
+            lines[i] = "%s = %s" % (key, value)
+            return "\n".join(lines)
+    if start is None:
+        return text.rstrip("\n") + "\n\n[%s]\n%s = %s\n" % (section, key, value)
+    lines.append("%s = %s" % (key, value))
+    return "\n".join(lines)
+
+
+def _quoted(value):
+    """A value as it must be written so that it reads back the same (quotes keep outer spaces)."""
+    if value != value.strip() or (len(value) >= 2 and value[0] == '"' and value[-1] == '"'):
+        return '"%s"' % value
+    return value
+
+
+def upgrade(old_text, platform):
+    """The file of this version (new settings, new comments, renamed sections) with every value of an older file.
+    Settings that this version does not know stay at the end of their section, so that the check still shows them.
+    Upgrading an up-to-date file gives the same file."""
+    from .ini import IniFile
+    old = IniFile.parse(old_text)
+    entries = old.entries()
+    values = {(s.lower(), k.lower()): v for s, k, v in entries}
+    text = default_ini(platform, values.get(("accesspoint", "password"), ""),
+                       values.get(("accesspoint", "country"), "") or "IT")
+    template = IniFile.parse(text)
+    for section, key, value in entries:
+        if template.get(section, key) != value:
+            text = set_value(text, section, key, _quoted(value))
+    return text

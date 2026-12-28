@@ -5,11 +5,14 @@ on the screen until the file is correct). This matters on the Raspberry Pi, whic
 """
 
 import argparse
+import copy
 import logging
 import logging.handlers
 import os
 import queue
+import signal
 import sys
+import tempfile
 import time
 
 from . import config as config_mod
@@ -106,12 +109,23 @@ def main(argv=None):
         except OSError as ex:
             log.error("Cannot create the settings file %s: %s", path, ex)
 
-    deadline = time.monotonic() + args.exit_after if args.exit_after > 0 else None
-    while True:
-        outcome = Session(path, platform, deadline).run()
-        if outcome != "reload":
-            return 0
-        log.info("Settings file changed: starting again.")
+    from . import single
+    if not single.acquire():
+        msg = ("%s is already running (another copy holds %s): only one can use the screen and the FTP port."
+               % (NAME, single.lock_path()))
+        if platform == "pi":
+            msg += " On the Raspberry Pi it runs as a service: to start it by hand, first: sudo systemctl stop lps-basic"
+        log.error(msg)
+        return 3
+    try:
+        deadline = time.monotonic() + args.exit_after if args.exit_after > 0 else None
+        while True:
+            outcome = Session(path, platform, deadline).run()
+            if outcome != "reload":
+                return 0
+            log.info("Settings file changed: starting again.")
+    finally:
+        single.release()
 
 
 class Session:
@@ -128,6 +142,7 @@ class Session:
         self.display = None
         self.watcher = None
         self.services = None
+        self.remote = None
         self.images = queue.Queue()
         self.source_status = ""
         self.image_shown = False
@@ -176,13 +191,32 @@ class Session:
         if cfg.start_image:
             try:
                 from .imaging import load_start_image
-                self.display.set_start_frame(self.display.to_surface(load_start_image(cfg.start_image, cfg, self.display.canvas)))
+                self.display.set_start_frame(self.display.to_image(load_start_image(cfg.start_image, cfg, self.display.canvas)))
             except Exception as ex:
                 w = "start_image could not be loaded: %s" % ex
                 self.warnings.append(w)
                 log.warning(w)
-        self.watcher = Watcher(cfg, lambda: self.display.canvas, self.images.put, self._on_source_status)
+        watch_cfg = cfg
+        if cfg.remote_source:
+            # photos from another FTP server: downloaded into a cache folder, which the watcher shows from
+            from .remote import RemoteSource, default_cache_folder
+            self.remote = RemoteSource(cfg, default_cache_folder(),
+                                       on_downloaded=lambda p: self.watcher and self.watcher.wake(),
+                                       on_changed=self._mark_text)
+            try:
+                self.remote.prepare_cache()
+            except OSError as ex:
+                w = "Cannot use the cache folder %s: %s" % (self.remote.cache, ex.strerror or ex)
+                self.warnings.append(w)
+                log.warning(w)
+            watch_cfg = copy.copy(cfg)
+            watch_cfg.source_folder = self.remote.cache
+            watch_cfg.include_subfolders = False
+            watch_cfg.show_existing_at_start = True     # the cache is empty at start; RemoteSource decides
+        self.watcher = Watcher(watch_cfg, lambda: self.display.canvas, self.images.put, self._on_source_status)
         self.watcher.start()
+        if self.remote is not None:
+            self.remote.start()
         self.services = Services(cfg, on_uploaded=lambda p: self.watcher and self.watcher.wake(),
                                  on_changed=self._mark_text)
         self.services.start()
@@ -191,6 +225,9 @@ class Session:
                                                              cfg.builtin_ap_wifi)])
 
     def _stop_workers(self):
+        if self.remote is not None:
+            self.remote.stop()
+            self.remote = None
         if self.services is not None:
             self.services.stop()
             self.services = None
@@ -209,6 +246,9 @@ class Session:
 
     def _loop(self, pygame):
         clock = pygame.time.Clock()
+        if hasattr(signal, "SIGUSR1"):  # support: kill -USR1 <pid> saves a picture of the screen
+            signal.signal(signal.SIGUSR1, lambda *a: self.display.request_screenshot(
+                os.path.join(tempfile.gettempdir(), "lps-screen.png")))
         next_config_check = time.monotonic() + CONFIG_POLL_S
         next_status = time.monotonic()
         while True:
@@ -222,7 +262,7 @@ class Session:
             if self.deadline is not None and now >= self.deadline:
                 shot = os.environ.get("LPS_BASIC_SCREENSHOT")   # tests: picture of the last frame
                 if shot:
-                    pygame.image.save(self.display.screen, shot)
+                    self.display.screenshot(shot)
                 return "exit"
             if now >= next_config_check:
                 next_config_check = now + CONFIG_POLL_S
@@ -236,7 +276,7 @@ class Session:
                     img = None
                 if img is not None:
                     self.image_shown = True
-                    self.display.present(self.display.to_surface(img.frame))
+                    self.display.present(self.display.to_image(img.frame))
                     if not self.display.animating and self.watcher:
                         self.watcher.signal_idle()
 
@@ -271,6 +311,8 @@ class Session:
         else:
             lines.append(("Waiting for the first photo in " + cfg.source_folder, "status"))
         problems = self.services.problems() if self.services else []
+        if self.remote:
+            problems += self.remote.problems()
         if self.source_status:
             problems.append(self.source_status)
         if problems and cfg.startup_timeout_seconds > 0:
@@ -279,18 +321,94 @@ class Session:
         else:
             self.problem_since = None
         status = self.services.status_lines() if self.services else []
+        if self.remote:
+            status = self.remote.status_lines() + status
         if status:
             lines.append(("", ""))
             lines += [(s, "status") for s in status]
+        if self.platform == "pi" and cfg.web_editor:
+            lines.append((self._web_line(), "status"))
         if self.problem_since is not None and now - self.problem_since >= cfg.startup_timeout_seconds:
             lines += [("", ""), ("Not ready after %d s:" % (now - self.problem_since), "problem")]
             lines += [(p, "problem") for p in problems]
         for w in self.warnings[:6]:
             lines.append(("! " + w, "problem"))
         lines += [("", ""), ("Settings: " + self.path + ("" if self.platform == "pi" else "   (Esc = quit)"), "status")]
-        self.display.set_text(lines)
+        self.display.set_text(lines, self._web_qr())
+
+    def _web_state(self):
+        """(addresses of the settings page, port in use, error, program using [Web] port) from the status that
+        the service lps-basic-web writes."""
+        cfg = self.cfg
+        from .services import local_addresses
+        from .webedit import read_status
+        st = read_status() or {}
+        if st.get("wanted") != cfg.web_port:
+            st = {}         # not started yet with this file
+        if st.get("state") == "error":
+            return [], 0, st.get("error", ""), ""
+        port = st.get("port", cfg.web_port) if st.get("state") == "running" else cfg.web_port
+        suffix = "" if port == 80 else ":%d" % port
+        urls = [("http://%s%s" % (a, suffix), where) for a, where in self._web_addresses(local_addresses)]
+        return urls, port, "", st.get("busy_by") or "another program"
+
+    def _web_addresses(self, local_addresses):
+        """(address, where) of the settings page: the address on the Pi's own Wi-Fi first (for phones joined to it),
+        then its addresses on other networks (home Wi-Fi, cable), where phones on those networks reach it."""
+        cfg = self.cfg
+        result = []
+        if cfg.server_address:
+            result.append((cfg.server_address, "Wi-Fi " + cfg.ap_ssid if cfg.builtin_ap_wifi else ""))
+        if cfg.wifi2_mode == "access_point" and cfg.wifi2_address:
+            result.append((cfg.wifi2_address, "Wi-Fi " + cfg.wifi2_ssid))
+        limit = len(result) + 2
+        for a in local_addresses(""):
+            if len(result) < limit and all(a != r[0] for r in result):
+                result.append((a, ""))
+        return result
+
+    def _web_line(self):
+        cfg = self.cfg
+        if not cfg.web_login_password():
+            return "Settings page in the browser: off (set [Web] password)"
+        urls, port, error, busy_by = self._web_state()
+        if error:
+            return "Settings page in the browser not running: %s" % error
+        note = "   (port %d is used by %s)" % (cfg.web_port, busy_by) if port != cfg.web_port else ""
+        return "Settings in the browser:  %s   (Password: %s)%s" % (
+            "  or  ".join(u + ("  (%s)" % where if where else "") for u, where in urls) or "(no network)", "the [Web] password" if cfg.web_password else "the Wi-Fi password",
+            note)
+
+    def _web_qr(self):
+        """QR codes of the settings page for the start screen: [(rows, caption)], at most two - one for phones on
+        the Pi's own Wi-Fi, one for phones on another network the Pi is connected to (home Wi-Fi, cable)."""
+        if self.platform != "pi" or not self.cfg.web_editor or not self.cfg.web_login_password():
+            return []
+        from . import qr
+        result = []
+        urls = self._web_state()[0]
+        # the Pi's own Wi-Fi and its first address on another network (home); a second camera network only
+        # when there is no other network
+        others = [u for u in urls[1:] if not u[1]] or urls[1:]
+        for url, where in urls[:1] + others[:1]:
+            caption = "Settings - " + (where or url.split("//", 1)[1].split(":", 1)[0])
+            try:
+                result.append((qr.encode(url), caption))
+            except ValueError:
+                pass
+        return result
 
     def _how_to_edit(self):
         if self.platform == "pi":
-            return "Correct it on a computer (SD card, boot partition) or over SSH; it is checked again when saved."
+            web = ""
+            if self.cfg.web_editor and self.cfg.web_login_password():
+                from .webedit import read_status
+                st = read_status() or {}
+                port = st.get("port") if st.get("state") == "running" and st.get("wanted") == self.cfg.web_port \
+                    else self.cfg.web_port
+                from .services import local_addresses
+                suffix = "" if port == 80 else ":%d" % port
+                addrs = [a for a, _ in Session._web_addresses(self, local_addresses)] or ["lps.local"]
+                web = "in the browser (%s), " % "  or  ".join("http://%s%s" % (a, suffix) for a in addrs)
+            return "Correct it %son a computer (SD card, boot partition) or over SSH; it is checked again when saved." % web
         return "Correct it with a text editor; it is checked again when saved.   (Esc = quit)"

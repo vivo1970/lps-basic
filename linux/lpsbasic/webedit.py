@@ -1,0 +1,373 @@
+"""Raspberry Pi: settings page in the browser (service lps-basic-web).
+
+A small HTTP server (Python standard library) that shows lps-basic.ini in a text editor, checks it with exactly the
+same rules as the program and never saves a file with errors; "Defaults" loads the default file but keeps the
+Wi-Fi name, Wi-Fi password, country and page password, so that nobody locks himself out. Protected by a password
+(HTTP Basic authentication, any user name): [Web] password, or else the Wi-Fi password.
+
+If [Web] port is used by another program, the next free port is used. The port in use (or the reason why the
+page is not running) is written to STATUS_FILE, which the program shows on the start screen.
+
+    sudo python3 -m lpsbasic.webedit [settings file]
+"""
+
+import base64
+import errno
+import hmac
+import json
+import logging
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from . import config as config_mod
+from .app import default_config_path, file_stamp
+from .default_ini import default_ini, set_value
+from .info import NAME, VERSION, platform_name
+
+log = logging.getLogger("lps.web")
+
+MAX_BODY = 512 * 1024
+CHECK_S = 3.0
+PORT_TRIES = 20             # [Web] port busy: the next ports tried
+STATUS_FILE = "/run/lps-basic-web/status.json"   # RuntimeDirectory of the service lps-basic-web
+
+
+def load(path, platform):
+    """(text, cfg, errors) of the file on disk."""
+    try:
+        with open(path, "r", encoding="utf-8-sig") as f:
+            text = f.read()
+    except (OSError, UnicodeDecodeError) as ex:
+        return "", config_mod.Config(), ["The file cannot be read: %s" % ex]
+    errors = []
+    cfg = config_mod.parse(text, platform, errors)
+    return text, cfg, errors
+
+
+def defaults_for(cfg, platform):
+    """The default file with the current Wi-Fi name, Wi-Fi password, country and page password."""
+    text = default_ini(platform, cfg.ap_password, cfg.ap_country)
+    text = set_value(text, "AccessPoint", "ssid", cfg.ap_ssid)
+    if cfg.web_password:
+        text = set_value(text, "Web", "password", cfg.web_password)
+    return text
+
+
+def save(path, text):
+    """Writes the file safely: temporary file, then rename; the previous version is kept as .previous."""
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    if not text.endswith("\n"):
+        text += "\n"
+    folder = os.path.dirname(path) or "."
+    tmp = os.path.join(folder, ".lps-basic.ini.tmp")
+    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    if os.path.exists(path):
+        try:
+            with open(path, "rb") as src, open(path + ".previous", "wb") as dst:
+                dst.write(src.read())
+        except OSError:
+            pass
+    os.replace(tmp, path)
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "LPS-Basic"
+    protocol_version = "HTTP/1.1"
+
+    # ---- helpers
+
+    def log_message(self, fmt, *args):
+        log.info("%s %s", self.address_string(), fmt % args)
+
+    def _send(self, code, body, ctype="application/json; charset=utf-8", extra=None, cache="no-store"):
+        data = body if isinstance(body, bytes) else body.encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", cache)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        if code >= 400:
+            # a refused request may leave its body unread: never read it as the next request
+            self.send_header("Connection", "close")
+            self.close_connection = True
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _json(self, code, obj):
+        self._send(code, json.dumps(obj))
+
+    def _authorized(self):
+        srv = self.server
+        text, cfg, errors = load(srv.config_path, srv.platform)
+        if not errors:
+            expected = cfg.web_login_password()
+            if expected:
+                srv.last_good_password = expected
+        else:  # a broken file may hold a wrong password: keep the last correct one
+            expected = srv.last_good_password or cfg.web_login_password()
+        if not expected:
+            self._send(503, "<h1>Settings page off</h1><p>No password: set [Web] password in lps-basic.ini.</p>",
+                       "text/html; charset=utf-8")
+            return False
+        header = self.headers.get("Authorization", "")
+        ok = False
+        if header.startswith("Basic "):
+            try:
+                user_pass = base64.b64decode(header[6:].strip()).decode("utf-8")
+                ok = hmac.compare_digest(user_pass.split(":", 1)[-1].encode("utf-8"), expected.encode("utf-8"))
+            except (ValueError, UnicodeDecodeError):
+                ok = False
+        if not ok:
+            if header:
+                log.warning("Wrong password from %s", self.address_string())
+                time.sleep(1.0)  # slows down guessing
+            self._send(401, "<h1>Password required</h1>", "text/html; charset=utf-8",
+                       {"WWW-Authenticate": 'Basic realm="Live Photo Show Basic settings", charset="UTF-8"'})
+            return False
+        return True
+
+    def _read_text(self):
+        if self.headers.get("X-Requested-With") != "lps-basic":
+            self._json(403, {"error": "missing request header"})
+            return None
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            length = -1
+        if length < 0 or length > MAX_BODY:
+            self._json(413, {"error": "too large"})
+            return None
+        try:
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
+            text = body["text"]
+            if not isinstance(text, str):
+                raise ValueError
+        except (ValueError, KeyError, UnicodeDecodeError):
+            self._json(400, {"error": "bad request"})
+            return None
+        return text
+
+    # ---- routes
+
+    def do_GET(self):
+        icon = ICONS.get(self.path)
+        if icon:  # the logo is not secret, and browsers may ask for it without the password
+            try:
+                with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), icon[0]), "rb") as f:
+                    data = f.read()
+            except OSError:
+                self._json(404, {"error": "not found"})
+                return
+            self._send(200, data, icon[1], cache="max-age=86400")
+            return
+        if not self._authorized():
+            return
+        srv = self.server
+        if self.path in ("/", "/index.html"):
+            self._send(200, page(srv.config_path), "text/html; charset=utf-8",
+                       {"Content-Security-Policy": "default-src 'self'; script-src 'unsafe-inline'; "
+                                                   "style-src 'unsafe-inline'; connect-src 'self'"})
+        elif self.path == "/api/settings":
+            text, cfg, errors = load(srv.config_path, srv.platform)
+            self._json(200, {"text": text, "errors": errors, "path": srv.config_path})
+        elif self.path == "/api/defaults":
+            _, cfg, _ = load(srv.config_path, srv.platform)
+            self._json(200, {"text": defaults_for(cfg, srv.platform)})
+        else:
+            self._json(404, {"error": "not found"})
+
+    def do_POST(self):
+        if not self._authorized():
+            return
+        if self.path == "/api/restart":
+            if self.headers.get("X-Requested-With") != "lps-basic":
+                self._json(403, {"error": "missing request header"})
+                return
+            log.info("Restart asked from %s", self.address_string())
+            self._json(200, {"ok": True})
+            threading.Thread(target=self.server.restart, daemon=True).start()
+            return
+        text = self._read_text()
+        if text is None:
+            return
+        errors = []
+        config_mod.parse(text, self.server.platform, errors)
+        if self.path == "/api/check":
+            self._json(200, {"errors": errors})
+        elif self.path == "/api/save":
+            if errors:
+                self._json(422, {"errors": errors})
+                return
+            try:
+                with self.server.lock:
+                    save(self.server.config_path, text)
+            except OSError as ex:
+                self._json(500, {"error": "cannot save: %s" % ex})
+                return
+            log.info("Settings saved from %s", self.address_string())
+            self._json(200, {"ok": True})
+        else:
+            self._json(404, {"error": "not found"})
+
+
+def candidate_ports(cfg):
+    """[Web] port, then the next ones; never the ports of the built-in FTP server."""
+    result = []
+    for p in range(cfg.web_port, min(cfg.web_port + PORT_TRIES, 65535) + 1):
+        if cfg.builtin_ftp_server and (p == cfg.ftp_port or cfg.ftp_passive_first <= p <= cfg.ftp_passive_last):
+            continue
+        result.append(p)
+    return result
+
+
+def port_user(port):
+    """Name of the program listening on a TCP port (best effort, needs root), or ""."""
+    try:
+        out = subprocess.run(["ss", "-H", "-ltnp", "sport = :%d" % port], capture_output=True, text=True,
+                             timeout=3).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    m = re.search(r'users:\(\("([^"]+)"', out)
+    return m.group(1) if m else ""
+
+
+def open_server(path, platform, cfg, address=""):
+    """The server on the first free candidate port: (server, port). Raises OSError when none is free."""
+    last = None
+    for port in candidate_ports(cfg):
+        try:
+            return make_server(path, platform, port, address), port
+        except OSError as ex:
+            last = ex
+            if port == cfg.web_port:
+                who = port_user(port)
+                log.warning("Port %d is used by %s: trying the next ports.", port, who or "another program")
+    raise last or OSError("no port")
+
+
+def write_status(status, path=None):
+    path = path or STATUS_FILE
+    try:
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(status, f)
+        os.replace(tmp, path)
+    except OSError as ex:
+        log.debug("Cannot write %s: %s", path, ex)
+
+
+def read_status(path=None):
+    """What the service lps-basic-web wrote: {"state": "running", "port": n, "wanted": n} or
+    {"state": "error", "error": text, "wanted": n} or {"state": "off"}; None when not available."""
+    try:
+        with open(path or STATUS_FILE, "r", encoding="utf-8") as f:
+            st = json.load(f)
+        return st if isinstance(st, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def make_server(path, platform, port, address=""):
+    srv = ThreadingHTTPServer((address, port), Handler)
+    srv.daemon_threads = True
+    srv.config_path = path
+    srv.platform = platform
+    srv.last_good_password = ""
+    srv.lock = threading.Lock()
+    srv.restart = restart_player
+    return srv
+
+
+def restart_player():
+    """Restarts the program (service lps-basic): it shows the start screen again."""
+    time.sleep(0.5)  # the answer reaches the browser first
+    try:
+        r = subprocess.run(["systemctl", "restart", "lps-basic.service"], capture_output=True, text=True, timeout=30)
+        if r.returncode != 0:
+            log.error("Restart failed: %s", (r.stderr or r.stdout).strip())
+    except (OSError, subprocess.SubprocessError) as ex:
+        log.error("Restart failed: %s", ex)
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    logging.basicConfig(level=logging.INFO, format="%(levelname)-5s %(message)s", stream=sys.stdout)
+    platform = platform_name()
+    path = os.path.abspath(argv[0]) if argv else default_config_path(platform)
+    log.info("%s settings page. Settings: %s", NAME, path)
+    while True:
+        stamp = file_stamp(path)
+        _, cfg, _ = load(path, platform)
+        if not cfg.web_editor or not cfg.web_login_password():
+            log.info("Settings page off (%s).", "editor = false" if not cfg.web_editor else "no password")
+            write_status({"state": "off"})
+            while file_stamp(path) == stamp:
+                time.sleep(CHECK_S)
+            continue
+        try:
+            srv, got = open_server(path, platform, cfg)
+        except OSError as ex:
+            ports = candidate_ports(cfg)
+            if getattr(ex, "errno", None) == errno.EADDRINUSE:
+                error = "no free port from %d to %d (port %d is used by %s): choose another [Web] port" % (
+                    ports[0], ports[-1], cfg.web_port, port_user(cfg.web_port) or "another program")
+            else:
+                error = "port %d: %s" % (cfg.web_port, ex.strerror or ex)
+            log.error("Settings page not running: %s", error)
+            write_status({"state": "error", "error": error, "wanted": cfg.web_port})
+            time.sleep(10)
+            continue
+        srv.last_good_password = cfg.web_login_password()
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        log.info("Settings page on port %d.", got)
+        status = {"state": "running", "port": got, "wanted": cfg.web_port}
+        if got != cfg.web_port:
+            status["busy_by"] = port_user(cfg.web_port)
+        write_status(status)
+        port, editor = cfg.web_port, cfg.web_editor
+        while True:  # restart only when the port or the on/off setting changes
+            time.sleep(CHECK_S)
+            if file_stamp(path) != stamp:
+                stamp = file_stamp(path)
+                _, new, errors = load(path, platform)
+                if not errors and (new.web_port != port or new.web_editor != editor):
+                    break
+        srv.shutdown()
+        srv.server_close()
+
+
+# browser tab icon and home-screen icon (made from the logo by scripts/make-icons.ps1)
+ICONS = {
+    "/favicon.ico": ("favicon.ico", "image/x-icon"),
+    "/icon-180.png": ("icon-180.png", "image/png"),
+    "/apple-touch-icon.png": ("icon-180.png", "image/png"),
+}
+
+# The page is lpsbasic/settings.html (also used by the Windows edition). Placeholders: {{TITLE}}, {{PATH}},
+# {{KEPT}} (what Defaults keeps), {{SAVE_NOTE}}.
+PAGE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "settings.html")
+
+
+def page(path):
+    with open(PAGE_FILE, "r", encoding="utf-8") as f:
+        text = f.read()
+    return (text.replace("{{TITLE}}", "%s %s" % (NAME, VERSION)).replace("{{PATH}}", path)
+            .replace("{{KEPT}}", "Wi-Fi name, Wi-Fi password, country and page password are kept.")
+            .replace("{{SAVE_NOTE}}", " Wi-Fi changes may disconnect this phone."))
+
+
+
+if __name__ == "__main__":
+    sys.exit(main())

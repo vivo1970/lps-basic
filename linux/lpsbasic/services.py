@@ -61,7 +61,7 @@ class Services:
     def _try_start_ftp(self):
         c = self.cfg
         s = FtpService(c.server_address, c.ftp_port, c.ftp_user, c.ftp_password, c.ftp_passive_first,
-                       c.ftp_passive_last, c.source_folder, self.on_uploaded, self.add_event)
+                       c.ftp_passive_last, c.source_folder, self.on_uploaded, self.add_event, c.ftp_max_connections)
         try:
             s.start()
         except OSError as ex:
@@ -98,7 +98,7 @@ class Services:
 
     def _network_lines_and_problems(self):
         lines, problems = [], []
-        if not self.cfg.builtin_ap_wifi:
+        if not self.cfg.builtin_ap_wifi and self.cfg.wifi2_mode == "off":
             return lines, problems
         st = self.network_status()
         if st is None:
@@ -107,10 +107,13 @@ class Services:
             problems.append(msg)
             return lines, problems
         ap = st.get("ap") or {}
-        if ap.get("state") == "running":
+        w2 = st.get("wifi2") or {}
+        if not self.cfg.builtin_ap_wifi:
+            pass
+        elif ap.get("state") == "running":
             band = "2.4 GHz" if ap.get("band") == "2.4" else "5 GHz"
-            lines.append("Wi-Fi network for the camera:  %s   (%s, channel %s, %s)"
-                         % (ap.get("ssid", ""), band, ap.get("channel", ""), ap.get("interface", "")))
+            lines.append("Wi-Fi network for the camera:  %s   Password: %s   (%s, channel %s, %s)"
+                         % (ap.get("ssid", ""), self.cfg.ap_password, band, ap.get("channel", ""), ap.get("interface", "")))
             if ap.get("note"):
                 lines.append(ap["note"])
         else:
@@ -118,11 +121,15 @@ class Services:
             lines.append(msg)
             if ap.get("error"):
                 problems.append(msg)
+        self._wifi2_lines(w2, lines, problems)
         dhcp = st.get("dhcp") or {}
         if self.cfg.builtin_dhcp_server:
             if dhcp.get("state") == "running":
                 pool = dhcp.get("pool") or ["", ""]
-                lines.append("DHCP: gives the camera an address from %s to %s" % (pool[0], pool[1]))
+                pool2 = dhcp.get("pool2")
+                lines.append("DHCP server: gives the camera an address from %s to %s%s" % (
+                    pool[0], pool[1], "" if not pool2 else " (%s), from %s to %s (%s)" % (
+                        ap.get("ssid", ""), pool2[0], pool2[1], w2.get("ssid", ""))))
             elif dhcp.get("error"):
                 msg = "DHCP server not running: " + dhcp["error"]
                 lines.append(msg)
@@ -132,6 +139,30 @@ class Services:
             lines.append("Connected to the Wi-Fi: " + ",  ".join(
                 (cl.get("ip", "") + (" (%s)" % cl["name"] if cl.get("name") else "")) for cl in clients[:4]))
         return lines, problems
+
+    def _wifi2_lines(self, w2, lines, problems):
+        """[Second Wi-Fi] on the start screen."""
+        mode, state = self.cfg.wifi2_mode, w2.get("state")
+        if mode == "off" or w2.get("mode") != mode:
+            return
+        where = "   (%s)" % w2["interface"] if w2.get("interface") else ""
+        if state == "error":
+            msg = "Second Wi-Fi not running: " + w2.get("error", "")
+            lines.append(msg)
+            problems.append(msg)
+        elif mode == "access_point" and state == "running":
+            lines.append("Second Wi-Fi network for the camera:  %s   Password: %s   (2.4 GHz, channel %s, %s)"
+                         % (w2.get("ssid", ""), self.cfg.wifi2_password, w2.get("channel", ""), w2.get("interface", "")))
+        elif mode == "client" and state == "connected":
+            lines.append("Second Wi-Fi: connected to %s, address %s%s" % (w2.get("ssid", ""), w2.get("address", ""), where))
+        elif mode == "client" and state == "other":
+            msg = ("Second Wi-Fi: cannot join %s (check ssid and password in [Second Wi-Fi]); connected to %s "
+                   "instead%s" % (w2.get("ssid", ""), w2.get("other", ""), where))
+            lines.append(msg)
+            problems.append(msg)
+        else:
+            lines.append("Second Wi-Fi: %s %s...%s" % ("joining" if mode == "client" else "starting",
+                                                      w2.get("ssid", ""), where))
 
     # ---- start screen
 
@@ -150,8 +181,13 @@ class Services:
             if self.cfg.builtin_ftp_server:
                 if self._ftp is not None:
                     addrs = local_addresses(self.cfg.server_address)
+                    if self.cfg.wifi2_mode == "access_point" and self.cfg.server_address:
+                        # cameras on the second network use this device's address there
+                        addrs = ["%s (%s)" % (self.cfg.server_address, self.cfg.ap_ssid),
+                                 "%s (%s)" % (self.cfg.wifi2_address, self.cfg.wifi2_ssid)]
                     a = "  or  ".join(addrs) if addrs else "(no network)"
-                    lines.append("Camera FTP settings:  server %s   port %d   user %s" % (a, self.cfg.ftp_port, self.cfg.ftp_user))
+                    lines.append("Camera FTP settings:  server %s   port %d   user %s   password %s"
+                                 % (a, self.cfg.ftp_port, self.cfg.ftp_user, self.cfg.ftp_password))
                 else:
                     lines.append(self._ftp_status or "FTP server starting...")
             lines.extend(self._events)
@@ -164,10 +200,10 @@ def describe_socket_error(ex, port, address):
     code = getattr(ex, "errno", None)
     # on Windows sockets report the WSA codes
     if code in (errno.EADDRINUSE, getattr(errno, "WSAEADDRINUSE", -1)):
-        return "port %d is already used by another program (another FTP server? stop it or change [FTP] port)" % port
+        return "port %d is already used by another program (another FTP server? stop it or change [FTP server] port)" % port
     if code in (errno.EACCES, errno.EPERM, getattr(errno, "WSAEACCES", -1)):
         return ("port %d can only be used with administrator rights (ports below 1024): install with setup-pi.sh, "
-                "or use a port above 1023 in [FTP] port and in the camera" % port)
+                "or use a port above 1023 in [FTP server] port and in the camera" % port)
     if code in (errno.EADDRNOTAVAIL, getattr(errno, "WSAEADDRNOTAVAIL", -1)):
         return "this device has no address %s yet (Wi-Fi network not up, or fixed address not set)" % address
     return str(ex.strerror or ex)

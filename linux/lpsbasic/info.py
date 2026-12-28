@@ -5,6 +5,7 @@ import sys
 
 NAME = "Live Photo Show Basic"
 VERSION = "0.2.0"
+CONTACT = "info@andreavivoda.com"
 
 
 def is_raspberry_pi():

@@ -1,0 +1,232 @@
+import base64
+import http.client
+import json
+import os
+import shutil
+import socket
+import tempfile
+import threading
+import unittest
+
+from lpsbasic import config as C
+from lpsbasic import webedit
+from lpsbasic.default_ini import default_ini, set_value
+
+
+class WebEditorTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.path = os.path.join(self.dir, "lps-basic.ini")
+        text = set_value(default_ini("pi", "secret123", "DE"), "AccessPoint", "ssid", "My Show")
+        with open(self.path, "w", newline="\n") as f:
+            f.write(text)
+        self.srv = webedit.make_server(self.path, "pi", 0, "127.0.0.1")
+        self.port = self.srv.server_address[1]
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+
+    def tearDown(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def call(self, method, path, body=None, password="secret123", header=True):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        h = {}
+        if password is not None:
+            h["Authorization"] = "Basic " + base64.b64encode(("any:" + password).encode()).decode()
+        if body is not None:
+            h["Content-Type"] = "application/json"
+            if header:
+                h["X-Requested-With"] = "lps-basic"
+            body = json.dumps(body)
+        c.request(method, path, body=body, headers=h)
+        r = c.getresponse()
+        data = r.read()
+        c.close()
+        try:
+            return r.status, json.loads(data)
+        except ValueError:
+            return r.status, data.decode()
+
+    def file(self):
+        with open(self.path) as f:
+            return f.read()
+
+    def test_password_required(self):
+        self.assertEqual(self.call("GET", "/", password=None)[0], 401)
+        self.assertEqual(self.call("GET", "/api/settings", password="wrong-pass")[0], 401)
+        status, page = self.call("GET", "/")
+        self.assertEqual(status, 200)
+        self.assertIn("<textarea", page)
+
+    def test_restart_button(self):
+        asked = threading.Event()
+        self.srv.restart = asked.set
+        status, page = self.call("GET", "/")
+        self.assertIn('id="restart"', page)
+        self.assertIn('id="undo"', page)
+        self.assertNotIn("{{", page)                          # every placeholder filled
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        auth = {"Authorization": "Basic " + base64.b64encode(b"any:secret123").decode()}
+        c.request("POST", "/api/restart", headers=auth)      # without the page's header: refused
+        r = c.getresponse()
+        r.read()
+        self.assertEqual(r.status, 403)
+        self.assertFalse(asked.is_set())
+        c.request("POST", "/api/restart", headers=dict(auth, **{"X-Requested-With": "lps-basic"}))
+        r = c.getresponse()
+        r.read()
+        c.close()
+        self.assertEqual(r.status, 200)
+        self.assertTrue(asked.wait(5))
+        self.assertEqual(self.call("POST", "/api/restart", {}, password="wrong-pass")[0], 401)
+
+    def test_logo_in_the_browser_tab(self):
+        status, page = self.call("GET", "/")
+        self.assertIn('<link rel="icon" href="/favicon.ico"', page)
+        self.assertIn('<link rel="apple-touch-icon" href="/icon-180.png">', page)
+        for path, ctype, magic in (("/favicon.ico", "image/x-icon", b"\x00\x00\x01\x00"),
+                                   ("/icon-180.png", "image/png", b"\x89PNG"),
+                                   ("/apple-touch-icon.png", "image/png", b"\x89PNG")):
+            c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+            c.request("GET", path)                      # no password: the logo is not secret
+            r = c.getresponse()
+            data = r.read()
+            c.close()
+            self.assertEqual((r.status, r.getheader("Content-Type")), (200, ctype), path)
+            self.assertTrue(data.startswith(magic), path)
+            self.assertIn("max-age", r.getheader("Cache-Control"))
+
+    def test_load_check_save(self):
+        status, body = self.call("GET", "/api/settings")
+        self.assertEqual((status, body["errors"]), (200, []))
+        good = body["text"].replace("type = FADE", "type = CUT")
+        bad = body["text"].replace("type = FADE", "tipe = FADE")
+        self.assertIn("did you mean type?", self.call("POST", "/api/check", {"text": bad})[1]["errors"][0])
+        status, body = self.call("POST", "/api/save", {"text": bad})
+        self.assertEqual(status, 422)
+        self.assertNotIn("tipe", self.file())  # a file with errors is never saved
+        self.assertEqual(self.call("POST", "/api/save", {"text": good})[0], 200)
+        self.assertIn("type = CUT", self.file())
+        self.assertTrue(os.path.exists(self.path + ".previous"))
+
+    def test_post_needs_request_header(self):
+        self.assertEqual(self.call("POST", "/api/save", {"text": "x"}, header=False)[0], 403)
+
+    def test_defaults_keep_wifi_and_country(self):
+        status, body = self.call("GET", "/api/defaults")
+        errors = []
+        cfg = C.parse(body["text"], "pi", errors)
+        self.assertEqual(errors, [])
+        self.assertEqual((cfg.ap_ssid, cfg.ap_password, cfg.ap_country), ("My Show", "secret123", "DE"))
+
+    def test_page_password_follows_the_file(self):
+        text = set_value(self.file(), "Web", "password", "page-pass-1")
+        self.assertEqual(self.call("POST", "/api/save", {"text": text})[0], 200)
+        self.assertEqual(self.call("GET", "/api/settings")[0], 401)
+        self.assertEqual(self.call("GET", "/api/settings", password="page-pass-1")[0], 200)
+
+    def test_broken_file_keeps_last_good_password(self):
+        self.call("GET", "/api/settings")  # remembers the password
+        with open(self.path, "w") as f:
+            f.write("[Services]\nap_wifi = builtin\n[AccessPoint]\npassword = x\n")
+        status, body = self.call("GET", "/api/settings")
+        self.assertEqual(status, 200)
+        self.assertTrue(body["errors"])
+
+
+class SetValueTest(unittest.TestCase):
+    def test_set_value(self):
+        t = "[A]\nx = 1\n; y = old\n[B]\ny = 2\n"
+        self.assertEqual(set_value(t, "A", "x", "9"), "[A]\nx = 9\n; y = old\n[B]\ny = 2\n")
+        self.assertEqual(set_value(t, "A", "y", "5"), "[A]\nx = 1\n; y = old\ny = 5\n[B]\ny = 2\n")
+        self.assertEqual(set_value(t, "C", "z", "3"), t + "\n[C]\nz = 3\n")
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class WebPortTest(unittest.TestCase):
+    """[Web] port used by another program: the next free port, shown on the start screen."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.path = os.path.join(self.dir, "lps-basic.ini")
+        with open(self.path, "w", newline="\n") as f:
+            f.write(default_ini("pi", "secret123", "DE"))
+        self.busy = socket.socket()
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):    # Windows: as a real program holding the port
+            self.busy.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        self.busy.bind(("", 0))
+        self.busy.listen(1)
+        self.cfg = C.Config()
+        self.cfg.web_port = self.busy.getsockname()[1]
+        self.old_status = webedit.STATUS_FILE
+        webedit.STATUS_FILE = os.path.join(self.dir, "status.json")
+
+    def tearDown(self):
+        webedit.STATUS_FILE = self.old_status
+        self.busy.close()
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def test_next_free_port_skipping_the_ftp_ports(self):
+        self.cfg.builtin_ftp_server = True
+        self.cfg.ftp_port = self.cfg.web_port + 1
+        self.assertNotIn(self.cfg.ftp_port, webedit.candidate_ports(self.cfg))
+        srv, port = webedit.open_server(self.path, "pi", self.cfg, "")
+        try:
+            self.assertGreater(port, self.cfg.web_port + 1)
+            self.assertEqual(srv.server_address[1], port)
+        finally:
+            srv.server_close()
+
+    def test_no_free_port(self):
+        old = webedit.PORT_TRIES
+        webedit.PORT_TRIES = 0
+        try:
+            with self.assertRaises(OSError):
+                webedit.open_server(self.path, "pi", self.cfg, "")
+        finally:
+            webedit.PORT_TRIES = old
+
+    def test_start_screen_line(self):
+        from unittest import mock
+        from lpsbasic.app import Session
+        s = Session.__new__(Session)
+        s.cfg = C.Config()
+        s.cfg.ap_password, s.cfg.server_address = "secret123", "192.168.50.1"
+        none = mock.patch("lpsbasic.services.local_addresses", lambda configured: [configured] if configured else [])
+        with none:
+            self.assertEqual(s._web_line(), "Settings in the browser:  http://192.168.50.1   (Password: the Wi-Fi password)")
+            webedit.write_status({"state": "running", "port": 81, "wanted": 80, "busy_by": "lighttpd"})
+            self.assertEqual(s._web_line(), "Settings in the browser:  http://192.168.50.1:81   (Password: the Wi-Fi "
+                                            "password)   (port 80 is used by lighttpd)")
+            self.assertIn("(http://192.168.50.1:81)",
+                          s._how_to_edit.__func__(type("S", (), {"cfg": s.cfg, "platform": "pi"})()))
+            webedit.write_status({"state": "error", "error": "no free port from 80 to 100", "wanted": 80})
+            self.assertEqual(s._web_line(), "Settings page in the browser not running: no free port from 80 to 100")
+            webedit.write_status({"state": "running", "port": 81, "wanted": 80})   # written for the older file
+            s.cfg.web_port = 8080
+            self.assertEqual(s._web_line(), "Settings in the browser:  http://192.168.50.1:8080   (Password: the Wi-Fi password)")
+
+    def test_start_screen_addresses_on_other_networks(self):
+        """Phones on the home network reach the Pi at its home address, not at the address of its own Wi-Fi."""
+        from unittest import mock
+        from lpsbasic.app import Session
+        from lpsbasic import qr
+        s = Session.__new__(Session)
+        s.platform = "pi"
+        s.cfg = C.Config()
+        s.cfg.ap_password, s.cfg.server_address, s.cfg.builtin_ap_wifi = "secret123", "192.168.50.1", True
+        found = ["192.168.1.206", "192.168.50.1", "192.168.1.219", "10.0.0.5"]
+        with mock.patch("lpsbasic.services.local_addresses", lambda configured: [configured] if configured else found):
+            self.assertEqual(s._web_line(), "Settings in the browser:  http://192.168.50.1  (Wi-Fi LPS-Basic)  or  "
+                             "http://192.168.1.206  or  http://192.168.1.219   (Password: the Wi-Fi password)")
+            codes = s._web_qr()
+            self.assertEqual([c for _, c in codes], ["Settings - Wi-Fi LPS-Basic", "Settings - 192.168.1.206"])
+            self.assertEqual(codes[1][0], qr.encode("http://192.168.1.206"))
+            self.assertIn("(http://192.168.50.1  or  http://192.168.1.206  or  http://192.168.1.219)",
+                          s._how_to_edit.__func__(type("S", (), {"cfg": s.cfg, "platform": "pi"})()))
+        with mock.patch("lpsbasic.services.local_addresses", lambda configured: [configured] if configured else []):
+            self.assertEqual([c for _, c in s._web_qr()], ["Settings - Wi-Fi LPS-Basic"])

@@ -87,6 +87,30 @@ class FtpTest(unittest.TestCase):
             f.login("camera", "wrong")
         f.close()
 
+    def test_connection_limit(self):
+        self.srv.stop()
+        self.srv = FtpService("127.0.0.1", self.port, "camera", "pw", 51000, 51050, self.dir, None,
+                              self.events.append, max_connections=2)
+        self.srv.start()
+        a, b = self.client(), self.client()
+        a.storbinary("STOR one.jpg", io.BytesIO(b"1" * 100))   # data connections do not count
+        c = ftplib.FTP()
+        with self.assertRaises(ftplib.error_temp) as ctx:
+            c.connect("127.0.0.1", self.port, timeout=10)
+        self.assertIn("421", str(ctx.exception))
+        c.close()
+        self.assertTrue(any("refused: already 2 connected" in e for e in self.events))
+        b.quit()
+        for _ in range(50):                                      # the server notices the QUIT
+            try:
+                d = self.client()
+                break
+            except ftplib.error_temp:
+                time.sleep(0.05)
+        d.storbinary("STOR two.jpg", io.BytesIO(b"2" * 100))
+        d.quit()
+        a.quit()
+
     def test_port_in_use(self):
         other = FtpService("127.0.0.1", self.port, "u", "p", 51100, 51110, self.dir, None, None)
         with self.assertRaises(OSError) as ctx:
@@ -128,11 +152,43 @@ class ServicesStatusTest(unittest.TestCase):
             time.sleep(0.1)
         lines = "\n".join(s.status_lines())
         s.stop()
-        self.assertIn("Wi-Fi network for the camera:  LPS-Basic   (5 GHz, channel 36, wlan1)", lines)
-        self.assertIn("DHCP: gives the camera an address from 192.168.50.100 to 192.168.50.199", lines)
+        self.assertIn("Wi-Fi network for the camera:  LPS-Basic   Password: secret123   (5 GHz, channel 36, wlan1)", lines)
+        self.assertIn("DHCP server: gives the camera an address from 192.168.50.100 to 192.168.50.199", lines)
         self.assertIn("Connected to the Wi-Fi: 192.168.50.123 (EOS-R6)", lines)
-        self.assertIn("Camera FTP settings:  server 127.0.0.1   port %d   user camera" % self.cfg.ftp_port, lines)
+        self.assertIn("Camera FTP settings:  server 127.0.0.1   port %d   user camera   password camera" % self.cfg.ftp_port, lines)
         self.assertEqual(s.problems(), [])
+
+    def _lines(self, status):
+        with open(self.status, "w") as f:
+            json.dump(status, f)
+        s = Services(self.cfg, status_file=self.status)
+        lines, problems = s._network_lines_and_problems()
+        return "\n".join(lines), problems
+
+    def test_second_wifi_lines(self):
+        ap = {"state": "running", "interface": "wlan1", "ssid": "LPS-Basic", "band": "5", "channel": 36}
+        self.cfg.wifi2_mode, self.cfg.wifi2_ssid = "client", "Home"
+        lines, problems = self._lines({"ap": ap, "wifi2": {"mode": "client", "state": "connected", "ssid": "Home",
+                                                           "interface": "wlan0", "address": "192.168.1.219"}})
+        self.assertIn("Second Wi-Fi: connected to Home, address 192.168.1.219   (wlan0)", lines)
+        self.assertEqual(problems, [])
+        lines, problems = self._lines({"ap": ap, "wifi2": {"mode": "client", "state": "other", "ssid": "Home",
+                                                           "interface": "wlan0", "other": "preconfigured"}})
+        self.assertIn("cannot join Home (check ssid and password in [Second Wi-Fi]); connected to preconfigured", lines)
+        self.assertEqual(len(problems), 1)
+        self.cfg.wifi2_mode, self.cfg.wifi2_ssid, self.cfg.wifi2_password = "access_point", "LPS-2G", "other1234"
+        lines, problems = self._lines({
+            "ap": ap, "wifi2": {"mode": "access_point", "state": "running", "ssid": "LPS-2G", "interface": "wlan0",
+                                "channel": 1},
+            "dhcp": {"state": "running", "pool": ["192.168.50.100", "192.168.50.199"],
+                     "pool2": ["192.168.51.100", "192.168.51.199"]}})
+        self.assertIn("Second Wi-Fi network for the camera:  LPS-2G   Password: other1234   (2.4 GHz, channel 1, wlan0)",
+                      lines)
+        self.assertIn("from 192.168.50.100 to 192.168.50.199 (LPS-Basic), from 192.168.51.100 to 192.168.51.199 "
+                      "(LPS-2G)", lines)
+        lines, problems = self._lines({"ap": ap, "wifi2": {"mode": "access_point", "state": "error",
+                                                           "error": "no second Wi-Fi adapter"}})
+        self.assertEqual(problems, ["Second Wi-Fi not running: no second Wi-Fi adapter"])
 
     def test_network_error_is_a_problem(self):
         with open(self.status, "w") as f:
@@ -164,11 +220,60 @@ class NetsetupTest(unittest.TestCase):
     def test_dnsmasq(self):
         cfg, _ = self.pi_cfg()
         conf = netsetup.dnsmasq_conf("wlan1", cfg, "/tmp/leases")
-        for line in ("interface=wlan1", "port=0", "dhcp-range=192.168.50.100,192.168.50.199,255.255.255.0,720m",
-                     "dhcp-option=option:router,192.168.50.1", "dhcp-leasefile=/tmp/leases"):
+        for line in ("interface=wlan1", "port=0", "dhcp-range=set:ap1,192.168.50.100,192.168.50.199,255.255.255.0,720m",
+                     "dhcp-option=tag:ap1,option:router,192.168.50.1", "dhcp-leasefile=/tmp/leases"):
             self.assertIn(line + "\n", conf)
+        self.assertNotIn("ap2", conf)
         cfg.dhcp_router = "none"
-        self.assertIn("dhcp-option=option:router\n", netsetup.dnsmasq_conf("wlan1", cfg))
+        self.assertIn("dhcp-option=tag:ap1,option:router\n", netsetup.dnsmasq_conf("wlan1", cfg))
+
+    def wifi2_cfg(self, **values):
+        from lpsbasic.default_ini import set_value
+        text = default_ini("pi", "secret123")
+        for k, v in values.items():
+            text = set_value(text, "Second Wi-Fi", k, v)
+        errors = []
+        cfg = C.parse(text, "pi", errors)
+        self.assertEqual(errors, [])
+        return cfg
+
+    def test_dnsmasq_with_second_access_point(self):
+        cfg = self.wifi2_cfg(mode="access_point", ssid="LPS-2G", password="other1234")
+        conf = netsetup.dnsmasq_conf("wlan1", cfg, "/tmp/leases", second_iface="wlan0")
+        for line in ("interface=wlan1", "interface=wlan0",
+                     "dhcp-range=set:ap2,192.168.51.100,192.168.51.199,255.255.255.0,720m",
+                     "dhcp-option=tag:ap2,option:router,192.168.51.1"):
+            self.assertIn(line + "\n", conf)
+        g = netsetup.hostapd_conf("wlan0", cfg, "2.4", cfg.wifi2_channel, ssid=cfg.wifi2_ssid, password=cfg.wifi2_password)
+        self.assertIn("ssid=LPS-2G\n", g)
+        self.assertIn("wpa_passphrase=other1234\n", g)
+        self.assertIn("channel=1\n", g)
+
+    def test_second_interface(self):
+        both = [("wlan1", True), ("wlan0", False)]
+        self.assertEqual(netsetup.choose_second_interface("auto", both, "wlan1"), ("wlan0", None))
+        self.assertEqual(netsetup.choose_second_interface("auto", both, None), ("wlan0", None))   # built-in first
+        self.assertEqual(netsetup.choose_second_interface("auto", both, "wlan0"), ("wlan1", None))
+        name, problem = netsetup.choose_second_interface("auto", [("wlan0", False)], "wlan0")
+        self.assertIsNone(name)
+        self.assertIn("no second Wi-Fi adapter", problem)
+        self.assertIn("already used by [AccessPoint]", netsetup.choose_second_interface("wlan1", both, "wlan1")[1])
+        self.assertIn("not found", netsetup.choose_second_interface("wlan5", both, "wlan1")[1])
+
+    def test_client_keyfile(self):
+        text = netsetup.client_keyfile("wlan0", "Home Net", "pass\\word1")
+        for line in ("id=lps-basic-client", "interface-name=wlan0", "ssid=Home Net", "key-mgmt=wpa-psk",
+                     "psk=pass\\\\word1", "method=auto", "autoconnect-priority=100"):
+            self.assertIn(line + "\n", text)
+        self.assertEqual(text, netsetup.client_keyfile("wlan0", "Home Net", "pass\\word1"))   # same uuid: no churn
+        self.assertNotIn("wifi-security", netsetup.client_keyfile("wlan0", "Cafe", ""))
+        self.assertIn("ssid=\\s lead\n", netsetup.client_keyfile("wlan0", "  lead", ""))
+
+    def test_device_show(self):
+        self.assertEqual(netsetup.parse_device_show("100 (connected)\nlps-basic-client\n192.168.1.219/24\n"),
+                         (100, "lps-basic-client", "192.168.1.219"))
+        self.assertEqual(netsetup.parse_device_show("30 (disconnected)\n\n"), (30, "", ""))
+        self.assertEqual(netsetup.parse_device_show(""), (0, "", ""))
 
     def test_radio_plan_falls_back_to_2_4(self):
         cfg, _ = self.pi_cfg()

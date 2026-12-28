@@ -6,6 +6,8 @@ Remembers line numbers and reports malformed lines, settings outside a section, 
 """
 
 _INVALID = "\0invalid"
+# sections renamed after 0.1.0: files written by older versions keep working
+OLD_SECTION_NAMES = {"ftp": "FTP server", "dhcp": "DHCP server"}
 
 
 class IniFile:
@@ -18,6 +20,14 @@ class IniFile:
         self._used = set()
         self._known = {}         # section(lower) -> (name as asked, [keys as asked])
         self._problems = []      # (line, text)
+
+    def entries(self):
+        """(section, key, value) of every setting, in file order (sections under their current names)."""
+        result = []
+        for ident, _ in sorted(self._key_lines.items(), key=lambda kv: kv[1]):
+            sec, _, key = ident.rpartition(".")
+            result.append((self._section_names.get(sec, sec), self._key_names[ident], self._data[sec][key]))
+        return result
 
     @staticmethod
     def parse(text):
@@ -37,6 +47,7 @@ class IniFile:
                     section = _INVALID
                     continue
                 section = line[1:-1].strip()
+                section = OLD_SECTION_NAMES.get(section.lower(), section)
                 low = section.lower()
                 if low in ini._section_lines:
                     ini._problems.append((no, "section [%s] appears again (first on line %d); keep one."

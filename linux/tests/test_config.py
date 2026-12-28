@@ -84,7 +84,7 @@ class ValuesTest(unittest.TestCase):
     def test_wrong_values(self):
         text = MIN + ("[Display]\nfullscreen = maybe\nmonitor = 0\nbackground_color = red\nscreen_rotation = 45\n"
                       "[Source]\npoll_interval_seconds = abc\nlatest_by = newest\n"
-                      "[FTP]\nport = 50050\npassive_ports = 50000-49000\nuser = a b\n")
+                      "[FTP server]\nport = 50050\npassive_ports = 50000-49000\nuser = a b\n")
         _, errors = check(text)
         joined = "\n".join(errors)
         for expected in ("fullscreen = 'maybe' must be true or false",
@@ -98,8 +98,8 @@ class ValuesTest(unittest.TestCase):
             self.assertIn(expected, joined)
 
     def test_port_inside_passive_range(self):
-        _, errors = check(MIN + "[FTP]\nport = 50010\n")
-        self.assertEqual(errors, ["Line 4: [FTP] port = 50010 is inside passive_ports 50000-50100."])
+        _, errors = check(MIN + "[FTP server]\nport = 50010\n")
+        self.assertEqual(errors, ["Line 4: [FTP server] port = 50010 is inside passive_ports 50000-50100."])
 
     def test_colors(self):
         self.assertEqual(C.parse_color("#102030"), (16, 32, 48))
@@ -171,9 +171,92 @@ class PlatformTest(unittest.TestCase):
         _, errors = check(base + "password = sécret123\n", "pi")
         self.assertIn("no accented letters", errors[0])
 
+    def test_web_settings(self):
+        base = ("[Services]\nap_wifi = builtin\ndhcp_server = builtin\nftp_server = builtin\n[AccessPoint]\n"
+                "password = secret123\n[Web]\n")
+        cfg, errors = check(base, "pi")
+        self.assertEqual(errors, [])
+        self.assertTrue(cfg.web_editor)
+        self.assertEqual((cfg.web_port, cfg.web_login_password()), (80, "secret123"))
+        cfg, errors = check(base + "password = other-pass\nport = 8080\n", "pi")
+        self.assertEqual(errors, [])
+        self.assertEqual((cfg.web_port, cfg.web_login_password()), (8080, "other-pass"))
+        _, errors = check(base + "password = short\n", "pi")
+        self.assertIn("[Web] password must be 8 to 63 characters", errors[0])
+        _, errors = check(base + "port = 21\n", "pi")
+        self.assertIn("[Web] port = 21 is already used by the FTP server", errors[0])
+        _, errors = check(base + "port = 50050\n", "pi")
+        self.assertIn("[Web] port = 50050 is already used by the FTP server", errors[0])
+        cfg, errors = check(MIN + "[Web]\neditor = false\nport = 21\n", "linux")
+        self.assertEqual(errors, [])  # known names everywhere; only checked on the Pi
+        cfg, errors = check("[Services]\nftp_server = builtin\n", "pi")
+        self.assertEqual((errors, cfg.web_login_password()), ([], ""))  # no password: page off, not an error
+
+    def test_ftp_max_connections(self):
+        cfg, errors = check(MIN)
+        self.assertEqual((errors, cfg.ftp_max_connections), ([], 8))
+        cfg, errors = check(MIN + "[FTP server]\nmax_connections = 1\n")
+        self.assertEqual((errors, cfg.ftp_max_connections), ([], 1))
+        _, errors = check(MIN + "[FTP server]\nmax_connections = 0\n")
+        self.assertIn("[FTP server] max_connections = 0 must be between 1 and 50", errors[0])
+
+    def test_remote_ftp_folder(self):
+        ext = "[Services]\nftp_server = external\n[Source]\n"
+        cfg, errors = check(ext + "folder = ftp://192.168.1.10\nremote_user = vivo\nremote_password = p w:@x\n")
+        self.assertEqual(errors, [])
+        self.assertTrue(cfg.remote_source)
+        self.assertEqual((cfg.remote_host, cfg.remote_port, cfg.remote_path), ("192.168.1.10", 21, "/"))
+        self.assertEqual((cfg.remote_user, cfg.remote_password), ("vivo", "p w:@x"))
+        self.assertEqual(cfg.source_folder, "ftp://192.168.1.10")
+        cfg, errors = check(ext + "folder = FTP://nas.local:2121/Camera/Z8/\n")
+        self.assertEqual(errors, [])
+        self.assertEqual((cfg.remote_host, cfg.remote_port, cfg.remote_path, cfg.remote_user),
+                         ("nas.local", 2121, "/Camera/Z8", ""))
+        cfg, errors = check(ext + "folder = /home/me/photos\n")
+        self.assertEqual(errors, [])
+        self.assertFalse(cfg.remote_source)
+        for bad, text in (("sftp://nas/x", "only ftp:// addresses"), ("ftp://vivo:pw@192.168.1.10/", "remote_user"),
+                          ("ftp://192.168.1.10:99999/", "port after ':'"), ("ftp://192.168.1.300/", "not a valid IPv4"),
+                          ("ftp:///photos", "write the FTP server's address")):
+            cfg, errors = check(ext + "folder = %s\n" % bad)
+            self.assertEqual(len(errors), 1, bad)
+            self.assertIn(text, errors[0])
+            self.assertTrue(errors[0].startswith("Line 4: [Source] folder"), errors[0])
+            self.assertFalse(cfg.remote_source)
+        _, errors = check("[Services]\nftp_server = builtin\n[Source]\nfolder = ftp://192.168.1.10/\n")
+        self.assertIn("needs ftp_server = external", errors[0])
+        _, errors = check(ext + "folder = ftp://192.168.1.10/\nremote_user = two words\n")
+        self.assertIn("[Source] remote_user must be one word", errors[0])
+
+    def test_old_section_names_still_work(self):
+        cfg, errors = check(MIN + "[FTP]\nport = 2121\nmax_connections = 3\n[DHCP]\nlease_minutes = 60\n")
+        self.assertEqual(errors, [])
+        self.assertEqual((cfg.ftp_port, cfg.ftp_max_connections, cfg.dhcp_lease_minutes), (2121, 3, 60))
+        _, errors = check(MIN + "[FTP]\nport = 0\n")
+        self.assertEqual(errors, ["Line 4: [FTP server] port = 0 must be between 1 and 65535."])
+
+    def test_upgrade_keeps_values_and_adds_new_settings(self):
+        from lpsbasic.default_ini import set_value, upgrade
+        old = default_ini("pi", "secret123", "DE").replace("[FTP server]", "[FTP]").replace("[DHCP server]", "[DHCP]")
+        old = "\n".join(l for l in old.split("\n") if not l.startswith(("max_connections", "remote_", "; Case 3")))
+        old = set_value(set_value(old, "AccessPoint", "ssid", "MyNet"), "FTP", "password", '" two words "')
+        old += "\n[NTP]\nport = 123\n"
+        new = upgrade(old, "pi")
+        cfg, errors = check(new, "pi")
+        self.assertEqual(errors, [])
+        self.assertEqual((cfg.ap_ssid, cfg.ap_password, cfg.ap_country, cfg.ftp_password),
+                         ("MyNet", "secret123", "DE", " two words "))
+        self.assertIn("[FTP server]", new)
+        self.assertNotIn("[FTP]", new)
+        self.assertIn("max_connections = 8", new)
+        self.assertIn("remote_user =", new)
+        self.assertIn("[NTP]\nport = 123", new)                 # unknown to the template: kept
+        self.assertEqual(upgrade(new, "pi"), new)               # nothing more to do
+        self.assertEqual(upgrade(default_ini("linux"), "linux"), default_ini("linux"))
+
     def test_dhcp_pool_rules(self):
         base = ("[Services]\nap_wifi = builtin\ndhcp_server = builtin\nftp_server = builtin\n[AccessPoint]\n"
-                "password = secret123\n[Network]\nserver_address = 10.1.2.1\n[DHCP]\n")
+                "password = secret123\n[Network]\nserver_address = 10.1.2.1\n[DHCP server]\n")
         cfg, errors = check(base, "pi")
         self.assertEqual(errors, [])
         self.assertEqual(cfg.dhcp_pool(), ("10.1.2.100", "10.1.2.199"))
@@ -187,6 +270,60 @@ class PlatformTest(unittest.TestCase):
         self.assertIn("the last number must be 1 to 254", errors[0])
         _, errors = check(base.replace("10.1.2.1", "10.1.2"), "pi")
         self.assertIn("is not an IPv4 address", errors[0])
+
+
+class SecondWifiTest(unittest.TestCase):
+    def parse(self, platform="pi", **values):
+        from lpsbasic.default_ini import set_value
+        text = default_ini(platform, "secret123")
+        if platform != "pi":
+            text += "\n[Second Wi-Fi]\n"
+        for k, v in values.items():
+            text = set_value(text, "Second Wi-Fi", k, v)
+        errors = []
+        return C.parse(text, platform, errors), errors
+
+    def test_default_is_off(self):
+        cfg, errors = self.parse()
+        self.assertEqual((cfg.wifi2_mode, errors), ("off", []))
+
+    def test_client(self):
+        cfg, errors = self.parse(mode="client", ssid="Home Wi-Fi", password="home-pass-1")
+        self.assertEqual(errors, [])
+        self.assertEqual((cfg.wifi2_mode, cfg.wifi2_ssid, cfg.wifi2_password), ("client", "Home Wi-Fi", "home-pass-1"))
+        self.assertEqual(self.parse(mode="client", ssid="Cafe")[1], [])            # open network
+        self.assertIn("ssid is required", self.parse(mode="client")[1][0])
+        self.assertIn("8 to 63", self.parse(mode="client", ssid="Home", password="short")[1][0])
+        self.assertIn("network of [AccessPoint] itself", self.parse(mode="client", ssid="LPS-Basic")[1][0])
+
+    def test_access_point(self):
+        cfg, errors = self.parse(mode="access_point", ssid="LPS-2G", password="other1234")
+        self.assertEqual(errors, [])
+        self.assertEqual((cfg.wifi2_address, cfg.wifi2_channel, cfg.wifi2_pool()),
+                         ("192.168.51.1", 1, ("192.168.51.100", "192.168.51.199")))
+        self.assertIn("password is required", self.parse(mode="access_point", ssid="LPS-2G")[1][0])
+        self.assertIn("already the name of [AccessPoint]",
+                      self.parse(mode="access_point", ssid="LPS-Basic", password="other1234")[1][0])
+        self.assertIn("1 to 13", self.parse(mode="access_point", ssid="X", password="other1234", channel="36")[1][0])
+        self.assertIn("same network", self.parse(mode="access_point", ssid="X", password="other1234",
+                                                 address="192.168.50.7")[1][0])
+        self.assertIn("100 - 199", self.parse(mode="access_point", ssid="X", password="other1234",
+                                              address="192.168.60.150")[1][0])
+        self.assertEqual(self.parse(mode="access_point", ssid="X", password="other1234", channel="6")[0].wifi2_channel, 6)
+
+    def test_access_point_channel_away_from_2_4_ghz_network(self):
+        from lpsbasic.default_ini import set_value
+        text = set_value(set_value(default_ini("pi", "secret123"), "AccessPoint", "band", "2.4"), "AccessPoint", "channel", "")
+        for k, v in (("mode", "access_point"), ("ssid", "X"), ("password", "other1234")):
+            text = set_value(text, "Second Wi-Fi", k, v)
+        errors = []
+        cfg = C.parse(text, "pi", errors)
+        self.assertEqual((errors, cfg.ap_channel, cfg.wifi2_channel), ([], 6, 11))
+
+    def test_only_on_the_pi(self):
+        cfg, errors = self.parse("linux", mode="client", ssid="Home")
+        self.assertIn("only available on the Raspberry Pi", errors[0])
+        self.assertEqual(self.parse("linux", mode="off")[1], [])
 
 
 if __name__ == "__main__":

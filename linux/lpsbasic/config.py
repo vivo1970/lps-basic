@@ -17,12 +17,19 @@ SUPPORTED_EXTENSIONS = ["jpg", "jpeg"]
 HEIC_EXTENSIONS = ["heic", "heif", "hif"]
 CHANNELS_5GHZ = [36, 40, 44, 48]
 DEFAULT_AP_ADDRESS = "192.168.50.1"
+DEFAULT_WIFI2_ADDRESS = "192.168.51.1"
+WIFI2_SECTION = "Second Wi-Fi"
 
 
 class Config:
     def __init__(self):
         # [Source]
-        self.source_folder = ""
+        self.source_folder = ""             # a local folder, or ftp://host[:port]/path (see remote_*)
+        self.remote_host = ""               # folder = ftp://...: photos are downloaded from that FTP server
+        self.remote_port = 21
+        self.remote_path = "/"
+        self.remote_user = ""               # empty = anonymous
+        self.remote_password = ""
         self.include_subfolders = False
         self.extensions = list(SUPPORTED_EXTENSIONS)
         self.poll_interval_seconds = 2.0
@@ -63,24 +70,50 @@ class Config:
         self.ap_band = "5"                  # "5" or "2.4"
         self.ap_channel = 36
         self.ap_country = "IT"
+        # [Second Wi-Fi] (Raspberry Pi): the Wi-Fi adapter that [AccessPoint] does not use
+        self.wifi2_mode = "off"             # off (left to the system), client, access_point
+        self.wifi2_interface = "auto"
+        self.wifi2_ssid = ""
+        self.wifi2_password = ""
+        self.wifi2_channel = 1              # access_point: 2.4 GHz channel
+        self.wifi2_address = ""             # access_point: this device's address on that network
         # [Network]
         self.server_address = ""
-        # [FTP]
+        # [FTP server]
         self.ftp_port = 21
         self.ftp_user = "camera"
         self.ftp_password = "camera"
         self.ftp_passive_first = 50000
         self.ftp_passive_last = 50100
-        # [DHCP]
+        self.ftp_max_connections = 8
+        # [DHCP server]
         self.dhcp_pool_start = ""
         self.dhcp_pool_end = ""
         self.dhcp_lease_minutes = 720
         self.dhcp_router = "self"           # self, none, or an IPv4 address
+        # [Web] (Raspberry Pi: settings editor in the browser)
+        self.web_editor = True
+        self.web_port = 80
+        self.web_password = ""              # empty = the Wi-Fi password of [AccessPoint]
         # [Logging]
         self.log_file = True
         self.log_level = 2                  # 0 error, 1 warn, 2 info
 
     # ---- derived values
+
+    @property
+    def remote_source(self):
+        """True when the photos are downloaded from another FTP server (folder = ftp://...)."""
+        return bool(self.remote_host)
+
+    def web_login_password(self):
+        """Password of the settings page: [Web] password, otherwise the Wi-Fi password."""
+        return self.web_password or self.ap_password
+
+    def wifi2_pool(self):
+        """(first, last) addresses given to cameras on the second Wi-Fi network: .100 - .199."""
+        net = self.wifi2_address.rsplit(".", 1)[0]
+        return net + ".100", net + ".199"
 
     def dhcp_pool(self):
         """(first, last) addresses given to the camera; default .100 - .199 of server_address's /24 network."""
@@ -108,7 +141,21 @@ def parse(text, platform, errors):
     where = platform_label(platform)
 
     # ---- Source
-    c.source_folder = _expand(ini.get("Source", "folder") or "")
+    folder = (ini.get("Source", "folder") or "").strip()
+    if re.match(r"^[a-z][a-z0-9+.-]*://", folder, re.I):
+        c.source_folder = folder
+        _parse_remote(folder, c, ck)
+    else:
+        c.source_folder = _expand(folder)
+    ru = ini.get("Source", "remote_user")
+    if ru is not None:
+        if " " in ru.strip():
+            ck.add("Source", "remote_user", "must be one word without spaces.")
+        else:
+            c.remote_user = ru.strip()
+    rp = ini.get("Source", "remote_password")
+    if rp is not None:
+        c.remote_password = rp
     c.include_subfolders = ck.bool("Source", "include_subfolders", c.include_subfolders)
     ext = ini.get("Source", "extensions")
     if ext is not None:
@@ -275,18 +322,20 @@ def parse(text, platform, errors):
     if not c.server_address and c.builtin_ap_wifi:
         c.server_address = DEFAULT_AP_ADDRESS
 
+    _parse_wifi2(ini, ck, c, platform)
+
     # ---- FTP
-    c.ftp_port = ck.int("FTP", "port", c.ftp_port, 1, 65535)
-    fu = ini.get("FTP", "user")
+    c.ftp_port = ck.int("FTP server", "port", c.ftp_port, 1, 65535)
+    fu = ini.get("FTP server", "user")
     if fu is not None:
         if fu.strip() and " " not in fu.strip():
             c.ftp_user = fu.strip()
         else:
-            ck.add("FTP", "user", "must be one word without spaces.")
-    fp = ini.get("FTP", "password")
+            ck.add("FTP server", "user", "must be one word without spaces.")
+    fp = ini.get("FTP server", "password")
     if fp is not None:
         c.ftp_password = fp
-    pr = ini.get("FTP", "passive_ports")
+    pr = ini.get("FTP server", "passive_ports")
     if pr is not None:
         parts = pr.split("-")
         ok = False
@@ -299,16 +348,26 @@ def parse(text, platform, errors):
         if ok:
             c.ftp_passive_first, c.ftp_passive_last = a, b
         else:
-            ck.add("FTP", "passive_ports", "= '%s' must look like 50000-50100 (ports 1024-65535, first <= last)." % pr)
+            ck.add("FTP server", "passive_ports", "= '%s' must look like 50000-50100 (ports 1024-65535, first <= last)." % pr)
+    c.ftp_max_connections = ck.int("FTP server", "max_connections", c.ftp_max_connections, 1, 50)
 
     # ---- DHCP
-    c.dhcp_pool_start = ck.address("DHCP", "pool_start", "")
-    c.dhcp_pool_end = ck.address("DHCP", "pool_end", "")
-    c.dhcp_lease_minutes = ck.int("DHCP", "lease_minutes", c.dhcp_lease_minutes, 5, 10080)
-    router = ini.get("DHCP", "router")
+    c.dhcp_pool_start = ck.address("DHCP server", "pool_start", "")
+    c.dhcp_pool_end = ck.address("DHCP server", "pool_end", "")
+    c.dhcp_lease_minutes = ck.int("DHCP server", "lease_minutes", c.dhcp_lease_minutes, 5, 10080)
+    router = ini.get("DHCP server", "router")
     if router is not None:
         r = router.strip().lower()
-        c.dhcp_router = r if r in ("self", "none") else ck.address("DHCP", "router", "self")
+        c.dhcp_router = r if r in ("self", "none") else ck.address("DHCP server", "router", "self")
+
+    # ---- Web
+    c.web_editor = ck.bool("Web", "editor", c.web_editor)
+    c.web_port = ck.int("Web", "port", c.web_port, 1, 65535)
+    wp = ini.get("Web", "password")
+    if wp is not None:
+        c.web_password = wp
+        if wp and not (8 <= len(wp) <= 63 and all(32 <= ord(ch) <= 126 for ch in wp)):
+            ck.add("Web", "password", "must be 8 to 63 characters (letters, digits and symbols, no accented letters).")
 
     # ---- Logging
     c.log_file = ck.bool("Logging", "log_file", c.log_file)
@@ -318,23 +377,30 @@ def parse(text, platform, errors):
     if not c.builtin_ftp_server and not c.source_folder:
         ck.add("Source", "folder", "is required with ftp_server = external (the folder where the other FTP server "
                                    "stores the photos).", ini.line("Services", "ftp_server"))
+    if c.builtin_ftp_server and c.remote_source:
+        ck.add("Source", "folder", "= %s needs ftp_server = external: the photos are downloaded from that FTP server, "
+                                   "the camera does not upload to this device." % c.source_folder)
     if c.builtin_dhcp_server and not c.server_address:
         ck.add("Services", "dhcp_server", "= builtin needs [Network] server_address.")
     if c.builtin_ftp_server and c.ftp_passive_first <= c.ftp_port <= c.ftp_passive_last:
-        ck.add("FTP", "port", "= %d is inside passive_ports %d-%d." % (c.ftp_port, c.ftp_passive_first, c.ftp_passive_last))
+        ck.add("FTP server", "port", "= %d is inside passive_ports %d-%d." % (c.ftp_port, c.ftp_passive_first, c.ftp_passive_last))
     if c.dhcp_pool_start and c.dhcp_pool_end and _ip(c.dhcp_pool_start) > _ip(c.dhcp_pool_end):
-        ck.add("DHCP", "pool_start", "= %s is after pool_end = %s." % (c.dhcp_pool_start, c.dhcp_pool_end))
+        ck.add("DHCP server", "pool_start", "= %s is after pool_end = %s." % (c.dhcp_pool_start, c.dhcp_pool_end))
     for k, v in (("pool_start", c.dhcp_pool_start), ("pool_end", c.dhcp_pool_end)):
         if v and v == c.server_address:
-            ck.add("DHCP", k, "= %s is the address of this device (server_address); choose other addresses." % v)
+            ck.add("DHCP server", k, "= %s is the address of this device (server_address); choose other addresses." % v)
         elif v and c.builtin_dhcp_server and c.server_address and \
                 v.rsplit(".", 1)[0] != c.server_address.rsplit(".", 1)[0]:
-            ck.add("DHCP", k, "= %s is not in the network of server_address %s (same first three numbers)."
+            ck.add("DHCP server", k, "= %s is not in the network of server_address %s (same first three numbers)."
                    % (v, c.server_address))
     if c.builtin_dhcp_server and c.server_address:
         last = int(c.server_address.rsplit(".", 1)[1])
         if last in (0, 255):
             ck.add("Network", "server_address", "= %s cannot be used (the last number must be 1 to 254)." % c.server_address)
+    # without any password the settings page simply stays off (shown on the start screen): not an error
+    if platform == "pi" and c.web_editor:
+        if c.builtin_ftp_server and (c.web_port == c.ftp_port or c.ftp_passive_first <= c.web_port <= c.ftp_passive_last):
+            ck.add("Web", "port", "= %d is already used by the FTP server ([FTP server] port / passive_ports)." % c.web_port)
     if c.start_image and not os.path.isfile(c.start_image):
         ck.add("Display", "start_image", "= '%s': file not found." % c.start_image)
 
@@ -343,6 +409,83 @@ def parse(text, platform, errors):
     for line, text in p:
         errors.append(("Line %d: " % line if line > 0 else "") + text)
     return c
+
+
+def _wifi_password_ok(pw):
+    return 8 <= len(pw) <= 63 and all(32 <= ord(ch) <= 126 for ch in pw)
+
+
+def _parse_wifi2(ini, ck, c, platform):
+    """[Second Wi-Fi]: off, client (joins an existing Wi-Fi network) or access_point (a second network for
+    cameras, 2.4 GHz) on the Wi-Fi adapter that [AccessPoint] does not use."""
+    S = WIFI2_SECTION
+    c.wifi2_mode = ck.choice(S, "mode", c.wifi2_mode, ["off", "client", "access_point"])
+    iface = ini.get(S, "interface")
+    if iface is not None:
+        v = iface.strip()
+        if v.lower() in ("auto", ""):
+            c.wifi2_interface = "auto"
+        elif re.fullmatch(r"[A-Za-z0-9_.-]{1,15}", v):
+            c.wifi2_interface = v
+        else:
+            ck.add(S, "interface", "= '%s' must be auto or a network interface name like wlan0." % iface)
+    ssid = ini.get(S, "ssid")
+    if ssid is not None:
+        c.wifi2_ssid = ssid
+    pw = ini.get(S, "password")
+    if pw is not None:
+        c.wifi2_password = pw
+    ch = ini.get(S, "channel")
+    address = ck.address(S, "address", "")
+    mode_line = ini.line(S, "mode")
+    if c.wifi2_mode == "off":
+        return
+    if platform != "pi":
+        ck.add(S, "mode", "= %s is only available on the Raspberry Pi (write off)." % c.wifi2_mode)
+        c.wifi2_mode = "off"
+        return
+    if not 1 <= len(c.wifi2_ssid.encode("utf-8")) <= 32:
+        ck.add(S, "ssid", "is required with mode = %s: the name of the Wi-Fi network%s (1 to 32 characters)."
+               % (c.wifi2_mode, " to join" if c.wifi2_mode == "client" else ""), mode_line)
+    if c.wifi2_mode == "client":
+        if c.wifi2_password and not (_wifi_password_ok(c.wifi2_password) or
+                                     re.fullmatch(r"[0-9A-Fa-f]{64}", c.wifi2_password)):
+            ck.add(S, "password", "must be 8 to 63 characters (letters, digits and symbols, no accented letters), "
+                                  "or empty for an open network.")
+        if c.builtin_ap_wifi and c.wifi2_ssid == c.ap_ssid:
+            ck.add(S, "ssid", "= %s is the network of [AccessPoint] itself: write the name of the other network to "
+                              "join (for example your home Wi-Fi)." % c.wifi2_ssid)
+        return
+    # access_point
+    if not c.builtin_ap_wifi:
+        ck.add(S, "mode", "= access_point needs ap_wifi = builtin in [Services] (it is a second network next to the "
+                          "one of [AccessPoint]).")
+    if not _wifi_password_ok(c.wifi2_password):
+        ck.add(S, "password", "is required with mode = access_point: 8 to 63 characters (letters, digits and "
+                              "symbols, no accented letters).", mode_line)
+    if c.wifi2_ssid and c.wifi2_ssid == c.ap_ssid:
+        ck.add(S, "ssid", "= %s is already the name of [AccessPoint]: choose another name, so that you can tell "
+                          "the two networks apart." % c.wifi2_ssid)
+    if ch is None or not ch.strip():
+        # away from [AccessPoint] when that one is on 2.4 GHz too
+        c.wifi2_channel = 11 if c.ap_band == "2.4" and c.ap_channel <= 6 else 1
+    else:
+        try:
+            n = int(ch.strip())
+        except ValueError:
+            n = -1
+        if 1 <= n <= 13:
+            c.wifi2_channel = n
+        else:
+            ck.add(S, "channel", "= '%s' is not valid: 1 to 13 (the second network uses 2.4 GHz)." % ch)
+    c.wifi2_address = address or DEFAULT_WIFI2_ADDRESS
+    last = int(c.wifi2_address.rsplit(".", 1)[1])
+    if last in (0, 255) or 100 <= last <= 199:
+        ck.add(S, "address", "= %s cannot be used: the last number must be 1 to 99 or 200 to 254 (100 - 199 are "
+                             "given to the cameras)." % c.wifi2_address)
+    if c.server_address and c.wifi2_address.rsplit(".", 1)[0] == c.server_address.rsplit(".", 1)[0]:
+        ck.add(S, "address", "= %s is in the same network as [Network] server_address %s: use other first three "
+                             "numbers, for example %s." % (c.wifi2_address, c.server_address, DEFAULT_WIFI2_ADDRESS))
 
 
 def transition_name(text):
@@ -366,6 +509,38 @@ def parse_color(text):
     if len(h) == 8:
         h = h[2:]
     return (int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16))
+
+
+def _parse_remote(url, c, ck):
+    """folder = ftp://host[:port][/path]: another FTP server (for example a NAS) that receives the photos."""
+    m = re.match(r"^([a-z][a-z0-9+.-]*)://([^/]*)(/.*)?$", url, re.I)
+    scheme, hostport, path = m.group(1).lower(), m.group(2), m.group(3) or "/"
+    if scheme != "ftp":
+        ck.add("Source", "folder", "= '%s': only ftp:// addresses are supported (plain FTP, as used by cameras and "
+                                   "NAS FTP services), or a folder of this device." % url)
+        return
+    if "@" in hostport:
+        ck.add("Source", "folder", "= '%s': write the user and the password in remote_user and remote_password, "
+                                   "not in the address (ftp://192.168.1.10/folder)." % url)
+        return
+    host, port = hostport, 21
+    if ":" in hostport:
+        host, _, ptext = hostport.rpartition(":")
+        port = int(ptext) if ptext.isdigit() else 0
+        if not 1 <= port <= 65535:
+            ck.add("Source", "folder", "= '%s': the port after ':' must be a number 1-65535." % url)
+            return
+    if not re.fullmatch(r"[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?", host):
+        ck.add("Source", "folder", "= '%s': write the FTP server's address, for example ftp://192.168.1.10/photos." % url)
+        return
+    if re.fullmatch(r"[\d.]+", host):
+        try:
+            host = str(ipaddress.IPv4Address(host))
+        except ValueError:
+            ck.add("Source", "folder", "= '%s': '%s' is not a valid IPv4 address." % (url, host))
+            return
+    c.remote_host, c.remote_port = host, port
+    c.remote_path = "/" + "/".join(s for s in path.split("/") if s)
 
 
 def _expand(path):

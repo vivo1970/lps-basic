@@ -43,8 +43,8 @@ ask() {  # ask "question" default -> answer (from the terminal even when the scr
 # ------------------------------------------------------------------ remove
 if [ "${1:-}" = "--remove" ]; then
     say "Removing Live Photo Show Basic"
-    systemctl disable --now lps-basic.service lps-basic-network.service 2>/dev/null || true
-    rm -f "$UNIT_DIR/lps-basic.service" "$UNIT_DIR/lps-basic-network.service"
+    systemctl disable --now lps-basic.service lps-basic-network.service lps-basic-web.service 2>/dev/null || true
+    rm -f "$UNIT_DIR/lps-basic.service" "$UNIT_DIR/lps-basic-network.service" "$UNIT_DIR/lps-basic-web.service"
     systemctl daemon-reload
     rm -rf "$APP_DIR"
     echo "Removed. Kept: $CONFIG and the photos in ~$RUN_USER/Pictures/LPS-Basic."
@@ -72,7 +72,9 @@ fi
 say "1/5  System packages"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
-apt-get install -y -q python3 python3-pygame python3-pil python3-pyftpdlib hostapd dnsmasq-base iw rfkill
+# libegl-mesa0 and libgl1-mesa-dri: the graphics driver for full screen without a desktop (not part of Raspberry Pi OS Lite)
+apt-get install -y -q python3 python3-pygame python3-pil python3-pyftpdlib hostapd dnsmasq-base iw rfkill \
+    libegl1 libgles2 libegl-mesa0 libgl1-mesa-dri
 # hostapd is started by lps-basic-network, never by its own service
 systemctl disable --now hostapd.service >/dev/null 2>&1 || true
 systemctl mask hostapd.service >/dev/null 2>&1 || true
@@ -121,7 +123,24 @@ usermod -aG video,render,input "$RUN_USER"
 # ------------------------------------------------------------------ settings
 say "4/5  Settings file $CONFIG"
 if [ -f "$CONFIG" ]; then
-    echo "Existing settings kept."
+    # same values, but the comments, new settings and section names of this version
+    PYTHONPATH="$APP_DIR" python3 - "$CONFIG" <<'EOF'
+import sys
+from lpsbasic.default_ini import upgrade
+path = sys.argv[1]
+with open(path, "r", encoding="utf-8-sig") as f:
+    old = f.read()
+new = upgrade(old, "pi")
+if new == old.replace("\r\n", "\n"):
+    print("Existing settings kept.")
+else:
+    with open(path + ".previous", "w", encoding="utf-8", newline="\n") as f:
+        f.write(old)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(new)
+    print("Settings file brought up to this version: your values are kept, new settings added with their")
+    print("defaults (the old file is " + path + ".previous).")
+EOF
 else
     SSID="${LPS_SSID:-}"; PASSWORD="${LPS_PASSWORD:-}"; COUNTRY="${LPS_COUNTRY:-}"
     [ -n "$SSID" ] || SSID="$(ask 'Name of the Wi-Fi network for the camera' LPS-Basic)"
@@ -135,9 +154,9 @@ else
     [ -n "$COUNTRY" ] || COUNTRY="$(ask 'Two-letter country code (IT, DE, FR, GB, US, ...)' IT)"
     PYTHONPATH="$APP_DIR" python3 - "$CONFIG" "$SSID" "$PASSWORD" "${COUNTRY^^}" <<'EOF'
 import sys
-from lpsbasic.default_ini import default_ini
+from lpsbasic.default_ini import default_ini, set_value
 path, ssid, password, country = sys.argv[1:5]
-text = default_ini("pi", password, country).replace("ssid = LPS-Basic", "ssid = " + ssid, 1)
+text = set_value(default_ini("pi", password, country), "AccessPoint", "ssid", ssid)
 with open(path, "w", encoding="utf-8", newline="\n") as f:
     f.write(text)
 EOF
@@ -186,21 +205,53 @@ RestartSec=3
 [Install]
 WantedBy=multi-user.target
 EOF
+cat > "$UNIT_DIR/lps-basic-web.service" <<EOF
+[Unit]
+Description=Live Photo Show Basic - settings page in the browser
+After=network.target
+
+[Service]
+WorkingDirectory=$APP_DIR
+ExecStart=/usr/bin/python3 -m lpsbasic.webedit $CONFIG
+# the port in use, for the start screen (lpsbasic/webedit.py STATUS_FILE)
+RuntimeDirectory=lps-basic-web
+RuntimeDirectoryMode=0755
+Environment=PYTHONUNBUFFERED=1
+Restart=always
+RestartSec=5
+# root only to write the settings file on the boot partition; everything else is locked down
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=$BOOT
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE CAP_DAC_OVERRIDE CAP_FOWNER
+
+[Install]
+WantedBy=multi-user.target
+EOF
 # the screen must never go dark
 if [ -f "$BOOT/cmdline.txt" ] && ! grep -q consoleblank "$BOOT/cmdline.txt"; then
     sed -i '1 s/$/ consoleblank=0/' "$BOOT/cmdline.txt"
 fi
 systemctl daemon-reload
-systemctl enable lps-basic-network.service lps-basic.service >/dev/null
+systemctl enable lps-basic-network.service lps-basic.service lps-basic-web.service >/dev/null
 
 say "Done."
-echo "Settings:  $CONFIG   (change it on a computer: SD card, boot partition; or here: sudo nano $CONFIG)"
+echo "Settings:  $CONFIG"
+echo "           in a browser: http://192.168.50.1 on the Pi's Wi-Fi, or http://$(hostname).local (password: the Wi-Fi password)"
+echo "           or on a computer (SD card, boot partition), or here: sudo nano $CONFIG"
 echo "Photos:    ~$RUN_USER/Pictures/LPS-Basic"
-echo "Log:       journalctl -u lps-basic -u lps-basic-network"
+echo "Log:       journalctl -u lps-basic -u lps-basic-network -u lps-basic-web"
 if [ "${NEED_REBOOT:-0}" = 1 ]; then
     echo
     echo "Restart the Pi to finish:  sudo reboot"
 else
-    systemctl restart lps-basic-network.service lps-basic.service
+    systemctl restart lps-basic-network.service lps-basic.service lps-basic-web.service
     echo "Live Photo Show Basic is running. It starts by itself at every power-on."
 fi
