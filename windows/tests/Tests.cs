@@ -929,9 +929,14 @@ namespace LpsBasic.Tests
             File.WriteAllText(path, good);
             int restarts = 0;
             c = Config.Load(path, e = new List<string>());
-            TcpListener busy = new TcpListener(IPAddress.Loopback, 0);
-            busy.ExclusiveAddressUse = true;
-            busy.Start();
+            // A busy port far from the FTP ports (21, 50000 - 50100): the next ports after it are free candidates.
+            TcpListener busy = null;
+            for (int p = 41000; busy == null && p < 42000; p += 37)
+            {
+                TcpListener t = new TcpListener(IPAddress.Loopback, p);
+                t.ExclusiveAddressUse = true;
+                try { t.Start(); busy = t; } catch (SocketException) { }
+            }
             c.WebPort = ((IPEndPoint)busy.LocalEndpoint).Port;                 // [Web] port used by another program
             WebSettings web = new WebSettings(path, c, delegate { Interlocked.Increment(ref restarts); });
             try
