@@ -25,3 +25,9 @@ key.properties
 
 # Windows build output
 /windows/dist/
+
+# Python (Raspberry Pi / Linux edition)
+/linux/.venv/
+__pycache__/
+*.pyc
+/linux/dist/

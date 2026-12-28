@@ -2,7 +2,21 @@
 
 All notable changes to Live Photo Show Basic are documented in this file.
 
-## [0.1.0] - unreleased
+## [Unreleased]
+
+### Added
+
+- **Raspberry Pi / Linux** (`linux/`, in development): Python player with the same settings file, blocking check,
+  photo selection, validation, orientation and transitions as Windows; JPEG only (HEIC/HEIF is refused on the
+  Raspberry Pi until it is shown to work).
+  - Raspberry Pi: own Wi-Fi network for the camera (hostapd, USB adapter such as the TP-Link Archer T2U Plus, falls
+    back to the built-in Wi-Fi at 2.4 GHz), built-in DHCP (dnsmasq) and FTP server; settings file on the SD card's
+    boot partition, errors shown on the screen, checked again by itself when the file is saved.
+  - `setup-pi.sh`: installation on Raspberry Pi OS Lite, Archer T2U Plus driver (morrownr/8821au), start at power-on.
+  - Release archive `LPS-Basic-<version>-linux.tar.gz`; tests on GitHub with the packages of Debian 12 and 13.
+- Phase B scope (`docs/PHASE-B-SCOPE.md`): Raspberry Pi first, Linux, then macOS in Swift.
+
+## [0.1.0] - 2026-12-28
 
 First field-test release, Basic edition, open source under the MIT License.
 

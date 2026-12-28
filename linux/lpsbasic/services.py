@@ -1,0 +1,195 @@
+"""Starts the built-in FTP server and keeps retrying while it cannot start yet (for example while the Pi's
+Wi-Fi network is still coming up). Reads the state of the Pi's access point and DHCP server, which are run by
+the separate root service lps-basic-network (see netsetup.py). Provides the lines and problems of the start screen.
+"""
+
+import errno
+import json
+import logging
+import os
+import re
+import socket
+import subprocess
+import threading
+import time
+
+from .ftp import FtpService
+
+log = logging.getLogger("lps")
+
+RETRY_S = 5.0
+NETWORK_STATUS_FILE = "/run/lps-basic/network.json"
+
+
+class Services:
+    def __init__(self, cfg, on_uploaded=None, on_changed=None, status_file=NETWORK_STATUS_FILE):
+        self.cfg = cfg
+        self.on_uploaded = on_uploaded or (lambda path: None)
+        self.on_changed = on_changed or (lambda: None)
+        self.status_file = status_file
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._events = []
+        self._ftp = None
+        self._ftp_status = ""
+        self._thread = None
+        self._started = time.monotonic()
+
+    def start(self):
+        if not self.cfg.builtin_ftp_server:
+            return
+        self._thread = threading.Thread(target=self._run, name="LPS-Services", daemon=True)
+        self._thread.start()
+
+    def stop(self):
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(3)
+        with self._lock:
+            ftp, self._ftp = self._ftp, None
+        if ftp is not None:
+            ftp.stop()
+
+    def _run(self):
+        while not self._stop.is_set():
+            if self._ftp is None and self._try_start_ftp():
+                self.on_changed()
+            if self._ftp is not None:
+                return
+            self._stop.wait(RETRY_S)
+
+    def _try_start_ftp(self):
+        c = self.cfg
+        s = FtpService(c.server_address, c.ftp_port, c.ftp_user, c.ftp_password, c.ftp_passive_first,
+                       c.ftp_passive_last, c.source_folder, self.on_uploaded, self.add_event)
+        try:
+            s.start()
+        except OSError as ex:
+            return self._set_ftp_status("FTP server not running: " + describe_socket_error(ex, c.ftp_port, c.server_address))
+        with self._lock:
+            self._ftp = s
+        self._set_ftp_status("")
+        return True
+
+    def _set_ftp_status(self, value):
+        with self._lock:
+            if self._ftp_status == value:
+                return False
+            self._ftp_status = value
+        if value:
+            log.warning(value)
+        return True
+
+    def add_event(self, text):
+        with self._lock:
+            self._events.append(time.strftime("%H:%M:%S") + "  " + text)
+            del self._events[:-3]
+        self.on_changed()
+
+    # ---- the Pi's access point and DHCP server (written by netsetup.py)
+
+    def network_status(self):
+        """The state written by lps-basic-network, or None when not available."""
+        try:
+            with open(self.status_file, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            return None
+
+    def _network_lines_and_problems(self):
+        lines, problems = [], []
+        if not self.cfg.builtin_ap_wifi:
+            return lines, problems
+        st = self.network_status()
+        if st is None:
+            msg = "Wi-Fi network not started yet (service lps-basic-network)"
+            lines.append(msg)
+            problems.append(msg)
+            return lines, problems
+        ap = st.get("ap") or {}
+        if ap.get("state") == "running":
+            band = "2.4 GHz" if ap.get("band") == "2.4" else "5 GHz"
+            lines.append("Wi-Fi network for the camera:  %s   (%s, channel %s, %s)"
+                         % (ap.get("ssid", ""), band, ap.get("channel", ""), ap.get("interface", "")))
+            if ap.get("note"):
+                lines.append(ap["note"])
+        else:
+            msg = "Wi-Fi network not running: " + (ap.get("error") or "starting...")
+            lines.append(msg)
+            if ap.get("error"):
+                problems.append(msg)
+        dhcp = st.get("dhcp") or {}
+        if self.cfg.builtin_dhcp_server:
+            if dhcp.get("state") == "running":
+                pool = dhcp.get("pool") or ["", ""]
+                lines.append("DHCP: gives the camera an address from %s to %s" % (pool[0], pool[1]))
+            elif dhcp.get("error"):
+                msg = "DHCP server not running: " + dhcp["error"]
+                lines.append(msg)
+                problems.append(msg)
+        clients = st.get("clients") or []
+        if clients:
+            lines.append("Connected to the Wi-Fi: " + ",  ".join(
+                (cl.get("ip", "") + (" (%s)" % cl["name"] if cl.get("name") else "")) for cl in clients[:4]))
+        return lines, problems
+
+    # ---- start screen
+
+    def problems(self):
+        """Services that should run but do not (yet), with the reason; empty when everything needed runs."""
+        result = []
+        with self._lock:
+            if self.cfg.builtin_ftp_server and self._ftp is None and self._ftp_status:
+                result.append(self._ftp_status)
+        result.extend(self._network_lines_and_problems()[1])
+        return result
+
+    def status_lines(self):
+        lines = self._network_lines_and_problems()[0]
+        with self._lock:
+            if self.cfg.builtin_ftp_server:
+                if self._ftp is not None:
+                    addrs = local_addresses(self.cfg.server_address)
+                    a = "  or  ".join(addrs) if addrs else "(no network)"
+                    lines.append("Camera FTP settings:  server %s   port %d   user %s" % (a, self.cfg.ftp_port, self.cfg.ftp_user))
+                else:
+                    lines.append(self._ftp_status or "FTP server starting...")
+            lines.extend(self._events)
+        return lines
+
+
+def describe_socket_error(ex, port, address):
+    while getattr(ex, "errno", None) is None and ex.args and isinstance(ex.args[0], OSError):
+        ex = ex.args[0]  # pyftpdlib wraps the socket error
+    code = getattr(ex, "errno", None)
+    # on Windows sockets report the WSA codes
+    if code in (errno.EADDRINUSE, getattr(errno, "WSAEADDRINUSE", -1)):
+        return "port %d is already used by another program (another FTP server? stop it or change [FTP] port)" % port
+    if code in (errno.EACCES, errno.EPERM, getattr(errno, "WSAEACCES", -1)):
+        return ("port %d can only be used with administrator rights (ports below 1024): install with setup-pi.sh, "
+                "or use a port above 1023 in [FTP] port and in the camera" % port)
+    if code in (errno.EADDRNOTAVAIL, getattr(errno, "WSAEADDRNOTAVAIL", -1)):
+        return "this device has no address %s yet (Wi-Fi network not up, or fixed address not set)" % address
+    return str(ex.strerror or ex)
+
+
+def local_addresses(configured):
+    """IPv4 addresses of this device that a camera can use (the configured one, or all connected networks)."""
+    if configured:
+        return [configured]
+    found = []
+    try:
+        out = subprocess.run(["ip", "-4", "-o", "addr", "show", "up", "scope", "global"], capture_output=True,
+                             text=True, timeout=2).stdout
+        found = re.findall(r"\binet (\d+\.\d+\.\d+\.\d+)/", out)
+    except (OSError, subprocess.SubprocessError):
+        try:
+            found = [ai[4][0] for ai in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)]
+        except OSError:
+            pass
+    result = []
+    for a in found:
+        if a.startswith("127.") or a.startswith("169.254.") or a in result:
+            continue
+        result.append(a)
+    return result

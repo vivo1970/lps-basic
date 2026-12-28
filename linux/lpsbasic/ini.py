@@ -1,0 +1,132 @@
+"""Minimal INI reader: [sections], key = value, full-line comments with ; or #.
+
+Remembers line numbers and reports malformed lines, settings outside a section, repeated settings and
+(after the program has asked for every name it knows) unknown sections and settings with a
+"did you mean" suggestion. Same rules and messages as the Windows and Android editions.
+"""
+
+_INVALID = "\0invalid"
+
+
+class IniFile:
+    def __init__(self):
+        self._data = {}          # section(lower) -> {key(lower): value}
+        self._key_lines = {}     # "section.key"(lower) -> line
+        self._key_names = {}     # "section.key"(lower) -> key as written
+        self._section_lines = {}  # section(lower) -> line
+        self._section_names = {}  # section(lower) -> name as written
+        self._used = set()
+        self._known = {}         # section(lower) -> (name as asked, [keys as asked])
+        self._problems = []      # (line, text)
+
+    @staticmethod
+    def parse(text):
+        ini = IniFile()
+        section = None
+        lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+        for i, raw in enumerate(lines):
+            no = i + 1
+            line = raw.strip()
+            if i == 0 and line.startswith("﻿"):
+                line = line[1:].strip()
+            if not line or line[0] in ";#":
+                continue
+            if line[0] == "[":
+                if line[-1] != "]":
+                    ini._problems.append((no, "'%s' is not a valid section name (expected [Name])." % line))
+                    section = _INVALID
+                    continue
+                section = line[1:-1].strip()
+                low = section.lower()
+                if low in ini._section_lines:
+                    ini._problems.append((no, "section [%s] appears again (first on line %d); keep one."
+                                          % (section, ini._section_lines[low])))
+                else:
+                    ini._section_lines[low] = no
+                    ini._section_names[low] = section
+                continue
+            eq = line.find("=")
+            if eq <= 0:
+                ini._problems.append((no, "'%s' is not a setting (expected name = value)." % _shorten(line)))
+                continue
+            key = line[:eq].strip()
+            value = line[eq + 1:].strip()
+            if len(value) >= 2 and value[0] == '"' and value[-1] == '"':
+                value = value[1:-1]
+            if section is None:
+                ini._problems.append((no, "'%s' is before the first [section]." % key))
+                continue
+            if section == _INVALID:
+                continue
+            sec = ini._data.setdefault(section.lower(), {})
+            ident = section.lower() + "." + key.lower()
+            if key.lower() in sec:
+                ini._problems.append((no, "[%s] %s appears again (first on line %d); keep one."
+                                      % (section, key, ini._key_lines[ident])))
+                continue
+            sec[key.lower()] = value
+            ini._key_lines[ident] = no
+            ini._key_names[ident] = key
+        return ini
+
+    def get(self, section, key):
+        """Value of a setting, or None when absent. Every name asked for becomes a known name."""
+        name, keys = self._known.setdefault(section.lower(), (section, []))
+        if key not in keys:
+            keys.append(key)
+        sec = self._data.get(section.lower())
+        if sec is not None and key.lower() in sec:
+            self._used.add(section.lower() + "." + key.lower())
+            return sec[key.lower()]
+        return None
+
+    def line(self, section, key):
+        """Line number of a setting, 0 if absent."""
+        return self._key_lines.get(section.lower() + "." + key.lower(), 0)
+
+    def problems(self):
+        """Structural problems plus unknown sections and settings, each with its line number, in file order."""
+        result = list(self._problems)
+        known_sections = [n for (n, _) in self._known.values()]
+        for low, no in self._section_lines.items():
+            if low in self._known:
+                continue
+            result.append((no, "unknown section [%s]%s." % (
+                self._section_names[low], _suggest(self._section_names[low], known_sections, "[", "]"))))
+        for low, sec in self._data.items():
+            if low not in self._known:
+                continue  # already reported as unknown section
+            keys = self._known[low][1]
+            for k in sec:
+                ident = low + "." + k
+                if ident in self._used:
+                    continue
+                result.append((self._key_lines[ident], "unknown setting '%s' in [%s]%s." % (
+                    self._key_names[ident], self._section_names[low], _suggest(self._key_names[ident], keys, "", ""))))
+        result.sort(key=lambda p: p[0])
+        return result
+
+
+def _shorten(s):
+    return s[:40] + "..." if len(s) > 40 else s
+
+
+def _suggest(wrong, candidates, pre, post):
+    best, best_d = None, None
+    for c in candidates:
+        d = _distance(wrong.lower(), c.lower())
+        if best_d is None or d < best_d:
+            best, best_d = c, d
+    if best is None or best_d > max(2, len(wrong) // 3):
+        return ""
+    return " (did you mean %s%s%s?)" % (pre, best, post)
+
+
+def _distance(a, b):
+    prev = list(range(len(b) + 1))
+    for i in range(1, len(a) + 1):
+        cur = [i] + [0] * len(b)
+        for j in range(1, len(b) + 1):
+            cur[j] = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (0 if a[i - 1] == b[j - 1] else 1))
+        prev = cur
+    return prev[len(b)]

@@ -1,0 +1,36 @@
+# Tests of the Raspberry Pi / Linux edition (linux/) with the Python packages of the systems it runs on:
+# Debian 12 "bookworm" and Debian 13 "trixie" are the bases of Raspberry Pi OS.
+
+name: Linux tests
+
+on:
+  push:
+    branches: [main]
+    paths: ['linux/**', '.github/workflows/linux-tests.yml']
+  pull_request:
+    paths: ['linux/**', '.github/workflows/linux-tests.yml']
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        debian: [bookworm, trixie]
+    container: debian:${{ matrix.debian }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install the system packages
+        run: |
+          apt-get update -q
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q python3 python3-pygame python3-pil python3-pyftpdlib
+          python3 -c "import sys, pygame, PIL, pyftpdlib; print(sys.version, pygame.version.ver, PIL.__version__, pyftpdlib.__ver__)"
+
+      - name: Run the tests
+        working-directory: linux
+        run: python3 -m unittest discover -s tests -t . -v
+
+      - name: Check the installation script
+        run: bash -n linux/setup/setup-pi.sh

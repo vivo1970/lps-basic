@@ -28,7 +28,8 @@ PC or phone screen:
 | --- | --- | --- | --- |
 | Windows 10 / 11 | External Wi-Fi router or access point; Live Photo Show Basic runs the FTP server (and, if needed, a DHCP server) itself | 0.1, field test | [docs/WINDOWS-USER-GUIDE.md](docs/WINDOWS-USER-GUIDE.md) |
 | Android 10+ | Phone hotspot ("Router Wi-Fi") and the Camera Port FTP app | 0.1, field test | [docs/ANDROID-USER-GUIDE.md](docs/ANDROID-USER-GUIDE.md) |
-| macOS, Raspberry Pi 3B, Linux (Ubuntu Studio) | | planned | |
+| Raspberry Pi 3B and later | Its own Wi-Fi network (USB adapter such as the TP-Link Archer T2U Plus), built-in DHCP and FTP; JPEG only | in development (0.2), not yet released | [docs/RASPBERRY-PI-USER-GUIDE.md](docs/RASPBERRY-PI-USER-GUIDE.md) |
+| macOS, Linux (Ubuntu Studio) | | planned ([Phase B](docs/PHASE-B-SCOPE.md)) | |
 
 Ready-made files for Windows and Android: see [Download](#download).
 
@@ -69,6 +70,8 @@ removed with it). Test builds made before 0.1.0 (id `local.lpsbasic.poc`) are a 
   Windows; output `windows\dist\`.
 - **Android:** JDK 17 and Android SDK (platform 36, build tools 36.0.0); then `.\gradlew.bat :app:assembleDebug`;
   output `app/build/outputs/apk/debug/app-debug.apk`. Host-side logic checks: `scripts\run-host-checks.ps1`.
+- **Raspberry Pi / Linux:** Python 3.11+ with pygame, Pillow, pyftpdlib; tests `python3 -m unittest discover -s tests -t .`
+  in `linux/`; release archive `linux/package.sh`. See [linux/README.md](linux/README.md).
 - **Signed Android release:** set `LPS_KEYSTORE_FILE`, `LPS_KEYSTORE_PASSWORD`, `LPS_KEY_ALIAS`, `LPS_KEY_PASSWORD` and run
   `assembleRelease`; without them the release APK is unsigned. The release key is not part of the repository.
 - **Icons:** `scripts\make-icons.ps1` builds the Windows and Android icons from `assets/LPS logo quadro 256.png`.
@@ -77,6 +80,7 @@ removed with it). Test builds made before 0.1.0 (id `local.lpsbasic.poc`) are a 
 
 - `windows/` - Windows player (WPF, .NET Framework 4.8) with FTP and DHCP servers, tests, setup script.
 - `app/` - Android player (Kotlin, native Views); `app/src/test` holds host-side logic checks.
+- `linux/` - Raspberry Pi / Linux player (Python: pygame, Pillow, pyftpdlib), Wi-Fi access point service, installer, tests.
 - `docs/` - user guides and scope documents per platform; `docs/legal/` - privacy, terms, disclaimer, third-party notices.
 - `assets/` - logo; `scripts/` - icon generator and host-side check runner.
 
@@ -96,6 +100,7 @@ Andrea Vivoda.
 
 - [Windows guide](docs/WINDOWS-USER-GUIDE.md) and [scope](docs/WINDOWS-V01-SCOPE.md)
 - [Android guide](docs/ANDROID-USER-GUIDE.md) and [scope](docs/ANDROID-V01-SCOPE.md)
+- [Raspberry Pi guide](docs/RASPBERRY-PI-USER-GUIDE.md) and [Phase B scope](docs/PHASE-B-SCOPE.md) (macOS, Raspberry Pi, Linux)
 - [Changelog](CHANGELOG.md)
 - [Support](SUPPORT.md) · [Security](SECURITY.md) · [Privacy](docs/legal/PRIVACY.md) · [Terms of use](docs/legal/TERMS.md)
 - [Disclaimer](docs/legal/DISCLAIMER.md) · [Third-party notices](docs/legal/LICENSE-NOTICE.md)
