@@ -1,4 +1,4 @@
-# Live Photo Show Basic 0.2.0 for Windows - user guide
+# Live Photo Show Basic 0.3.0 for Windows - user guide
 
 Live Photo Show Basic shows, full screen, the newest photo that the camera sends to the PC by FTP.
 On Windows the program contains its own **FTP server** (and, when needed, a **DHCP server**); the **Wi-Fi network**
@@ -35,7 +35,7 @@ home or office network): two DHCP servers disturb every device on that network.
 
 ### 1. Put the program on the PC
 
-1. Download `LPS-Basic-0.2.0-windows.zip` from the Releases page of the project.
+1. Download `LPS-Basic-0.3.0-windows.zip` from the Releases page of the project.
 2. Unzip it into a folder of its own, for example `C:\LPS-Basic`. It contains `LPS-Basic.exe`,
    `setup-network.ps1`, this guide and the licence.
 3. Windows may warn when you start the program for the first time ("Windows protected your PC"): the program is not
@@ -96,7 +96,8 @@ home or office network): two DHCP servers disturb every device on that network.
    - **Settings in the browser**: the address and the password of the settings page, with a **QR code** in the
      bottom right corner (see [Settings in the browser](#settings-in-the-browser));
    - the settings file in use;
-   - at the bottom, the contact address info@andreavivoda.com.
+   - at the bottom, the contact address info@andreavivoda.com: click it to open the website
+     https://www.andreavivoda.com/ (where you can also send an e-mail).
 3. **Esc** closes the program.
 
 ### 6. Set up the camera
@@ -188,11 +189,19 @@ name and a password: any user name, and the password shown on the start screen (
 first start; change it there if you like). The page shows the whole `lps-basic.ini`:
 
 - **Check** lists the errors with their line numbers; tap an error to jump to its line.
-- **Save** checks the file first: a file with errors is **never saved**. After saving, Live Photo Show Basic starts
-  again with the new settings (the previous file is kept as `lps-basic.ini.previous`).
-- **Defaults** loads the default settings into the editor (the page password is kept); nothing changes until Save.
+- **Save & Restart** checks the file first: a file with errors is **never saved**. After saving, Live Photo Show
+  Basic starts again with the new settings and shows the start screen (the previous file is kept as
+  `lps-basic.ini.previous`). Pressed without changes, it simply restarts the program.
+- **Defaults** loads the default settings into the editor (the page password is kept); nothing changes until
+  Save & Restart.
 - **Undo changes** throws away what you typed and shows the saved file again.
-- **Restart** starts Live Photo Show Basic again: the screen shows the start screen.
+- **Delete photos** deletes the photos stored by Live Photo Show Basic, to free space: it shows how many photos and
+  how much space, and asks for confirmation. Only the program's own folders are touched: the folder of the built-in
+  FTP server (`[Source] folder`, empty = `Pictures\LPS-Basic`) or, with `folder = ftp://...`, the cache of the
+  downloaded photos (nothing is deleted on the NAS). Only photo files (JPEG, HEIC, RAW such as NEF, and the types in
+  `extensions`), also in sub-folders; other files are kept. With `ftp_server = external` and a folder of another FTP
+  program, nothing is deleted. Deleted photos cannot be recovered (they do not go to the Recycle Bin); the photo on
+  the screen stays until the next one arrives.
 
 The page uses port 80; if another program uses it (for example IIS), the next free port is used and the start
 screen shows the address with that port. `[Web] editor = false` switches the page off. If the PC has several

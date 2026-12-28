@@ -59,35 +59,72 @@ class WebEditorTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn("<textarea", page)
 
-    def test_restart_button(self):
-        asked = threading.Event()
-        self.srv.restart = asked.set
+    def test_buttons(self):
         status, page = self.call("GET", "/")
-        self.assertIn('id="restart"', page)
+        self.assertIn(">Save &amp; Restart</button>", page)
+        self.assertIn('id="delete"', page)
         self.assertIn('id="undo"', page)
+        self.assertNotIn('id="restart"', page)               # Save & Restart replaces it
+        self.assertIn('<a href="https://www.andreavivoda.com/" target="_blank" rel="noopener"', page)
+        self.assertIn(">info@andreavivoda.com</a>", page)
         self.assertNotIn("{{", page)                          # every placeholder filled
-        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
-        auth = {"Authorization": "Basic " + base64.b64encode(b"any:secret123").decode()}
-        c.request("POST", "/api/restart", headers=auth)      # without the page's header: refused
-        r = c.getresponse()
-        r.read()
-        self.assertEqual(r.status, 403)
-        self.assertFalse(asked.is_set())
-        c.request("POST", "/api/restart", headers=dict(auth, **{"X-Requested-With": "lps-basic"}))
-        r = c.getresponse()
-        r.read()
-        c.close()
-        self.assertEqual(r.status, 200)
-        self.assertTrue(asked.wait(5))
-        self.assertEqual(self.call("POST", "/api/restart", {}, password="wrong-pass")[0], 401)
+        self.assertIn(self.call("POST", "/api/restart", {"text": ""})[0], (400, 404))   # no Restart any more
+
+    def _photos_setup(self):
+        photos = os.path.join(self.dir, "photos")
+        os.makedirs(os.path.join(photos, "100NZ6"))
+        sizes = {"a.jpg": 1000, "b.NEF": 3000, "notes.txt": 10, os.path.join("100NZ6", "c.JPG"): 500,
+                 ".d.jpg.1234abcd.lps-part": 50, ".e.jpg.1234abcd.lps-part": 70}
+        for name, n in sizes.items():
+            with open(os.path.join(photos, name), "wb") as f:
+                f.write(b"x" * n)
+        old = os.path.join(photos, ".e.jpg.1234abcd.lps-part")      # an upload that ended long ago
+        os.utime(old, (0, 1_000_000))
+        with open(self.path) as f:
+            text = f.read()
+        with open(self.path, "w", newline="\n") as f:
+            f.write(set_value(text, "Source", "folder", photos))
+        return photos
+
+    def test_delete_photos(self):
+        photos = self._photos_setup()
+        os.environ.pop(webedit.PHOTOS_SERVICE_ENV, None)
+        status, c = self.call("GET", "/api/photos")
+        self.assertEqual(status, 200)
+        self.assertEqual((c["count"], c["bytes"], c["folders"], c["note"]), (4, 4570, [photos], ""))
+        self.assertEqual(self.call("POST", "/api/delete-photos", {}, header=False)[0], 403)   # without the page's header
+        self.assertEqual(self.call("POST", "/api/delete-photos", {}, password="wrong-pass")[0], 401)
+        self.assertTrue(os.path.exists(os.path.join(photos, "a.jpg")))
+        status, d = self.call("POST", "/api/delete-photos", {})
+        self.assertEqual(status, 200)
+        self.assertEqual((d["deleted"], d["bytes"], d["failed"]), (4, 4570, 0))
+        left = sorted(os.listdir(photos))
+        self.assertEqual(left, [".d.jpg.1234abcd.lps-part", "notes.txt"])   # recent upload and other files kept
+        self.assertTrue(os.path.isdir(photos))                               # the folder itself stays
+        self.assertEqual(self.call("GET", "/api/photos")[1]["count"], 0)
+
+    def test_delete_photos_external_folder(self):
+        photos = self._photos_setup()
+        with open(self.path) as f:
+            text = f.read()
+        with open(self.path, "w", newline="\n") as f:
+            f.write(set_value(text, "Services", "ftp_server", "external"))
+        status, c = self.call("GET", "/api/photos")
+        self.assertEqual((status, c["count"], c["folders"]), (200, 0, []))
+        self.assertIn("other FTP program", c["note"])
+        status, d = self.call("POST", "/api/delete-photos", {})
+        self.assertEqual((status, d["deleted"]), (200, 0))
+        self.assertTrue(os.path.exists(os.path.join(photos, "a.jpg")))
 
     def test_logo_in_the_browser_tab(self):
         status, page = self.call("GET", "/")
         self.assertIn('<link rel="icon" href="/favicon.ico"', page)
+        self.assertIn('<header><img src="/logo.png" alt="LPS">', page)          # logo before name and path
         self.assertIn('<link rel="apple-touch-icon" href="/icon-180.png">', page)
         for path, ctype, magic in (("/favicon.ico", "image/x-icon", b"\x00\x00\x01\x00"),
                                    ("/icon-180.png", "image/png", b"\x89PNG"),
-                                   ("/apple-touch-icon.png", "image/png", b"\x89PNG")):
+                                   ("/apple-touch-icon.png", "image/png", b"\x89PNG"),
+                                   ("/logo.png", "image/png", b"\x89PNG")):
             c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
             c.request("GET", path)                      # no password: the logo is not secret
             r = c.getresponse()

@@ -7,7 +7,7 @@
 | Name | **Live Photo Show** |
 | Acronym | **LPS**: used in folder and file names (`LPS-Basic.exe`, `lps-basic.ini`, `Pictures\LPS-Basic`) and where the full name does not fit (the label under the Android icon) |
 | Edition | **Basic** (free, open source) |
-| Release | **0.2.0** |
+| Release | **0.3.0** |
 
 <img src="assets/LPS%20logo%20quadro%20256.png" width="96" alt="Live Photo Show Basic logo">
 
@@ -27,12 +27,12 @@ PC or phone screen:
 
 | Platform | Network for the camera | Status | Guide |
 | --- | --- | --- | --- |
-| Windows 10 / 11 | External Wi-Fi router or access point; Live Photo Show Basic runs the FTP server (and, if needed, a DHCP server) itself | 0.2, field test | [docs/WINDOWS-USER-GUIDE.md](docs/WINDOWS-USER-GUIDE.md) |
-| Android 10+ | Phone hotspot ("Router Wi-Fi") and the Camera Port FTP app | 0.2, field test | [docs/ANDROID-USER-GUIDE.md](docs/ANDROID-USER-GUIDE.md) |
-| Raspberry Pi 3B and later | Its own Wi-Fi network (USB adapter such as the TP-Link Archer T2U Plus), built-in DHCP and FTP; JPEG only | 0.2, first release, field test | [docs/RASPBERRY-PI-USER-GUIDE.md](docs/RASPBERRY-PI-USER-GUIDE.md) |
+| Windows 10 / 11 | External Wi-Fi router or access point; Live Photo Show Basic runs the FTP server (and, if needed, a DHCP server) itself | 0.3, field test | [docs/WINDOWS-USER-GUIDE.md](docs/WINDOWS-USER-GUIDE.md) |
+| Android 10+ | Phone hotspot ("Router Wi-Fi") or Wi-Fi network; built-in FTP server (or the Camera Port FTP app, or a NAS) | 0.3, field test | [docs/ANDROID-USER-GUIDE.md](docs/ANDROID-USER-GUIDE.md) |
+| Raspberry Pi 3B and later | Its own Wi-Fi network (USB adapter such as the TP-Link Archer T2U Plus), built-in DHCP and FTP; JPEG only | 0.3, field test | [docs/RASPBERRY-PI-USER-GUIDE.md](docs/RASPBERRY-PI-USER-GUIDE.md) |
 | macOS, Linux (Ubuntu Studio) | | planned ([Phase B](docs/PHASE-B-SCOPE.md)) | |
 
-Ready-made files for Windows and Android: see [Download](#download).
+Ready-made files for Windows, Android and the Raspberry Pi: see [Download](#download).
 
 ## Quick start (Windows)
 
@@ -49,14 +49,17 @@ Step by step instructions in the [Windows guide](docs/WINDOWS-USER-GUIDE.md).
 
 ## Quick start (Android)
 
-Install the APK and an FTP server app such as [Camera Port](https://play.google.com/store/apps/details?id=com.mbjztech.cameraport), connect camera and phone to the same Wi-Fi (or the camera
-to the phone's hotspot), point the camera's FTP profile to Camera Port and open **LPS Basic**: step-by-step
-instructions in the [Android guide](docs/ANDROID-USER-GUIDE.md#how-to-use).
+Install the APK, connect camera and phone to the same Wi-Fi (or the camera to the phone's hotspot) and open
+**LPS Basic**: its built-in FTP server receives the photos; enter the address, port, user and password shown on the
+start screen in the camera's FTP profile. An FTP server app such as
+[Camera Port](https://play.google.com/store/apps/details?id=com.mbjztech.cameraport) or a NAS can be used instead.
+Step-by-step instructions in the [Android guide](docs/ANDROID-USER-GUIDE.md#how-to-use).
 
 ## Download
 
-Ready-made files are on the [Releases](../../releases) page: `LPS-Basic-<version>-windows.zip` and
-`LPS-Basic-<version>-android.apk`, each with a `.sha256` checksum. They are built from this repository by GitHub
+Ready-made files are on the [Releases](../../releases) page: `LPS-Basic-<version>-windows.zip`,
+`LPS-Basic-<version>-android.apk` and `LPS-Basic-<version>-linux.tar.gz` (Raspberry Pi), each with a `.sha256`
+checksum. They are built from this repository by GitHub
 Actions (`.github/workflows/release.yml`).
 
 The Android APK is signed with the release key of Andrea Vivoda; certificate SHA-256 fingerprint:
@@ -70,7 +73,9 @@ removed with it). Test builds made before 0.1.0 (id `local.lpsbasic.poc`) are a 
 - **Windows:** `windows\build.ps1` (add `-Test` for the automated checks). Uses only the C# compiler included in
   Windows; output `windows\dist\`.
 - **Android:** JDK 17 and Android SDK (platform 36, build tools 36.0.0); then `.\gradlew.bat :app:assembleDebug`;
-  output `app/build/outputs/apk/debug/app-debug.apk`. Host-side logic checks: `scripts\run-host-checks.ps1`.
+  output `app/build/outputs/apk/debug/app-debug.apk` (a test build: it installs next to the real app as
+  "LPS Basic test", with its own settings). Host-side logic checks, including the FTP server and client:
+  `scripts\run-host-checks.ps1`.
 - **Raspberry Pi / Linux:** Python 3.11+ with pygame, Pillow, pyftpdlib; tests `python3 -m unittest discover -s tests -t .`
   in `linux/`; release archive `linux/package.sh`. See [linux/README.md](linux/README.md).
 - **Signed Android release:** set `LPS_KEYSTORE_FILE`, `LPS_KEYSTORE_PASSWORD`, `LPS_KEY_ALIAS`, `LPS_KEY_PASSWORD` and run

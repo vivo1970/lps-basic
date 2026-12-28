@@ -42,6 +42,7 @@ class Watcher<T : Any>(
     private val lock = Object()
     @Volatile private var stopping = false
     private var idle = true
+    private var woken = false
     private var thread: Thread? = null
 
     private val seen = HashMap<String, String>()                 // id -> revision already handled
@@ -71,6 +72,21 @@ class Watcher<T : Any>(
     /** Called by the presenter when the transition has finished and the next image may be prepared. */
     fun signalIdle() { synchronized(lock) { idle = true; lock.notifyAll() } }
 
+    /** A new file has arrived (FTP upload or download finished): scan now instead of at the next poll interval. */
+    fun wake() { synchronized(lock) { woken = true; lock.notifyAll() } }
+
+    private fun waitInterval(ms: Long) {
+        val end = System.nanoTime() + ms * 1_000_000
+        synchronized(lock) {
+            while (!stopping && !woken) {
+                val left = (end - System.nanoTime()) / 1_000_000
+                if (left <= 0) break
+                lock.wait(left)
+            }
+            woken = false
+        }
+    }
+
     private fun waitMs(ms: Long) {
         val end = System.nanoTime() + ms * 1_000_000
         synchronized(lock) {
@@ -87,7 +103,7 @@ class Watcher<T : Any>(
         val interval = (cfg.pollIntervalSeconds * 1000).toLong()
         while (!stopping) {
             try { tick() } catch (e: Exception) { log("scan failed: $e") }
-            waitMs(interval)
+            waitInterval(interval)
         }
         log("watcher stopped")
     }

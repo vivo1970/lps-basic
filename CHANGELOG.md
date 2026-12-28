@@ -2,6 +2,49 @@
 
 All notable changes to Live Photo Show Basic are documented in this file.
 
+## [0.3.0] - 2026-12-28
+
+### Added
+
+- **Android: built-in FTP server** (`[Services] ftp_server = builtin`, now the default for new settings files): the
+  camera uploads directly to Live Photo Show Basic, no other app needed. `[FTP server]` section as on Windows and the
+  Raspberry Pi (`port` 2121 - Android apps cannot use ports below 1024 -, `user`, `password`, `passive_ports`,
+  `max_connections`). Photos are written under a hidden temporary name and get their real name only when complete;
+  they are stored in `Android/data/com.andreavivoda.lps.basic/files/Received`. The start screen shows the camera's
+  FTP settings (phone address, port, user, password) and the last FTP events. The server runs while the app is on
+  the screen; no photo permission is needed in this mode.
+- **Android: photos from another FTP server** (`[Source] folder = ftp://host[:port]/path` with `remote_user` and
+  `remote_password`, for example a NAS), as on Windows and the Raspberry Pi: the newest new photo is downloaded,
+  checked and shown; nothing is changed on the server.
+- Android: Camera Port stays available (`ftp_server = external`, `folder = DCIM/CameraPort`); the photo permission
+  is asked for in this mode only. Settings files of version 0.2.0 keep working unchanged.
+- Android: a test build (`assembleDebug`) installs next to the real app as "LPS Basic test" with its own settings.
+- **All platforms: "Delete photos"** (settings page in the browser on Windows and the Raspberry Pi / Linux, settings
+  screen on Android): after a confirmation that shows how many photos and how much space, deletes the photos stored
+  by Live Photo Show Basic, to free space. Only the program's own folders (the built-in FTP server's folder, or the
+  cache of the photos downloaded with `folder = ftp://...`) and only photo files (JPEG, HEIC, RAW and the types in
+  `extensions`), also in sub-folders; other files, uploads in progress and the folder of another FTP program are
+  never touched. On the Raspberry Pi the deletion runs as the player's user (`lps-basic-photos@.service`), because
+  the settings page service cannot open the home folders.
+
+### Changed
+
+- Settings page in the browser (Windows, Raspberry Pi / Linux): the logo in the header, before the name and the
+  path of the settings file.
+- The contact address info@andreavivoda.com is a link to the website https://www.andreavivoda.com/ (where one can
+  also send an e-mail): on the start screen on Windows (click) and Android (tap), and at the top right of the
+  settings page in the browser (Windows, Raspberry Pi / Linux). The Raspberry Pi's screen has no pointer: there the
+  address stays plain text.
+- **Save & Restart** replaces Save and Restart on the settings page (Windows, Raspberry Pi / Linux) and Save on
+  Android: saving always started the program again; pressed without changes it simply restarts.
+
+### Update notes
+
+- Raspberry Pi: extract the new version and run `sudo ./setup-pi.sh` again (it installs the new
+  `lps-basic-photos@.service` used by "Delete photos"); the settings file and the photos are kept.
+- Android: settings files of 0.2.0 keep using Camera Port; to use the built-in FTP server, press **Defaults** in the
+  settings (or set `ftp_server = builtin` and leave `folder` empty).
+
 ## [0.2.0] - 2026-12-28
 
 ### Added

@@ -1,0 +1,130 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+
+namespace LpsBasic
+{
+    /// <summary>
+    /// The photos stored by Live Photo Show Basic, for "Delete photos" of the settings page. Same rules as
+    /// linux/lpsbasic/photos.py: only the folders of the program (the built-in FTP server's folder, or the cache of the
+    /// photos downloaded from another FTP server) and only photo files (the extensions of [Source] plus common photo and
+    /// RAW types, and temporary files of uploads that ended long ago), also in sub-folders; empty sub-folders are
+    /// removed afterwards. Other files are kept. A folder of another FTP program (ftp_server = external) is not touched.
+    /// </summary>
+    public static class Photos
+    {
+        public static readonly string[] PhotoExtensions = {
+            "jpg", "jpeg", "jpe", "heic", "heif", "hif", "png", "tif", "tiff", "webp",
+            // RAW files that cameras often send together with the JPEG
+            "nef", "nrw", "cr2", "cr3", "crw", "arw", "srf", "sr2", "raf", "rw2", "rwl", "orf", "dng", "pef", "srw",
+            "x3f", "3fr", "iiq", "erf", "mos", "mrw", "kdc"
+        };
+        private static readonly string[] TempSuffixes = { ".lps-part", ".lps-upload" };
+        private const double TempMinAgeSeconds = 120;   // a temporary file this recent may still be an upload in progress
+        private const int MaxDepth = 8;
+
+        public sealed class Result
+        {
+            public List<string> Folders = new List<string>();
+            public string Note = "";
+            public int Count;          // photos found (count) or deleted (delete)
+            public long Bytes;
+            public int Failed;
+        }
+
+        /// <summary>The folders that hold the program's photos; note = why nothing can be deleted.</summary>
+        public static List<string> Folders(Config cfg, string remoteCache, out string note)
+        {
+            note = "";
+            List<string> list = new List<string>();
+            if (cfg.RemoteSource) list.Add(remoteCache);
+            else if (cfg.BuiltinFtpServer) list.Add(cfg.SourceFolder);
+            else note = "The photos are in " + cfg.SourceFolder + ", the folder of the other FTP program (ftp_server = external): " +
+                        "Live Photo Show Basic does not delete them. Delete them with that program.";
+            return list;
+        }
+
+        public static Result Count(Config cfg, string remoteCache) { return Run(cfg, remoteCache, false); }
+
+        public static Result Delete(Config cfg, string remoteCache) { return Run(cfg, remoteCache, true); }
+
+        private static Result Run(Config cfg, string remoteCache, bool delete)
+        {
+            Result r = new Result();
+            r.Folders = Folders(cfg, remoteCache, out r.Note);
+            HashSet<string> exts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string e in PhotoExtensions) exts.Add(e);
+            foreach (string e in cfg.Extensions) exts.Add(e);
+            DateTime now = DateTime.UtcNow;
+            foreach (string folder in r.Folders)
+            {
+                if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder)) continue;
+                List<FileInfo> files = new List<FileInfo>();
+                Collect(new DirectoryInfo(folder), 0, exts, now, files);
+                foreach (FileInfo f in files)
+                {
+                    if (!delete) { r.Count++; r.Bytes += f.Length; continue; }
+                    long size = f.Length;
+                    try
+                    {
+                        if ((f.Attributes & FileAttributes.ReadOnly) != 0) f.Attributes &= ~FileAttributes.ReadOnly;
+                        f.Delete();
+                        r.Count++;
+                        r.Bytes += size;
+                    }
+                    catch (Exception) { r.Failed++; }
+                }
+                if (delete) RemoveEmptySubfolders(new DirectoryInfo(folder), true);
+            }
+            return r;
+        }
+
+        private static void Collect(DirectoryInfo dir, int depth, HashSet<string> exts, DateTime now, List<FileInfo> files)
+        {
+            FileSystemInfo[] entries;
+            try { entries = dir.GetFileSystemInfos(); }
+            catch (Exception) { return; }
+            foreach (FileSystemInfo e in entries)
+            {
+                if ((e.Attributes & FileAttributes.ReparsePoint) != 0) continue;   // links and junctions are not followed
+                DirectoryInfo d = e as DirectoryInfo;
+                if (d != null)
+                {
+                    if (depth < MaxDepth) Collect(d, depth + 1, exts, now, files);
+                    continue;
+                }
+                FileInfo f = (FileInfo)e;
+                if (IsPhoto(f, exts, now)) files.Add(f);
+            }
+        }
+
+        private static bool IsPhoto(FileInfo f, HashSet<string> exts, DateTime now)
+        {
+            string name = f.Name;
+            foreach (string s in TempSuffixes)
+                if (name.EndsWith(s, StringComparison.OrdinalIgnoreCase))
+                    return (now - f.LastWriteTimeUtc).TotalSeconds >= TempMinAgeSeconds;
+            int dot = name.LastIndexOf('.');
+            return dot >= 0 && exts.Contains(name.Substring(dot + 1));
+        }
+
+        private static void RemoveEmptySubfolders(DirectoryInfo dir, bool isRoot)
+        {
+            DirectoryInfo[] subs;
+            try { subs = dir.GetDirectories(); }
+            catch (Exception) { return; }
+            foreach (DirectoryInfo d in subs)
+                if ((d.Attributes & FileAttributes.ReparsePoint) == 0) RemoveEmptySubfolders(d, false);
+            if (isRoot) return;
+            try { if (dir.GetFileSystemInfos().Length == 0) dir.Delete(); }
+            catch (Exception) { }
+        }
+
+        public static string SizeText(long n)
+        {
+            if (n >= 1024L * 1024 * 1024) return (n / (1024.0 * 1024 * 1024)).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " GB";
+            if (n >= 1024L * 1024) return (n / (1024.0 * 1024)).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " MB";
+            return ((n + 1023) / 1024).ToString(System.Globalization.CultureInfo.InvariantCulture) + " KB";
+        }
+    }
+}

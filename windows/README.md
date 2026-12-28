@@ -1,4 +1,4 @@
-# Live Photo Show Basic 0.2.0 for Windows - source folder
+# Live Photo Show Basic 0.3.0 for Windows - source folder
 
 This folder holds the Windows program: WPF on .NET Framework 4.8, built with the C# compiler included in Windows,
 with its own FTP server and optional DHCP server.

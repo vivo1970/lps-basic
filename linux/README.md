@@ -15,7 +15,8 @@ runs on a Linux desktop and, for tests, on Windows.
 | `lpsbasic/ftp.py`, `services.py` | built-in FTP server (uploads renamed when complete, `max_connections`), start screen lines |
 | `lpsbasic/remote.py` | `folder = ftp://...`: downloads the newest photo from another FTP server (NAS) into a cache folder |
 | `lpsbasic/netsetup.py` | Pi only, root service `lps-basic-network`: Wi-Fi access point (hostapd) and DHCP (dnsmasq) |
-| `lpsbasic/webedit.py`, `settings.html` | Pi only, root service `lps-basic-web`: settings page in the browser (password, check before save, defaults, restart); the Windows edition serves the same `settings.html` |
+| `lpsbasic/webedit.py`, `settings.html` | Pi only, root service `lps-basic-web`: settings page in the browser (password, check before save, defaults, Save & Restart, Delete photos); the Windows edition serves the same `settings.html` |
+| `lpsbasic/photos.py` | "Delete photos": the program's photo folders, count and delete (only photo files); on the Pi run by `lps-basic-photos@count` / `@delete` as the player's user |
 | `lpsbasic/qr.py` | QR code of the settings page on the start screen (same encoder as `windows/src/QrCode.cs`) |
 | `lpsbasic/single.py` | only one copy of the player at a time (flock on `/run/lock/lps-basic.lock`) |
 | `setup/setup-pi.sh` | installation on Raspberry Pi OS Lite, Archer T2U Plus driver, systemd services |

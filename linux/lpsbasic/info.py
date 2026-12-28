@@ -4,8 +4,9 @@ import os
 import sys
 
 NAME = "Live Photo Show Basic"
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 CONTACT = "info@andreavivoda.com"
+WEBSITE = "https://www.andreavivoda.com/"   # the contact address links to it (settings page; start screens with a pointer)
 
 
 def is_raspberry_pi():

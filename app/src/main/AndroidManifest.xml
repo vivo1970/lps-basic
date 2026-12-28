@@ -1,12 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Read the photos that Camera Port stores in DCIM/CameraPort (read-only access to the media library). -->
+    <!-- Only with ftp_server = external and a phone folder (Camera Port): read the photos that Camera Port stores
+         in DCIM/CameraPort (read-only access to the media library). Asked for in that case only. -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
-    <!-- Show the phone's own IP addresses on the start screen. ACCESS_NETWORK_STATE gives the connected networks;
-         INTERNET is needed by Android to list the network interfaces, including the hotspot interface when the phone
-         is the access point. The app itself sends and receives nothing over the network. -->
+    <!-- INTERNET: the built-in FTP server that receives the camera's photos on the local network, the download of
+         photos from another FTP server (folder = ftp://...), and the list of the phone's network interfaces.
+         ACCESS_NETWORK_STATE: the phone's own IP addresses for the start screen. Nothing is sent to the internet. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.INTERNET" />
 

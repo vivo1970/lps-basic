@@ -13,8 +13,13 @@
   html, body { overflow: hidden; }
   body { margin: 0; font-family: system-ui, sans-serif; display: flex; flex-direction: column;
          height: 100vh; height: 100dvh; }
-  header { padding: 8px 12px; background: #222; color: #eee; font-size: 15px; flex: none; }
+  header { padding: 8px 12px; background: #222; color: #eee; font-size: 15px; flex: none;
+           display: flex; align-items: center; gap: 10px; }
+  header img { height: 40px; width: auto; flex: none; }
+  header .title { flex: 1; min-width: 0; }
   header small { color: #aaa; display: block; font-size: 12px; word-break: break-all; }
+  header a { flex: none; align-self: flex-start; color: #9cf; font-size: 13px; }
+  @media (max-width: 480px) { header img { height: 32px; } header a { font-size: 11px; } }
   textarea { flex: 1; min-height: 0; width: 100%; box-sizing: border-box; border: 0; padding: 8px; resize: none;
              font: 13px/1.4 ui-monospace, Menlo, Consolas, monospace; white-space: pre; overflow: auto; }
   #panel { max-height: 30%; overflow: auto; font-size: 14px; flex: none; }
@@ -29,19 +34,20 @@
   }
   nav button:disabled { opacity: 0.45; }
   #save { background: #1e8449; color: #fff; border-color: #1e8449; }
-  #restart { flex: 0.8; }
+  #delete { color: #c0392b; border-color: #c0392b; }
+  @media (prefers-color-scheme: dark) { #delete { color: #ff8a7a; border-color: #ff8a7a; } }
 </style>
 </head>
 <body>
-<header>{{TITLE}} - settings<small>{{PATH}}</small></header>
+<header><img src="/logo.png" alt="LPS"><div class="title">{{TITLE}} - settings<small>{{PATH}}</small></div><a href="{{WEBSITE}}" target="_blank" rel="noopener" title="{{WEBSITE}} - also to write an e-mail">{{CONTACT}}</a></header>
 <textarea id="text" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off"></textarea>
 <div id="panel"></div>
 <nav>
-  <button id="save">Save</button>
+  <button id="save" title="Save the settings and start Live Photo Show Basic again: the start screen appears on the display">Save &amp; Restart</button>
   <button id="check">Check</button>
   <button id="defaults">Defaults</button>
   <button id="undo" title="Throw away the changes not saved yet and show the saved file again">Undo changes</button>
-  <button id="restart" title="Restart Live Photo Show Basic: the start screen appears again on the display">Restart</button>
+  <button id="delete" title="Delete the photos stored by Live Photo Show Basic, to free space">Delete photos</button>
 </nav>
 <script>
 // height of the area really visible (address bar and on-screen keyboard excluded), also where 100dvh is unknown
@@ -93,12 +99,22 @@ undo.onclick = () => {
   if (!confirm("Throw away your changes and show the saved file again?")) return;
   load("Changes thrown away: this is the saved file.");
 };
-document.getElementById("restart").onclick = async () => {
-  if (ta.value !== saved && !confirm("Your changes are not saved. Restart anyway (without them)?")) return;
-  if (!confirm("Restart Live Photo Show Basic? The display shows the start screen again.")) return;
-  const r = await fetch("/api/restart", { method: "POST", headers: { "X-Requested-With": "lps-basic" } });
-  if (r.status === 200) show("ok", "Restarting: the start screen appears on the display in a few seconds.", []);
-  else show("err", "Restart failed (error " + r.status + ").", []);
+function size(n) {
+  return n >= 1073741824 ? (n / 1073741824).toFixed(1) + " GB" : n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.ceil(n / 1024) + " KB";
+}
+document.getElementById("delete").onclick = async () => {
+  const c = await api("/api/photos");
+  if (c.status !== 200) { show("err", "Cannot count the photos: " + (c.body.error || ("error " + c.status)), []); return; }
+  if (c.body.note) { show("err", c.body.note, []); return; }
+  const where = (c.body.folders || []).join(", ");
+  if (!c.body.count) { show("ok", "No photos to delete in " + where + ".", []); return; }
+  if (!confirm("Delete " + c.body.count + " photo" + (c.body.count === 1 ? "" : "s") + " (" + size(c.body.bytes) + ") in " + where +
+      "?\n\nThey cannot be recovered. The photo on the display stays until the next one arrives.")) return;
+  const r = await fetch("/api/delete-photos", { method: "POST", headers: { "X-Requested-With": "lps-basic" } });
+  let b = {}; try { b = await r.json(); } catch (e) {}
+  if (r.status !== 200) { show("err", "Photos not deleted: " + (b.error || ("error " + r.status)), []); return; }
+  show(b.failed ? "err" : "ok", b.deleted + " photo" + (b.deleted === 1 ? "" : "s") + " deleted, " + size(b.bytes) + " freed." +
+    (b.failed ? " " + b.failed + " could not be deleted (in use?)." : ""), []);
 };
 document.getElementById("check").onclick = async () => {
   const r = await api("/api/check", ta.value);
@@ -106,18 +122,18 @@ document.getElementById("check").onclick = async () => {
   else show("ok", "No errors.", []);
 };
 document.getElementById("defaults").onclick = async () => {
-  if (!confirm("Replace the text with the default settings? {{KEPT}} Nothing is saved until you press Save.")) return;
+  if (!confirm("Replace the text with the default settings? {{KEPT}} Nothing is saved until you press Save & Restart.")) return;
   const r = await api("/api/defaults"); ta.value = r.body.text || ta.value; changed();
   show("ok", "Default settings loaded (not saved yet).", []);
 };
 document.getElementById("save").onclick = async () => {
   const r = await api("/api/save", ta.value);
-  if (r.status === 200) { saved = ta.value; changed(); show("ok", "Saved. Live Photo Show Basic starts again with the new settings in a few seconds.{{SAVE_NOTE}}", []); }
+  if (r.status === 200) { saved = ta.value; changed(); show("ok", "Saved. Live Photo Show Basic starts again with the new settings in a few seconds (start screen on the display).{{SAVE_NOTE}}", []); }
   else if (r.status === 422) show("err", "Not saved. Correct " + (r.body.errors.length === 1 ? "this error" : "these " + r.body.errors.length + " errors") + " first:", r.body.errors);
   else show("err", "Not saved: " + (r.body.error || ("error " + r.status)), []);
 };
 window.addEventListener("beforeunload", e => { if (ta.value !== saved) { e.preventDefault(); e.returnValue = ""; } });
-load("Settings loaded. Change them, then Save.");
+load("Settings loaded. Change them, then Save & Restart.");
 </script>
 </body>
 </html>

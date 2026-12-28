@@ -40,8 +40,7 @@ def default_config_path(platform):
     return os.path.join(base, "lps-basic", CONFIG_NAME)
 
 
-def default_photo_folder():
-    return os.path.join(os.path.expanduser("~"), "Pictures", "LPS-Basic")
+from .photos import default_photo_folder  # noqa: E402  (also used by "Delete photos")
 
 
 def log_folder(platform, config_path):

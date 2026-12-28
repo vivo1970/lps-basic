@@ -12,8 +12,8 @@ android {
         applicationId = "com.andreavivoda.lps.basic"
         minSdk = 29
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.2.0"
+        versionCode = 5
+        versionName = "0.3.0"
     }
 
     // Release signing: the key never lives in the repository. It is read from environment variables
@@ -32,6 +32,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            // a test build installs next to the real app (its own settings), named "LPS Basic test"
+            applicationIdSuffix = ".test"
+            versionNameSuffix = "-test"
+        }
         release {
             isMinifyEnabled = false
             signingConfigs.findByName("release")?.let { signingConfig = it }

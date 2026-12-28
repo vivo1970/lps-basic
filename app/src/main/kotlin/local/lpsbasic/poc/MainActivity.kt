@@ -25,9 +25,17 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import java.io.File
+import java.io.IOException
+import java.net.BindException
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.random.Random
 
-/** Full-screen player: shows the newest complete photo that arrives in the watched MediaStore folder. */
+/**
+ * Full-screen player: shows the newest complete photo that arrives from the source chosen in the settings
+ * (the built-in FTP server, a MediaStore folder such as DCIM/CameraPort, or another FTP server).
+ */
 class MainActivity : Activity() {
     private lateinit var cfg: Config
     private var configErrors: List<String> = emptyList()   // blocking: nothing is shown until the file is corrected
@@ -47,6 +55,16 @@ class MainActivity : Activity() {
     private var watcher: Watcher<Bitmap>? = null
     private var finishTransition: (() -> Unit)? = null
 
+    // built-in FTP server (ftp_server = builtin): runs while the app is on the screen
+    @Volatile private var ftpGeneration = 0   // a start thread from an earlier start keeps going only while it is current
+    private var ftpThread: Thread? = null
+    @Volatile private var ftpServer: FtpServer? = null
+    @Volatile private var ftpStatus = ""
+    private val events = ArrayList<String>()   // the last FTP events, shown on the start screen
+
+    // photos from another FTP server (folder = ftp://...)
+    private var remote: RemoteSource? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         loadConfig()
@@ -58,8 +76,10 @@ class MainActivity : Activity() {
         super.onStart()
         if (configFile(this).lastModified() != loadedConfigStamp) { // edited meanwhile
             stopWatcher()
-            watcher = null          // the next watcher uses the new settings
+            watcher = null          // the next watcher and sources use the new settings
+            remote = null
             sourceStatus = ""
+            events.clear()
             loadConfig()
             applyWindowSettings()
             resetStage()
@@ -75,8 +95,13 @@ class MainActivity : Activity() {
             }
             return
         }
-        if (hasPermission()) startWatcher()
-        else requestPermissions(arrayOf(mediaPermission()), REQUEST_MEDIA)
+        when (cfg.sourceMode) {
+            SourceMode.BUILTIN_FTP -> { startFtpServer(); startWatcher() }
+            SourceMode.REMOTE_FTP -> { startRemote(); startWatcher() }
+            SourceMode.MEDIA_FOLDER ->
+                if (hasPermission()) startWatcher()
+                else requestPermissions(arrayOf(mediaPermission()), REQUEST_MEDIA)
+        }
     }
 
     override fun onStop() {
@@ -84,6 +109,8 @@ class MainActivity : Activity() {
         status.removeCallbacks(refreshStatus)
         finishTransitionNow()
         stopWatcher()
+        remote?.stop()
+        stopFtpServer()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -99,7 +126,7 @@ class MainActivity : Activity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode != REQUEST_MEDIA) return
-        if (hasPermission() && configErrors.isEmpty()) startWatcher() else updateStatus()
+        if (hasPermission() && configErrors.isEmpty() && cfg.sourceMode == SourceMode.MEDIA_FOLDER) startWatcher() else updateStatus()
     }
 
     // ---- configuration
@@ -118,7 +145,7 @@ class MainActivity : Activity() {
         configErrors = errors
         loadedConfigStamp = file.lastModified()
         errors.forEach { Log.w(TAG, "config error: $it") }
-        if (errors.isEmpty()) Log.i(TAG, "config loaded from $file; folder=${cfg.relativePath}")
+        if (errors.isEmpty()) Log.i(TAG, "config loaded from $file; source ${cfg.sourceMode} ${cfg.folder}")
         else Log.w(TAG, "config $file has ${errors.size} error(s): not playing")
     }
 
@@ -195,6 +222,12 @@ class MainActivity : Activity() {
             setTextColor(Color.rgb(150, 150, 150))
             textSize = 16f
             text = CONTACT
+            // a link to the website (where one can also write an e-mail)
+            paintFlags = paintFlags or android.graphics.Paint.UNDERLINE_TEXT_FLAG
+            setOnClickListener {
+                try { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(WEBSITE))) }
+                catch (e: Exception) { Log.w(TAG, "cannot open $WEBSITE: $e") }
+            }
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
                 topMargin = (8 * dp).toInt()
@@ -249,15 +282,37 @@ class MainActivity : Activity() {
         }
         if (imageShown || !cfg.showStatusText) { startPanel.visibility = View.GONE; return }
         val lines = mutableListOf("Live Photo Show Basic ${BuildConfigInfo.version(this)}")
-        when {
-            !hasPermission() -> lines += listOf("Photo access is needed to read ${cfg.relativePath}.",
-                "Allow it when asked, or in Settings > Apps > LPS Basic > Permissions (allow all photos).")
-            sourceStatus.isNotEmpty() -> lines += sourceStatus
-            else -> lines += "Waiting for the first photo in ${cfg.relativePath}"
+        when (cfg.sourceMode) {
+            SourceMode.BUILTIN_FTP -> {
+                lines += sourceStatus.ifEmpty { "Waiting for the first photo from the camera" }
+                lines += ftpLine()
+                synchronized(events) { lines += events }
+            }
+            SourceMode.REMOTE_FTP -> {
+                remote?.let { lines += it.statusLine() }
+                if (sourceStatus.isNotEmpty()) lines += sourceStatus
+            }
+            SourceMode.MEDIA_FOLDER -> {
+                when {
+                    !hasPermission() -> lines += listOf("Photo access is needed to read ${cfg.relativePath}.",
+                        "Allow it when asked, or in Settings > Apps > LPS Basic > Permissions (allow all photos).")
+                    sourceStatus.isNotEmpty() -> lines += sourceStatus
+                    else -> lines += "Waiting for the first photo in ${cfg.relativePath}"
+                }
+                lines += NetworkAddresses.describe(this)
+            }
         }
-        lines += NetworkAddresses.describe(this)
         lines += "Long-press the screen to change the settings."
         showStatus(lines)
+    }
+
+    /** The values to enter in the camera's FTP profile, or why the built-in FTP server is not running. */
+    private fun ftpLine(): String {
+        if (ftpServer == null) return ftpStatus.ifEmpty { "FTP server starting..." }
+        val addrs = NetworkAddresses.ipv4(this)
+        val server = if (addrs.isEmpty()) "(no network: turn on the hotspot or Wi-Fi)"
+                     else addrs.joinToString("  or  ") { "${it.address} (${it.label})" }
+        return "Camera FTP settings:  server $server   port ${cfg.ftpPort}   user ${cfg.ftpUser}   Password: ${cfg.ftpPassword}"
     }
 
     /** The start screen text with one empty line between its lines. */
@@ -273,10 +328,18 @@ class MainActivity : Activity() {
 
     private fun hasPermission() = checkSelfPermission(mediaPermission()) == PackageManager.PERMISSION_GRANTED
 
+    private fun receivedFolder(): File = receivedFolder(this)
+
+    private fun createSource(): CandidateSource = when (cfg.sourceMode) {
+        SourceMode.BUILTIN_FTP -> FolderSource(receivedFolder().also { it.mkdirs() }, cfg)
+        SourceMode.REMOTE_FTP -> FolderSource(remote!!.cache, cfg)
+        SourceMode.MEDIA_FOLDER -> MediaStoreSource(contentResolver, cfg)
+    }
+
     private fun startWatcher() {
         if (watcher == null) {
             watcher = Watcher(
-                cfg, MediaStoreSource(contentResolver, cfg),
+                cfg, createSource(),
                 decode = { _, data -> ImageDecoding.decode(data, cfg, screenLongSide()) },
                 onItem = { c, bmp -> runOnUiThread { present(c.name, bmp) } },
                 onStatus = { s -> runOnUiThread { sourceStatus = s; updateStatus() } },
@@ -289,6 +352,81 @@ class MainActivity : Activity() {
 
     private fun stopWatcher() {
         watcher?.stop()
+    }
+
+    private fun startRemote() {
+        val r = remote ?: RemoteSource(cfg, remoteCache(this),
+            onDownloaded = { watcher?.wake() },
+            onChanged = { runOnUiThread { updateStatus() } },
+            log = { Log.i(TAG, it) }
+        ).also { it.prepareCache(); remote = it }
+        r.start()
+    }
+
+    // ---- built-in FTP server
+
+    private fun startFtpServer() {
+        if (ftpThread != null) return
+        val gen = ++ftpGeneration
+        val c = cfg
+        val folder = receivedFolder()
+        val t = Thread({
+            try {
+                while (gen == ftpGeneration) {
+                    val s = FtpServer(c.ftpPort, c.ftpUser, c.ftpPassword, c.ftpPassiveFirst, c.ftpPassiveLast, folder,
+                        c.ftpMaxConnections,
+                        onUploaded = { _, _ -> watcher?.wake() },
+                        onEvent = { addEvent(it) },
+                        log = { Log.i(TAG, it) })
+                    try {
+                        s.start()
+                    } catch (e: IOException) {
+                        val why = if (e is BindException)
+                            "port ${c.ftpPort} is already used by another app (Camera Port or another FTP app? stop it or change [FTP server] port)"
+                        else e.message ?: e.toString()
+                        setFtpStatus("FTP server not running: $why")
+                        Thread.sleep(5000)   // tried again: the other app may be stopped meanwhile
+                        continue
+                    }
+                    synchronized(this) {
+                        if (gen == ftpGeneration) ftpServer = s else s.stop()
+                    }
+                    setFtpStatus("")
+                    break
+                }
+            } catch (e: InterruptedException) {
+                // stopped
+            }
+        }, "LPS-FTP-start")
+        t.isDaemon = true
+        ftpThread = t
+        t.start()
+    }
+
+    private fun stopFtpServer() {
+        ftpGeneration++
+        ftpThread?.interrupt()
+        ftpThread = null
+        synchronized(this) {
+            ftpServer?.stop()
+            ftpServer = null
+        }
+        ftpStatus = ""
+    }
+
+    private fun setFtpStatus(s: String) {
+        if (s == ftpStatus) return
+        ftpStatus = s
+        if (s.isNotEmpty()) Log.w(TAG, s)
+        runOnUiThread { updateStatus() }
+    }
+
+    private fun addEvent(text: String) {
+        synchronized(events) {
+            events.add(SimpleDateFormat("HH:mm:ss", Locale.ROOT).format(Date()) + "  " + text)
+            while (events.size > 3) events.removeAt(0)
+        }
+        runOnUiThread { updateStatus() }
     }
 
     private fun screenLongSide(): Int {
@@ -408,6 +546,13 @@ class MainActivity : Activity() {
         private const val TAG = "LPS"
         private const val REQUEST_MEDIA = 1
         private const val CONTACT = "info@andreavivoda.com"
+        private const val WEBSITE = "https://www.andreavivoda.com/"
+
+        /** Folder of the photos received by the built-in FTP server (readable over USB). */
+        fun receivedFolder(context: Context): File = File(context.getExternalFilesDir(null) ?: context.filesDir, "Received")
+
+        /** Cache of the photos downloaded from another FTP server (folder = ftp://...). */
+        fun remoteCache(context: Context): File = File(context.cacheDir, "remote-cache")
 
         /** lps-basic.ini in the app's external files folder (readable and editable over USB), else internal storage. */
         fun configFile(context: Context): File {

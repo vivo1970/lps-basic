@@ -5,6 +5,9 @@ same rules as the program and never saves a file with errors; "Defaults" loads t
 Wi-Fi name, Wi-Fi password, country and page password, so that nobody locks himself out. Protected by a password
 (HTTP Basic authentication, any user name): [Web] password, or else the Wi-Fi password.
 
+"Save & Restart" saves the file; the program sees the new file and starts again (start screen, new settings).
+"Delete photos" deletes the photos stored by the program (lpsbasic/photos.py) after a confirmation.
+
 If [Web] port is used by another program, the next free port is used. The port in use (or the reason why the
 page is not running) is written to STATUS_FILE, which the program shows on the start screen.
 
@@ -25,9 +28,10 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import config as config_mod
+from . import photos as photos_mod
 from .app import default_config_path, file_stamp
 from .default_ini import default_ini, set_value
-from .info import NAME, VERSION, platform_name
+from .info import CONTACT, NAME, VERSION, WEBSITE, platform_name
 
 log = logging.getLogger("lps.web")
 
@@ -35,6 +39,10 @@ MAX_BODY = 512 * 1024
 CHECK_S = 3.0
 PORT_TRIES = 20             # [Web] port busy: the next ports tried
 STATUS_FILE = "/run/lps-basic-web/status.json"   # RuntimeDirectory of the service lps-basic-web
+# Raspberry Pi: this service cannot open the home folders; lps-basic-photos@count / @delete (run as the player's
+# user) write their result here. Set by setup-pi.sh; without it the photos are counted and deleted here directly.
+PHOTOS_SERVICE_ENV = "LPS_PHOTOS_SERVICE"
+PHOTOS_RESULT_DIR = "/run/lps-basic-photos"
 
 
 def load(path, platform):
@@ -182,6 +190,9 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/api/settings":
             text, cfg, errors = load(srv.config_path, srv.platform)
             self._json(200, {"text": text, "errors": errors, "path": srv.config_path})
+        elif self.path == "/api/photos":
+            r = self.server.photos("count")
+            self._json(500 if "error" in r else 200, r)
         elif self.path == "/api/defaults":
             _, cfg, _ = load(srv.config_path, srv.platform)
             self._json(200, {"text": defaults_for(cfg, srv.platform)})
@@ -191,13 +202,16 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self._authorized():
             return
-        if self.path == "/api/restart":
+        if self.path == "/api/delete-photos":
             if self.headers.get("X-Requested-With") != "lps-basic":
                 self._json(403, {"error": "missing request header"})
                 return
-            log.info("Restart asked from %s", self.address_string())
-            self._json(200, {"ok": True})
-            threading.Thread(target=self.server.restart, daemon=True).start()
+            log.info("Delete photos asked from %s", self.address_string())
+            r = self.server.photos("delete")
+            if "error" not in r:
+                log.info("Deleted %d photo(s), %s, in %s (%d could not be deleted)", r.get("deleted", 0),
+                         photos_mod.size_text(r.get("bytes", 0)), ", ".join(r.get("folders", [])), r.get("failed", 0))
+            self._json(500 if "error" in r else 200, r)
             return
         text = self._read_text()
         if text is None:
@@ -286,19 +300,37 @@ def make_server(path, platform, port, address=""):
     srv.platform = platform
     srv.last_good_password = ""
     srv.lock = threading.Lock()
-    srv.restart = restart_player
+    srv.photos = lambda kind: photos_action(path, platform, kind)
     return srv
 
 
-def restart_player():
-    """Restarts the program (service lps-basic): it shows the start screen again."""
-    time.sleep(0.5)  # the answer reaches the browser first
+def photos_action(path, platform, kind):
+    """kind = "count" or "delete": the result of lpsbasic.photos, or {"error": ...}."""
+    service = os.environ.get(PHOTOS_SERVICE_ENV, "")
+    if not service:
+        _, cfg, errors = load(path, platform)
+        if errors:
+            return {"error": "the settings file has errors: correct them first"}
+        try:
+            return photos_mod.count(cfg) if kind == "count" else photos_mod.delete(cfg)
+        except OSError as ex:
+            return {"error": str(ex)}
+    started = time.time()
     try:
-        r = subprocess.run(["systemctl", "restart", "lps-basic.service"], capture_output=True, text=True, timeout=30)
-        if r.returncode != 0:
-            log.error("Restart failed: %s", (r.stderr or r.stdout).strip())
+        r = subprocess.run(["systemctl", "start", "%s@%s.service" % (service, kind)],
+                           capture_output=True, text=True, timeout=300)
     except (OSError, subprocess.SubprocessError) as ex:
-        log.error("Restart failed: %s", ex)
+        return {"error": "cannot run %s@%s: %s" % (service, kind, ex)}
+    try:
+        with open(os.path.join(PHOTOS_RESULT_DIR, kind + ".json"), encoding="utf-8") as f:
+            result = json.load(f)
+    except (OSError, ValueError):
+        result = None
+    if result is None or result.get("time", 0) < started - 1:
+        if r.returncode != 0:
+            log.error("%s@%s failed: %s", service, kind, (r.stderr or r.stdout).strip())
+        return {"error": "%s@%s gave no result (see: journalctl -u %s@%s)" % (service, kind, service, kind)}
+    return result
 
 
 def main(argv=None):
@@ -353,10 +385,11 @@ ICONS = {
     "/favicon.ico": ("favicon.ico", "image/x-icon"),
     "/icon-180.png": ("icon-180.png", "image/png"),
     "/apple-touch-icon.png": ("icon-180.png", "image/png"),
+    "/logo.png": ("logo.png", "image/png"),           # in the page header
 }
 
 # The page is lpsbasic/settings.html (also used by the Windows edition). Placeholders: {{TITLE}}, {{PATH}},
-# {{KEPT}} (what Defaults keeps), {{SAVE_NOTE}}.
+# {{KEPT}} (what Defaults keeps), {{SAVE_NOTE}}, {{WEBSITE}} and {{CONTACT}} (the link in the header).
 PAGE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "settings.html")
 
 
@@ -365,7 +398,8 @@ def page(path):
         text = f.read()
     return (text.replace("{{TITLE}}", "%s %s" % (NAME, VERSION)).replace("{{PATH}}", path)
             .replace("{{KEPT}}", "Wi-Fi name, Wi-Fi password, country and page password are kept.")
-            .replace("{{SAVE_NOTE}}", " Wi-Fi changes may disconnect this phone."))
+            .replace("{{SAVE_NOTE}}", " Wi-Fi changes may disconnect this phone.")
+            .replace("{{WEBSITE}}", WEBSITE).replace("{{CONTACT}}", CONTACT))
 
 
 

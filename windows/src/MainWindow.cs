@@ -109,6 +109,16 @@ namespace LpsBasic
             contactText.Text = AppInfo.Contact;
             contactText.Foreground = statusText.Foreground;
             contactText.HorizontalAlignment = HorizontalAlignment.Center;
+            // a link to the website (where one can also write an e-mail); the hand shows even where the cursor is hidden
+            contactText.TextDecorations = TextDecorations.Underline;
+            contactText.Cursor = Cursors.Hand;
+            contactText.ToolTip = AppInfo.Website;
+            contactText.MouseLeftButtonUp += delegate(object s, MouseButtonEventArgs e)
+            {
+                e.Handled = true;
+                try { Process.Start(new ProcessStartInfo(AppInfo.Website) { UseShellExecute = true }); }
+                catch (Exception ex) { Log.Warn("Cannot open {0}: {1}", AppInfo.Website, ex.Message); }
+            };
             startPanel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             startPanel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
             startPanel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });

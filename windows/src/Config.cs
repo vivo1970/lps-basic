@@ -11,8 +11,9 @@ namespace LpsBasic
     public static class AppInfo
     {
         public const string Name = "Live Photo Show Basic";
-        public const string Version = "0.2.0";
+        public const string Version = "0.3.0";
         public const string Contact = "info@andreavivoda.com";
+        public const string Website = "https://www.andreavivoda.com/";   // the contact address on the start screen opens it
     }
 
     public enum TransitionType { Cut, Fade, SlideLeft, SlideRight, SlideUp, SlideDown, Random }

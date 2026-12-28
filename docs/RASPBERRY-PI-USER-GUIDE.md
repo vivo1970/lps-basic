@@ -40,11 +40,11 @@ What you need:
 
 1. Wait one or two minutes after switching on. Log in: on the Pi with a keyboard, or from your computer with
    `ssh <user>@lps.local`. On Windows use PowerShell; type the password you chose.
-2. Download and extract the program (replace `0.2.0` with the newest version on the Releases page):
+2. Download and extract the program (replace `0.3.0` with the newest version on the Releases page):
    ```bash
-   wget https://github.com/vivo1970/lps-basic/releases/download/v0.2.0/LPS-Basic-0.2.0-linux.tar.gz
-   tar xzf LPS-Basic-0.2.0-linux.tar.gz
-   cd LPS-Basic-0.2.0-linux
+   wget https://github.com/vivo1970/lps-basic/releases/download/v0.3.0/LPS-Basic-0.3.0-linux.tar.gz
+   tar xzf LPS-Basic-0.3.0-linux.tar.gz
+   cd LPS-Basic-0.3.0-linux
    ```
    Or install the newest development version from the source:
    `sudo apt install -y git && git clone https://github.com/vivo1970/lps-basic.git && cd lps-basic/linux/setup`.
@@ -69,7 +69,7 @@ any more.
 After switching on, the screen shows the logo at the top, then (with an empty line between the lines):
 
 ```
-Live Photo Show Basic 0.2.0
+Live Photo Show Basic 0.3.0
 
 Waiting for the first photo in /home/<user>/Pictures/LPS-Basic
 
@@ -84,7 +84,8 @@ Settings in the browser:  http://192.168.50.1  (Wi-Fi LPS-Basic)  or  http://192
 Settings: /boot/firmware/lps-basic.ini
 ```
 
-and the contact address info@andreavivoda.com at the bottom.
+and the contact address info@andreavivoda.com at the bottom. On the settings page in the browser the same address,
+top right, opens the website https://www.andreavivoda.com/ (where you can also send an e-mail).
 
 Without a USB adapter (or when the adapter has no 5 GHz) it says so and uses 2.4 GHz.
 
@@ -134,13 +135,20 @@ to change it:
   for a user name and a password: any user name, and the **Wi-Fi password** of `LPS-Basic` (or the password in
   `[Web]`, if you set one). Quicker: scan the QR code of the start screen for the phone's network. The page shows the whole file:
   - **Check** lists the errors, with their line numbers. Tap an error to jump to its line.
-  - **Save** checks the file first. A file with errors is **never saved**: correct the lines shown and save again.
-    The previous file is kept as `lps-basic.ini.previous`.
+  - **Save & Restart** checks the file first. A file with errors is **never saved**: correct the lines shown and
+    save again. After saving, Live Photo Show Basic starts again with the new settings: the display shows the start
+    screen with its addresses and the QR codes. Pressed without changes, it simply restarts (useful after the show,
+    or if something seems stuck). The previous file is kept as `lps-basic.ini.previous`.
   - **Defaults** loads the default settings into the editor (keeping the Wi-Fi name, the Wi-Fi password, the
-    country and the `[Web]` password). Nothing changes until you press Save.
+    country and the `[Web]` password). Nothing changes until you press Save & Restart.
   - **Undo changes** throws away what you typed and shows the saved file again (only active after a change).
-  - **Restart** starts Live Photo Show Basic again: the display shows the start screen with its addresses and the
-    QR code. Useful after the show, or if something seems stuck. (Save restarts by itself.)
+  - **Delete photos** deletes the photos stored by Live Photo Show Basic, to free space on the microSD card: it
+    shows how many photos and how much space, and asks for confirmation. Only the program's own folders are touched:
+    the folder of the built-in FTP server (`[Source] folder`, empty = `~/Pictures/LPS-Basic`) or, with
+    `folder = ftp://...`, the cache of the downloaded photos (nothing is deleted on the NAS). Only photo files
+    (JPEG, HEIC, RAW such as NEF, and the types in `extensions`), also in sub-folders; other files are kept. With
+    `ftp_server = external` and a folder of another FTP program, nothing is deleted. Deleted photos cannot be
+    recovered; the photo on the display stays until the next one arrives.
 
   After a change of the Wi-Fi name or password your phone loses the connection: connect again to the new network.
 - **On a computer:** switch the Pi off, put the microSD card into your computer and open the drive called

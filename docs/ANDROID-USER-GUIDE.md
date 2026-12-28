@@ -1,41 +1,48 @@
-# Live Photo Show Basic 0.2.0 for Android - user guide
+# Live Photo Show Basic 0.3.0 for Android - user guide
 
 Live Photo Show Basic shows, full screen, the newest photo that the camera sends to the phone by FTP.
-On Android the FTP server is the separate app **Camera Port**, which stores the photos in `DCIM/CameraPort`;
-Live Photo Show Basic reads them from there. The phone itself is the Wi-Fi access point: its **mobile hotspot**, called
-**"Router Wi-Fi"** in the Italian Samsung menus. No other device is needed.
+The phone itself is the Wi-Fi access point: its **mobile hotspot**, called **"Router Wi-Fi"** in the Italian Samsung
+menus. No other device is needed.
 
 ```
- camera ))) Wi-Fi ))) phone = hotspot ("Router Wi-Fi") + Camera Port (FTP server) + Live Photo Show Basic (display)
+ camera ))) Wi-Fi ))) phone = hotspot ("Router Wi-Fi") + Live Photo Show Basic (FTP server and display)
  gets its address                address shown on the Live Photo Show Basic start screen, e.g. 192.168.69.120
  from the phone
 ```
+
+The photos can come from three places (`[Services] ftp_server` and `[Source] folder` in the settings):
+
+| Where the photos come from | Settings |
+|---|---|
+| **1. The FTP server of Live Photo Show Basic** (default): the camera uploads to the app itself | `ftp_server = builtin`, `folder =` (empty) |
+| **2. Camera Port** (or another FTP app on the phone) that stores the photos in a phone folder | `ftp_server = external`, `folder = DCIM/CameraPort` |
+| **3. Another FTP server**, for example a NAS that receives the camera's uploads | `ftp_server = external`, `folder = ftp://192.168.1.10/photos`, `remote_user`, `remote_password` |
 
 Requirements: Android 10 or later, a camera with FTP upload (for example Nikon Z: network menu, "Connect to FTP server").
 
 <!-- quick-start: this section is also copied into the release notes by .github/workflows/release.yml -->
 ## How to use
 
-Together with an FTP server app (for example **Camera Port** -
-https://play.google.com/store/apps/details?id=com.mbjztech.cameraport), Live Photo Show Basic automatically shows,
-full screen, the photos that the camera uploads live into the FTP server's folder.
+Live Photo Show Basic receives the photos that the camera uploads by FTP and automatically shows them, full screen,
+as they arrive.
 
 1. Connect the camera to a Wi-Fi network:
-   - to an access point, or
-   - to the tethering of your smartphone or tablet (mobile hotspot, called "Router Wi-Fi" on Samsung phones in Italian).
-2. If you use an access point, connect your mobile device to the same network.
-3. On the device, install and configure **Camera Port**: Settings > **Auto-save to Gallery**, FTP port, user and
-   password. Tap **Start FTP server**: you will see **Running**, followed by the FTP network address, the user name
-   and the active connections.
-4. On the camera, set up the FTP connection to the Camera Port server on your device. Then set the camera to send
-   only **JPEG or HEIF** images by FTP. Finally, decide whether to send all photos or only the ones you select.
-5. Connect the camera by FTP and check the result in Camera Port (it shows the number of active connections).
-6. On your mobile device, open the **LPS Basic** app.
-7. Take your photos and send them to the FTP server, as your camera allows.
+   - to the tethering of your smartphone or tablet (mobile hotspot, called "Router Wi-Fi" on Samsung phones in Italian), or
+   - to an access point; then connect your mobile device to the same network.
+2. On your mobile device, open the **LPS Basic** app. The start screen shows the **Camera FTP settings**: the
+   server address of the phone, the port (2121), the user and the password.
+3. On the camera, set up the FTP connection with those values (passive mode). Then set the camera to send only
+   **JPEG or HEIF** images by FTP. Finally, decide whether to send all photos or only the ones you select.
+4. Connect the camera by FTP: the start screen shows "Camera ... connected to FTP".
+5. Take your photos and send them to the FTP server, as your camera allows.
 
 The photos are shown on the device's display.
 To show them on an external display or projector, connect your mobile device to it in any way the device supports
 (a video cable is preferable).
+
+Instead of the app's own FTP server you can use an FTP server app such as **Camera Port**
+(https://play.google.com/store/apps/details?id=com.mbjztech.cameraport) or another FTP server such as a NAS:
+see "Other photo sources" in the user guide.
 <!-- /quick-start -->
 
 The sections below describe each step in detail for the most common setup: the phone's own hotspot.
@@ -53,24 +60,34 @@ The sections below describe each step in detail for the most common setup: the p
 each time (observed on a Galaxy A50: 192.168.69.120, then 192.168.130.233, 192.168.132.85, 192.168.137.6,
 192.168.81.65). It stays the same as long as the hotspot stays on. Therefore:
 
-- after switching the hotspot on, read the address on the **Live Photo Show Basic start screen** ("Phone address (FTP server):
-  ... (hotspot)") and enter it as the server address in the camera's FTP profile;
+- after switching the hotspot on, read the address on the **Live Photo Show Basic start screen** ("Camera FTP settings:
+  server ... (hotspot)") and enter it as the server address in the camera's FTP profile;
 - keep the hotspot on for the whole session; if it was switched off (or the phone restarted), check the address again.
 
 Alternative with a fixed address: an external Wi-Fi router to which both camera and phone connect, with the phone set
 to a static IP (Settings > Connections > Wi-Fi > the router's network > Advanced > IP settings > Static).
 
-## 2. Camera Port (FTP server)
+## 2. The FTP server of Live Photo Show Basic
 
-1. Install Camera Port from the Play Store and open it.
-2. Note its **port** (1024 by default on the tested version), **user** and **password**, and start the server.
-3. Let it run in the background while Live Photo Show Basic is on screen:
-   - Samsung: Settings > Battery and device care > Battery > Background usage limits: Camera Port must **not** be in
-     "Sleeping apps" / "Deep sleeping apps"; add it to **"Never sleeping apps"**. Do the same for Live Photo Show Basic.
-   - Other brands: Settings > Apps > Camera Port > Battery > **Unrestricted**.
+With `[Services] ftp_server = builtin` (the default) the app is the FTP server. Its settings are in `[FTP server]`:
 
-Camera Port shows an address too; with the hotspot it may show the **mobile-data** address (for example 10.x.x.x).
-Use the one shown by Live Photo Show Basic, labelled "(hotspot)": the mobile-data address changes as well and works only by chance.
+| Setting | Default | Meaning |
+|---|---|---|
+| `port` | `2121` | Android apps cannot use ports below 1024, so not 21. Any port from 1024 to 65535 |
+| `user`, `password` | `camera`, `camera` | the same values go into the camera's FTP profile |
+| `passive_ports` | `50000-50100` | ports for the data connections (passive mode) |
+| `max_connections` | `8` | FTP clients connected at the same time; more get "421 Too many connections" |
+
+- The FTP server runs **while Live Photo Show Basic is on the screen**. While the settings are open, or when another
+  app is in front, the camera cannot upload; it connects again when Live Photo Show Basic is back.
+- The received photos are stored in `Android/data/com.andreavivoda.lps.basic/files/Received` (readable from a PC
+  over USB). They stay there until you delete them, and are removed if the app is uninstalled. Watch the free space
+  on the phone during long events.
+- A photo gets its real name only when its upload is complete, so a photo cut short is never shown.
+- If the start screen says "FTP server not running: port 2121 is already used by another app", another FTP app (for
+  example Camera Port) uses the same port: stop it, or choose another `port`.
+- Plain FTP only (no FTPS). After 5 wrong passwords the connection is closed; the start screen shows the last events
+  ("Camera 192.168.x.y connected to FTP", "FTP login refused ...").
 
 ## 3. Camera FTP profile
 
@@ -79,28 +96,80 @@ Use the one shown by Live Photo Show Basic, labelled "(hotspot)": the mobile-dat
 | Wi-Fi network | the phone hotspot's name and password |
 | IP address | obtain automatically |
 | Server type | FTP |
-| Server address | the phone's address shown by Live Photo Show Basic, "(hotspot)" (e.g. 192.168.69.120); check it after every hotspot start |
-| Port | Camera Port's port (e.g. 1024) |
+| Server address | the phone's address on the Live Photo Show Basic start screen, "(hotspot)" (e.g. 192.168.69.120); check it after every hotspot start |
+| Port | `2121` (`[FTP server] port`), or Camera Port's port |
 | Passive mode | on |
-| User / password | as set in Camera Port |
+| User / password | `camera` / `camera` (`[FTP server]`), or as set in Camera Port |
 | Upload | JPEG (or JPEG + RAW: RAW files are ignored by Live Photo Show Basic). HEIF works if the phone decodes it |
+
+## Other photo sources
+
+### Camera Port (or another FTP app on the phone)
+
+Settings: `[Services] ftp_server = external` and `[Source] folder = DCIM/CameraPort` (the folder where that app stores
+the photos, as seen by the Android media library). In this case Live Photo Show Basic asks for **access to photos**
+(Android 14+: choose "Allow all", not "selected photos") and shows "Phone address (FTP server)" on the start screen.
+
+1. Install Camera Port from the Play Store and open it.
+2. Settings > **Auto-save to Gallery** on. Note its **port** (1024 by default on the tested version), **user** and
+   **password**, and tap **Start FTP server**: you will see **Running**, the FTP address, the user and the active connections.
+3. Let it run in the background while Live Photo Show Basic is on screen:
+   - Samsung: Settings > Battery and device care > Battery > Background usage limits: Camera Port must **not** be in
+     "Sleeping apps" / "Deep sleeping apps"; add it to **"Never sleeping apps"**. Do the same for Live Photo Show Basic.
+   - Other brands: Settings > Apps > Camera Port > Battery > **Unrestricted**.
+
+Camera Port shows an address too; with the hotspot it may show the **mobile-data** address (for example 10.x.x.x).
+Use the one shown by Live Photo Show Basic, labelled "(hotspot)": the mobile-data address changes as well and works only by chance.
+
+### Another FTP server (for example a NAS)
+
+When the camera uploads to another FTP server, Live Photo Show Basic can take the photos from there:
+
+```
+[Source]
+folder = ftp://192.168.1.10/photos
+remote_user = nas-user
+remote_password = nas-password
+
+[Services]
+ftp_server = external
+```
+
+- Other port: `ftp://192.168.1.10:2121/photos`. Empty `remote_user` = anonymous login. The user and the password
+  go into `remote_user` and `remote_password`, not into the address.
+- Every `poll_interval_seconds` the folder is listed and only the newest new photo is downloaded; it is shown when it
+  is complete. Photos already on the server at start are ignored unless `show_existing_at_start = true`.
+  `include_subfolders = true` also looks into sub-folders (not into the recycle bins of NAS systems).
+- Nothing is changed or deleted on the server. The last 10 downloaded photos are kept in the app's cache.
+- The start screen shows "Photos from the FTP server ftp://...: connected, N photos in the folder", or the problem
+  (wrong password, folder not found, no answer). After a refused login the app waits 60 seconds before trying again,
+  because many NAS systems block an address after repeated wrong passwords.
+- The phone must reach the server: on the same Wi-Fi network as the NAS (not on its own hotspot, unless the NAS is
+  connected to the hotspot too).
 
 ## 4. Live Photo Show Basic
 
 1. Install the APK (allow "Install unknown apps" for the file manager or browser you open it with).
-2. Start **LPS Basic** (the short name under the icon with the coloured letters LPS). Allow **access to photos** when asked
-   (Android 14+: choose "Allow all", not "selected photos").
-3. The start screen shows the logo, the phone's address (the camera's **server address**) and "Waiting for the first
-   photo", with the contact address info@andreavivoda.com at the bottom.
-   Photos already in `DCIM/CameraPort` are not shown; each new photo replaces the previous one with the chosen
+2. Start **LPS Basic** (the short name under the icon with the coloured letters LPS).
+3. The start screen shows the logo, "Waiting for the first photo from the camera" and the **Camera FTP settings**
+   (server address, port, user, password), with the contact address info@andreavivoda.com at the bottom: tap it to open the
+   website https://www.andreavivoda.com/ (where you can also send an e-mail).
+   Photos already received before the start are not shown; each new photo replaces the previous one with the chosen
    transition.
-4. **Long-press** the screen to open the settings (transition, duration, screen orientation, ...). Save applies them.
+4. **Long-press** the screen to open the settings (transition, duration, screen orientation, ...).
+   **Save & Restart** saves them and starts the player again with the new settings (start screen).
    The same file, `lps-basic.ini`, is in `Android/data/com.andreavivoda.lps.basic/files/` and can be edited from a PC over USB.
    The settings are checked: a misspelt name (for example `tipe = FADE`), a wrong value or a setting written twice is
-   an error. Save refuses a file with errors and lists them with their line numbers (the cursor goes to the first one).
+   an error. Save & Restart refuses a file with errors and lists them with their line numbers (the cursor goes to the first one).
    If the file was changed from the PC and has errors, Live Photo Show Basic shows no photos, lists the errors and opens the
    settings directly.
-5. Back button: quit.
+5. **Delete photos** (in the settings) deletes the photos stored by the app, to free space on the phone: it shows how
+   many photos and how much space, and asks for confirmation. With the built-in FTP server these are the photos in
+   `Android/data/com.andreavivoda.lps.basic/files/Received`; with `folder = ftp://...` the downloaded copies in the
+   app's cache (nothing is deleted on the NAS). Only photo files (JPEG, HEIC, RAW such as NEF, and the types in
+   `extensions`); other files are kept. With Camera Port (`ftp_server = external`) nothing is deleted: the photos
+   belong to Camera Port, delete them there or in the Gallery. Deleted photos cannot be recovered.
+6. Back button: quit.
 
 The screen stays on while Live Photo Show Basic is in front. Keep the phone on the charger for long events.
 
@@ -109,11 +178,14 @@ The screen stays on while Live Photo Show Basic is in front. Keep the phone on t
 | Problem | What to check |
 |---|---|
 | Camera does not find the Wi-Fi | hotspot on; band 2.4 GHz; hotspot not switched off automatically for inactivity |
-| Camera cannot connect | server address = the "(hotspot)" address on the Live Photo Show Basic start screen (it changes at every hotspot start); Camera Port running (not asleep); port, user, password as in Camera Port |
-| Camera connects but nothing is shown | Camera Port really saves into `DCIM/CameraPort` (open the Gallery); file type allowed in `[Source] extensions`; photo access allowed for Live Photo Show Basic |
+| Camera cannot connect | server address = the "(hotspot)" address on the Live Photo Show Basic start screen (it changes at every hotspot start); port 2121 (not 21), user and password as on the start screen; Live Photo Show Basic on the screen (its FTP server stops when another app is in front) |
+| "FTP server not running: port ... is already used" | another FTP app (Camera Port?) uses the port: stop it or change `[FTP server] port` |
+| "FTP login refused from ..." | the camera's user or password differ from `[FTP server] user` and `password` |
+| Camera connects but nothing is shown | file type allowed in `[Source] extensions`; the camera may upload into a sub-folder: set `include_subfolders = true`. With Camera Port: it really saves into `DCIM/CameraPort` (open the Gallery) and photo access is allowed for Live Photo Show Basic |
+| "FTP server ftp://...: ..." | the NAS source: the message says what is wrong (login refused, folder not found, no answer); the phone must be on the NAS's network |
 | Worked yesterday, not today | the hotspot address changed: compare the start screen with the camera profile |
 | Screen goes black by itself | a magnetic case or a magnet near the top of the phone acts as a "cover closed" sensor on Samsung phones; remove it. Also check the battery saver |
 | Photo shown sideways | camera's orientation recording on; try `match_screen_orientation` and `screen_orientation` in the settings |
-| "The settings file lps-basic.ini has errors" | correct the lines listed (long-press opens the settings) and Save; for misspelt names the message suggests the right one |
+| "The settings file lps-basic.ini has errors" | correct the lines listed (long-press opens the settings) and Save & Restart; for misspelt names the message suggests the right one |
 
 Scope, technical decisions and what was verified: [ANDROID-V01-SCOPE.md](ANDROID-V01-SCOPE.md).

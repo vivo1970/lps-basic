@@ -44,7 +44,8 @@ ask() {  # ask "question" default -> answer (from the terminal even when the scr
 if [ "${1:-}" = "--remove" ]; then
     say "Removing Live Photo Show Basic"
     systemctl disable --now lps-basic.service lps-basic-network.service lps-basic-web.service 2>/dev/null || true
-    rm -f "$UNIT_DIR/lps-basic.service" "$UNIT_DIR/lps-basic-network.service" "$UNIT_DIR/lps-basic-web.service"
+    rm -f "$UNIT_DIR/lps-basic.service" "$UNIT_DIR/lps-basic-network.service" "$UNIT_DIR/lps-basic-web.service" \
+          "$UNIT_DIR/lps-basic-photos@.service"
     systemctl daemon-reload
     rm -rf "$APP_DIR"
     echo "Removed. Kept: $CONFIG and the photos in ~$RUN_USER/Pictures/LPS-Basic."
@@ -217,6 +218,8 @@ ExecStart=/usr/bin/python3 -m lpsbasic.webedit $CONFIG
 RuntimeDirectory=lps-basic-web
 RuntimeDirectoryMode=0755
 Environment=PYTHONUNBUFFERED=1
+# "Delete photos": this service cannot open the home folders, lps-basic-photos@ does it (lpsbasic/photos.py)
+Environment=LPS_PHOTOS_SERVICE=lps-basic-photos
 Restart=always
 RestartSec=5
 # root only to write the settings file on the boot partition; everything else is locked down
@@ -234,6 +237,22 @@ CapabilityBoundingSet=CAP_NET_BIND_SERVICE CAP_DAC_OVERRIDE CAP_FOWNER
 
 [Install]
 WantedBy=multi-user.target
+EOF
+# "Delete photos" of the settings page: count / delete the player's photos as the player's user;
+# the result goes to /run/lps-basic-photos/<count|delete>.json, which the settings page reads
+cat > "$UNIT_DIR/lps-basic-photos@.service" <<EOF
+[Unit]
+Description=Live Photo Show Basic - photos (%i)
+
+[Service]
+Type=oneshot
+User=$RUN_USER
+WorkingDirectory=$APP_DIR
+ExecStart=/usr/bin/python3 -m lpsbasic.photos %i $CONFIG /run/lps-basic-photos/%i.json
+RuntimeDirectory=lps-basic-photos
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+NoNewPrivileges=yes
 EOF
 # the screen must never go dark
 if [ -f "$BOOT/cmdline.txt" ] && ! grep -q consoleblank "$BOOT/cmdline.txt"; then

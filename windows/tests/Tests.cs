@@ -770,8 +770,9 @@ namespace LpsBasic.Tests
                 string text;
                 Check(Http(port, "GET", "/", null, null, false, out text) == 401, "page needs the password");
                 Check(Http(port, "GET", "/", "wrong-pass", null, false, out text) == 401, "wrong password refused");
-                Check(Http(port, "GET", "/", "secret123", null, false, out text) == 200 && text.Contains("id=\"restart\"") && !text.Contains("{{"), "page served");
+                Check(Http(port, "GET", "/", "secret123", null, false, out text) == 200 && text.Contains(">Save &amp; Restart</button>") && text.Contains("id=\"delete\"") && text.Contains("<a href=\"https://www.andreavivoda.com/\"") && text.Contains(">info@andreavivoda.com</a>") && !text.Contains("id=\"restart\"") && !text.Contains("{{"), "page served");
                 Check(Http(port, "GET", "/favicon.ico", null, null, false, out text) == 200, "icon without password");
+                Check(Http(port, "GET", "/logo.png", null, null, false, out text) == 200 && text.Contains("PNG"), "logo of the page header without password");
                 Check(Http(port, "GET", "/api/settings", "secret123", null, false, out text) == 200 && text.Contains("ftp_server = builtin"), "settings loaded");
                 Check(Http(port, "POST", "/api/check", "secret123", "{\"text\":\"[Display]\\ntipe = 1\\n\"}", true, out text) == 200 && text.Contains("unknown setting"), "check lists errors");
                 Check(Http(port, "POST", "/api/save", "secret123", "{\"text\":\"[Display]\\ntipe = 1\\n\"}", true, out text) == 422 && File.ReadAllText(path) == good, "file with errors not saved");
@@ -779,7 +780,35 @@ namespace LpsBasic.Tests
                 Check(Http(port, "POST", "/api/save", "secret123", "{\"text\":\"[Services]\\nftp_server = builtin\\n[Web]\\npassword = secret123\\n[FTP server]\\nport = 2121\\n\"}", true, out text) == 200 &&
                     File.ReadAllText(path).Contains("port = 2121\r\n") && File.Exists(path + ".previous") && Soon(() => restarts == 1), "saved (CRLF, previous kept), program restarts");
                 Check(Http(port, "GET", "/api/defaults", "secret123", null, false, out text) == 200 && text.Contains("password = secret123"), "defaults keep the page password");
-                Check(Http(port, "POST", "/api/restart", "secret123", null, true, out text) == 200 && Soon(() => restarts == 2), "Restart button");
+                Check(Http(port, "POST", "/api/restart", "secret123", null, true, out text) == 404 && restarts == 1, "no Restart any more (Save & Restart)");
+
+                // Delete photos: only photo files of the program's folder, also in sub-folders
+                string photos = Path.Combine(dir, "photos");
+                Directory.CreateDirectory(Path.Combine(photos, "100NZ6"));
+                File.WriteAllBytes(Path.Combine(photos, "a.jpg"), new byte[1000]);
+                File.WriteAllBytes(Path.Combine(photos, "b.NEF"), new byte[3000]);
+                File.WriteAllBytes(Path.Combine(photos, "notes.txt"), new byte[10]);
+                File.WriteAllBytes(Path.Combine(photos, "100NZ6\\c.JPG"), new byte[500]);
+                File.WriteAllBytes(Path.Combine(photos, ".d.jpg.1234abcd.lps-upload"), new byte[50]);   // upload in progress
+                string oldTemp = Path.Combine(photos, ".e.jpg.1234abcd.lps-upload");                   // upload ended long ago
+                File.WriteAllBytes(oldTemp, new byte[70]);
+                File.SetLastWriteTimeUtc(oldTemp, DateTime.UtcNow.AddHours(-1));
+                c.SourceFolder = photos;
+                web.RemoteCache = Path.Combine(dir, "cache");
+                Check(Http(port, "GET", "/api/photos", "secret123", null, false, out text) == 200 && text.Contains("\"count\":4,\"bytes\":4570") &&
+                    text.Contains("\"note\":\"\""), "photos counted: " + text);
+                Check(Http(port, "POST", "/api/delete-photos", "secret123", null, false, out text) == 403 && File.Exists(Path.Combine(photos, "a.jpg")), "delete needs the page's header");
+                Check(Http(port, "POST", "/api/delete-photos", "wrong-pass", null, true, out text) == 401, "delete needs the password");
+                Check(Http(port, "POST", "/api/delete-photos", "secret123", null, true, out text) == 200 && text.Contains("\"deleted\":4,\"bytes\":4570,\"failed\":0"), "photos deleted: " + text);
+                List<string> left = new List<string>();
+                foreach (string f in Directory.GetFileSystemEntries(photos)) left.Add(Path.GetFileName(f));
+                left.Sort(StringComparer.Ordinal);
+                Check(string.Join("|", left.ToArray()) == ".d.jpg.1234abcd.lps-upload|notes.txt", "other files and the upload in progress kept, empty sub-folder removed: " + string.Join("|", left.ToArray()));
+                c.BuiltinFtpServer = false;
+                File.WriteAllBytes(Path.Combine(photos, "x.jpg"), new byte[10]);
+                Check(Http(port, "POST", "/api/delete-photos", "secret123", null, true, out text) == 200 && text.Contains("\"deleted\":0") &&
+                    text.Contains("other FTP program") && File.Exists(Path.Combine(photos, "x.jpg")), "folder of another FTP program not touched");
+                c.BuiltinFtpServer = true;
             }
             finally
             {

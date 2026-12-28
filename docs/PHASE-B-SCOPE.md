@@ -1,6 +1,6 @@
 # Live Photo Show Basic - Phase B scope and decisions
 
-Status: in progress. Phase A (Android, Windows) was released as 0.1.0; 0.2.0 adds the Raspberry Pi edition.
+Status: in progress. Phase A (Android, Windows) was released as 0.1.0; 0.2.0 added the Raspberry Pi edition; 0.3.0 adds the built-in FTP server on Android and "Delete photos".
 
 ## Phase B platforms
 

@@ -121,9 +121,24 @@ class IniFile private constructor() {
  * All settings of Live Photo Show Basic for Android. Every problem found while parsing is a blocking error ("Line n: ...");
  * the app does not play until the file is corrected.
  */
+/** Where the photos come from (chosen by [Services] ftp_server and [Source] folder). */
+enum class SourceMode {
+    /** ftp_server = builtin: the camera uploads to the app's own FTP server; photos in the app's folder. */
+    BUILTIN_FTP,
+    /** ftp_server = external, folder = a phone folder such as DCIM/CameraPort (Camera Port or another FTP app). */
+    MEDIA_FOLDER,
+    /** ftp_server = external, folder = ftp://host/path: the newest photo is downloaded from that FTP server. */
+    REMOTE_FTP
+}
+
 class Config {
     // [Source]
-    var folder = "DCIM/CameraPort"          // MediaStore relative path
+    var folder = ""                         // empty (built-in FTP server), MediaStore relative path, or ftp://host/path
+    var remoteHost = ""                     // folder = ftp://host[:port]/path
+    var remotePort = 21
+    var remotePath = "/"
+    var remoteUser = ""                     // "" = anonymous
+    var remotePassword = ""
     var includeSubfolders = false
     var extensions: List<String> = listOf("jpg", "jpeg", "heic", "heif", "hif")
     var pollIntervalSeconds = 2.0
@@ -149,10 +164,29 @@ class Config {
         Transition.FADE, Transition.SLIDE_LEFT, Transition.SLIDE_RIGHT, Transition.SLIDE_UP, Transition.SLIDE_DOWN
     )
 
-    // [Services]: on Android all of them are external in this version (phone hotspot, Camera Port)
+    // [Services]: the Wi-Fi access point (the phone's hotspot) and DHCP are always external on Android
     var builtinApWifi = false
-    var builtinFtpServer = false
+    var builtinFtpServer = true
     var builtinDhcpServer = false
+
+    // [FTP server] (ftp_server = builtin). Android apps cannot open ports below 1024.
+    var ftpPort = 2121
+    var ftpUser = "camera"
+    var ftpPassword = "camera"
+    var ftpPassiveFirst = 50000
+    var ftpPassiveLast = 50100
+    var ftpMaxConnections = 8
+
+    val sourceMode: SourceMode
+        get() = when {
+            builtinFtpServer -> SourceMode.BUILTIN_FTP
+            remoteHost.isNotEmpty() -> SourceMode.REMOTE_FTP
+            else -> SourceMode.MEDIA_FOLDER
+        }
+
+    /** folder = ftp://... as written by the user, without user and password: ftp://host[:port]/path. */
+    val remoteUrl: String
+        get() = "ftp://" + remoteHost + (if (remotePort == 21) "" else ":$remotePort") + remotePath
 
     /** MediaStore RELATIVE_PATH value with trailing slash, e.g. "DCIM/CameraPort/". */
     val relativePath: String
@@ -168,7 +202,13 @@ class Config {
             val p = ArrayList<Pair<Int, String>>()
             fun add(s: String, k: String, msg: String) { p.add(ini.line(s, k) to "[$s] $k $msg") }
 
-            ini.get("Source", "folder")?.trim()?.let { if (it.isNotEmpty()) c.folder = it else add("Source", "folder", "is empty (example: DCIM/CameraPort).") }
+            ini.get("Source", "folder")?.trim()?.let { c.folder = it }
+            val schemed = Regex("^[a-z][a-z0-9+.-]*://", RegexOption.IGNORE_CASE).containsMatchIn(c.folder)
+            if (schemed) parseRemote(c.folder, c, ini, p)
+            ini.get("Source", "remote_user")?.let {
+                if (it.trim().contains(' ')) add("Source", "remote_user", "must be one word without spaces.") else c.remoteUser = it.trim()
+            }
+            ini.get("Source", "remote_password")?.let { c.remotePassword = it }
             c.includeSubfolders = bool(ini, "Source", "include_subfolders", c.includeSubfolders, p)
             ini.get("Source", "extensions")?.let { raw ->
                 val list = raw.split(',', ';', ' ').map { it.trim().trimStart('.').lowercase(Locale.ROOT) }.filter { it.isNotEmpty() }.distinct()
@@ -216,13 +256,37 @@ class Config {
                 if (set.isNotEmpty()) c.randomSet = set else if (raw.isBlank()) add("Transition", "random_set", "is empty.")
             }
 
-            c.builtinApWifi = service(ini, "ap_wifi", p)
-            c.builtinFtpServer = service(ini, "ftp_server", p)
-            c.builtinDhcpServer = service(ini, "dhcp_server", p)
+            c.builtinApWifi = service(ini, "ap_wifi", false, p)
+            c.builtinFtpServer = service(ini, "ftp_server", c.builtinFtpServer, p)
+            c.builtinDhcpServer = service(ini, "dhcp_server", false, p)
             ini.get("Services", "ntp_server") // removed from Live Photo Show Basic: ignored silently in older files
-            if (c.builtinApWifi) add("Services", "ap_wifi", "= builtin is not available on Android in this version: use the phone's hotspot (write external).")
-            if (c.builtinFtpServer) add("Services", "ftp_server", "= builtin is not available on Android in this version: Camera Port is the FTP server (write external).")
-            if (c.builtinDhcpServer) add("Services", "dhcp_server", "= builtin is not available on Android in this version: the hotspot gives the addresses (write external).")
+            if (c.builtinApWifi) add("Services", "ap_wifi", "= builtin is not available on Android: use the phone's hotspot (write external).")
+            if (c.builtinDhcpServer) add("Services", "dhcp_server", "= builtin is not available on Android: the hotspot gives the addresses (write external).")
+
+            c.ftpPort = int(ini, "FTP server", "port", c.ftpPort, 1024, 65535, p)
+            ini.get("FTP server", "user")?.let {
+                if (it.trim().isNotEmpty() && !it.trim().contains(' ')) c.ftpUser = it.trim()
+                else add("FTP server", "user", "must be one word without spaces.")
+            }
+            ini.get("FTP server", "password")?.let { c.ftpPassword = it }
+            ini.get("FTP server", "passive_ports")?.let { raw ->
+                val parts = raw.split('-')
+                val a = parts.getOrNull(0)?.trim()?.toIntOrNull()
+                val b = parts.getOrNull(1)?.trim()?.toIntOrNull()
+                if (parts.size == 2 && a != null && b != null && a >= 1024 && b <= 65535 && a <= b) { c.ftpPassiveFirst = a; c.ftpPassiveLast = b }
+                else add("FTP server", "passive_ports", "= '$raw' must look like 50000-50100 (ports 1024-65535, first <= last).")
+            }
+            c.ftpMaxConnections = int(ini, "FTP server", "max_connections", c.ftpMaxConnections, 1, 50, p)
+
+            // ---- combinations that cannot work
+            if (c.builtinFtpServer && c.folder.isNotEmpty())
+                add("Source", "folder", "= ${c.folder}: leave it empty with ftp_server = builtin (the photos received by the FTP server " +
+                    "of this app are stored in its own folder). For Camera Port or an ftp:// address write ftp_server = external.")
+            if (!c.builtinFtpServer && c.folder.isEmpty())
+                p.add(ini.line("Services", "ftp_server").let { if (it > 0) it else ini.line("Source", "folder") } to
+                    "[Source] folder is required with ftp_server = external (DCIM/CameraPort for Camera Port, or ftp://address/folder).")
+            if (c.builtinFtpServer && c.ftpPort >= c.ftpPassiveFirst && c.ftpPort <= c.ftpPassiveLast)
+                add("FTP server", "port", "= ${c.ftpPort} is inside passive_ports ${c.ftpPassiveFirst}-${c.ftpPassiveLast}.")
 
             p.addAll(ini.problems())
             for ((line, msg) in p.sortedBy { it.first }) errors.add((if (line > 0) "Line $line: " else "") + msg)
@@ -245,13 +309,46 @@ class Config {
             p.add(ini.line(s, k) to "[$s] $k $msg")
         }
 
-        private fun service(ini: IniFile, key: String, p: MutableList<Pair<Int, String>>): Boolean {
-            val v = ini.get("Services", key)?.trim()?.lowercase(Locale.ROOT) ?: return false
+        private fun service(ini: IniFile, key: String, def: Boolean, p: MutableList<Pair<Int, String>>): Boolean {
+            val v = ini.get("Services", key)?.trim()?.lowercase(Locale.ROOT) ?: return def
             return when (v) {
                 "", "external" -> false
                 "builtin" -> true
-                else -> { err(ini, p, "Services", key, "= '$v' must be 'external' or 'builtin'."); false }
+                else -> { err(ini, p, "Services", key, "= '$v' must be 'external' or 'builtin'."); def }
             }
+        }
+
+        /** folder = ftp://host[:port][/path]: another FTP server (for example a NAS) that receives the photos. */
+        private fun parseRemote(url: String, c: Config, ini: IniFile, p: MutableList<Pair<Int, String>>) {
+            fun bad(msg: String) = err(ini, p, "Source", "folder", "= '$url': $msg")
+            val m = Regex("^([a-z][a-z0-9+.-]*)://([^/]*)(/.*)?$", RegexOption.IGNORE_CASE).matchEntire(url)
+                ?: return bad("write the FTP server's address, for example ftp://192.168.1.10/photos.")
+            val scheme = m.groupValues[1].lowercase(Locale.ROOT)
+            val hostPort = m.groupValues[2]
+            val path = m.groupValues[3].ifEmpty { "/" }
+            if (scheme != "ftp") return bad("only ftp:// addresses are supported (plain FTP, as used by cameras and NAS FTP services), or a folder of this phone such as DCIM/CameraPort.")
+            if (hostPort.contains('@')) return bad("write the user and the password in remote_user and remote_password, not in the address (ftp://192.168.1.10/folder).")
+            var host = hostPort
+            var port = 21
+            val colon = hostPort.lastIndexOf(':')
+            if (colon >= 0) {
+                host = hostPort.substring(0, colon)
+                val pt = hostPort.substring(colon + 1)
+                val n = if (Regex("^[0-9]{1,5}$").matches(pt)) pt.toInt() else -1
+                if (n < 1 || n > 65535) return bad("the port after ':' must be a number 1-65535.")
+                port = n
+            }
+            if (!Regex("^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$").matches(host))
+                return bad("write the FTP server's address, for example ftp://192.168.1.10/photos.")
+            if (Regex("^[0-9.]+$").matches(host)) {
+                val parts = host.split('.')
+                if (parts.size != 4 || parts.any { it.isEmpty() || it.length > 3 || it.toInt() > 255 })
+                    return bad("'$host' is not a valid IPv4 address.")
+                host = parts.joinToString(".") { it.toInt().toString() }
+            }
+            c.remoteHost = host
+            c.remotePort = port
+            c.remotePath = "/" + path.split('/').filter { it.isNotEmpty() }.joinToString("/")
         }
 
         private fun bool(ini: IniFile, s: String, k: String, def: Boolean, p: MutableList<Pair<Int, String>>): Boolean {
@@ -300,8 +397,22 @@ const val DEFAULT_INI = """; Live Photo Show Basic for Android - configuration f
 ; Booleans: true / false.
 
 [Source]
-; Folder (as seen by the Android media library) where Camera Port stores the incoming photos.
-folder = DCIM/CameraPort
+; Where the photos come from. Three cases (ftp_server is set in [Services]):
+;  1. ftp_server = builtin: the camera uploads to the FTP server of this app ([FTP server] section).
+;     Leave folder empty: the received photos are stored in the app's own folder
+;     (Android/data/com.andreavivoda.lps.basic/files/Received; removed if the app is uninstalled).
+;  2. ftp_server = external, and another FTP app on this phone (for example Camera Port) receives the photos:
+;     folder = the folder where that app stores them, as seen by the Android media library,
+;     for example DCIM/CameraPort. The app asks for photo access in this case only.
+;  3. ftp_server = external, and the FTP server is another device, for example a NAS that receives the
+;     camera's uploads: folder = ftp:// + its address + its folder, for example
+;         folder = ftp://192.168.1.10/photos      (other port: ftp://192.168.1.10:2121/photos)
+;     with its user and password in remote_user and remote_password below. The newest photo is downloaded every
+;     poll_interval_seconds (the last ones are kept in the app's cache; nothing is changed on the server).
+folder =
+; Case 3 only: user and password of the FTP server written in folder (empty user = anonymous login).
+remote_user =
+remote_password =
 ; Also look into sub-folders of that folder.
 include_subfolders = false
 ; File types to show (comma separated, not case sensitive). RAW files such as NEF are never shown.
@@ -348,9 +459,28 @@ duration_ms = 800
 random_set = FADE, SLIDE_LEFT, SLIDE_RIGHT, SLIDE_UP, SLIDE_DOWN
 
 [Services]
-; In this version the Wi-Fi access point (the phone's hotspot), the FTP server (Camera Port) and DHCP are
-; provided externally: all three must be "external" ("builtin" is reserved for a future version).
+; Who provides the network services for the camera:
+;   builtin  = Live Photo Show Basic runs the service itself on this phone
+;   external = another app or device provides it
+; The Wi-Fi access point is the phone's hotspot (or a router) and the hotspot gives the addresses (DHCP):
+; both are always external on Android.
 ap_wifi = external
-ftp_server = external
+; builtin  = the FTP server of this app receives the photos ([FTP server] section). It runs while the app is
+;            on the screen.
+; external = Camera Port (or another FTP app) on this phone, or another FTP server such as a NAS: see [Source] folder.
+ftp_server = builtin
 dhcp_server = external
+
+[FTP server]
+; Used when ftp_server = builtin. Enter the same values in the camera's FTP profile, with the phone's address
+; shown on the start screen as the server. Plain FTP (no SSL/TLS), passive mode recommended.
+; Android apps cannot use ports below 1024: the port is 2121 (or another one from 1024 to 65535), not 21.
+port = 2121
+user = camera
+password = camera
+; TCP ports used for passive-mode data connections.
+passive_ports = 50000-50100
+; How many FTP clients may be connected at the same time (1 - 50). A camera uses one connection, sometimes two;
+; more are refused ("421 Too many connections") until one of them disconnects.
+max_connections = 8
 """

@@ -13,8 +13,9 @@ namespace LpsBasic
     /// <summary>
     /// Settings page in the browser of a phone or computer on the same network (same page and rules as
     /// linux/lpsbasic/webedit.py): shows lps-basic.ini in a text editor, checks it with Config.Parse and never saves a
-    /// file with errors. Password: [Web] password (HTTP Basic authentication, any user name). Save and Restart start
-    /// the program again, so that it uses the new settings and shows the start screen.
+    /// file with errors. Password: [Web] password (HTTP Basic authentication, any user name). "Save & Restart" starts
+    /// the program again, so that it uses the new settings and shows the start screen. "Delete photos" deletes the
+    /// photos stored by the program (Photos.cs) after a confirmation in the page.
     /// If [Web] port is used by another program, the next free port is used (Port tells which).
     /// </summary>
     public sealed class WebSettings
@@ -30,6 +31,9 @@ namespace LpsBasic
         private Thread thread;
         private volatile bool stopping;
         private string lastGoodPassword;
+
+        /// <summary>Cache of the photos downloaded from another FTP server (tests use their own).</summary>
+        public string RemoteCache = RemoteSource.DefaultCacheFolder();
 
         public int Port { get; private set; }
         public string Error { get; private set; }
@@ -220,10 +224,10 @@ namespace LpsBasic
         private void Handle(NetworkStream ns, Request r, string from)
         {
             // the logo is not secret, and browsers may ask for it without the password
-            if (r.Method == "GET" && (r.Path == "/favicon.ico" || r.Path == "/icon-180.png" || r.Path == "/apple-touch-icon.png"))
+            if (r.Method == "GET" && (r.Path == "/favicon.ico" || r.Path == "/icon-180.png" || r.Path == "/apple-touch-icon.png" || r.Path == "/logo.png"))
             {
                 bool ico = r.Path == "/favicon.ico";
-                byte[] data = Resource(ico ? "LpsBasic.favicon.ico" : "LpsBasic.icon-180.png");
+                byte[] data = Resource(ico ? "LpsBasic.favicon.ico" : r.Path == "/logo.png" ? "LpsBasic.logo.png" : "LpsBasic.icon-180.png");
                 if (data == null) { Json(ns, 404, "{\"error\":\"not found\"}"); return; }
                 Send(ns, 200, ico ? "image/x-icon" : "image/png", data, null, "max-age=86400");
                 return;
@@ -246,15 +250,22 @@ namespace LpsBasic
             }
             else if (r.Method == "GET" && r.Path == "/api/defaults")
                 Json(ns, 200, "{\"text\":" + Js(Defaults()) + "}");
-            else if (r.Method == "POST" && (r.Path == "/api/check" || r.Path == "/api/save" || r.Path == "/api/restart"))
+            else if (r.Method == "GET" && r.Path == "/api/photos")
+            {
+                Photos.Result p = Photos.Count(cfg, RemoteCache);
+                Json(ns, 200, "{\"folders\":" + Js(p.Folders) + ",\"count\":" + p.Count + ",\"bytes\":" + p.Bytes + ",\"note\":" + Js(p.Note) + "}");
+            }
+            else if (r.Method == "POST" && (r.Path == "/api/check" || r.Path == "/api/save" || r.Path == "/api/delete-photos"))
             {
                 string xr;
                 if (!r.Headers.TryGetValue("X-Requested-With", out xr) || xr != "lps-basic") { Json(ns, 403, "{\"error\":\"missing request header\"}"); return; }
-                if (r.Path == "/api/restart")
+                if (r.Path == "/api/delete-photos")
                 {
-                    Log.Info("Settings page: restart asked from {0}", from);
-                    Json(ns, 200, "{\"ok\":true}");
-                    restart();
+                    Photos.Result p = Photos.Delete(cfg, RemoteCache);
+                    Log.Info("Settings page: {0} photo(s) deleted ({1}) in {2}, asked from {3}; {4} could not be deleted",
+                        p.Count, Photos.SizeText(p.Bytes), string.Join(", ", p.Folders.ToArray()), from, p.Failed);
+                    Json(ns, 200, "{\"folders\":" + Js(p.Folders) + ",\"deleted\":" + p.Count + ",\"bytes\":" + p.Bytes +
+                        ",\"failed\":" + p.Failed + ",\"note\":" + Js(p.Note) + "}");
                     return;
                 }
                 string text = BodyText(r.Body);
@@ -368,7 +379,8 @@ namespace LpsBasic
             byte[] data = Resource("LpsBasic.settings.html");
             string page = data == null ? "<h1>Page missing</h1>" : Utf8.GetString(data);
             return page.Replace("{{TITLE}}", Html(AppInfo.Name + " " + AppInfo.Version)).Replace("{{PATH}}", Html(configPath))
-                .Replace("{{KEPT}}", "The page password is kept.").Replace("{{SAVE_NOTE}}", "");
+                .Replace("{{KEPT}}", "The page password is kept.").Replace("{{SAVE_NOTE}}", "")
+                .Replace("{{WEBSITE}}", Html(AppInfo.Website)).Replace("{{CONTACT}}", Html(AppInfo.Contact));
         }
 
         private static byte[] Resource(string name)
