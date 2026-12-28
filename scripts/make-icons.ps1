@@ -3,6 +3,9 @@
 #   app\src\main\res\drawable-nodpi\ic_launcher_fg.png     Android adaptive icon, letters on transparent (432 px)
 #   app\src\main\res\drawable-nodpi\ic_launcher_mono.png   Android 13+ themed icon layer (white letters)
 #   app\src\main\res\values\colors.xml                     Android icon background = logo background colour
+#   linux\lpsbasic\favicon.ico, linux\lpsbasic\icon-180.png  icon of the Raspberry Pi settings page in the browser
+#   linux\lpsbasic\logo.png, app\src\main\res\drawable-nodpi\lps_logo.png  logo on the start screens (letters on
+#                                                         transparent; Windows embeds the linux copy)
 # Usage: powershell -ExecutionPolicy Bypass -File scripts\make-icons.ps1
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
@@ -73,23 +76,40 @@ $hex = '#{0:X2}{1:X2}{2:X2}' -f $bg.R, $bg.G, $bg.B
 $colors = "<?xml version=`"1.0`" encoding=`"utf-8`"?>`n<resources>`n    <!-- background of assets/LPS logo quadro 256.png (written by scripts/make-icons.ps1) -->`n    <color name=`"ic_launcher_background`">$hex</color>`n</resources>`n"
 [System.IO.File]::WriteAllText("$res\values\colors.xml", $colors, (New-Object System.Text.UTF8Encoding $false))
 
-# ---- Windows .ico with PNG-compressed entries (Windows Vista and later)
-$sizes = 16, 20, 24, 32, 40, 48, 64, 128, 256
-$images = @()
-foreach ($sz in $sizes) { $b = Get-Resized $src $sz; $images += , (Get-PngBytes $b); $b.Dispose() }
-$out = New-Object System.IO.MemoryStream
-$bw = New-Object System.IO.BinaryWriter $out
-$bw.Write([UInt16]0); $bw.Write([UInt16]1); $bw.Write([UInt16]$sizes.Count)
-$offset = 6 + 16 * $sizes.Count
-for ($i = 0; $i -lt $sizes.Count; $i++) {
-    $sz = $sizes[$i]; $len = $images[$i].Length
-    $dim = if ($sz -ge 256) { 0 } else { $sz }
-    $bw.Write([byte]$dim); $bw.Write([byte]$dim); $bw.Write([byte]0); $bw.Write([byte]0)
-    $bw.Write([UInt16]1); $bw.Write([UInt16]32); $bw.Write([UInt32]$len); $bw.Write([UInt32]$offset)
-    $offset += $len
+# ---- .ico with PNG-compressed entries (Windows Vista and later; all browsers)
+function Save-Ico([int[]]$sizes, [string]$path) {
+    $images = @()
+    foreach ($sz in $sizes) { $b = Get-Resized $src $sz; $images += , (Get-PngBytes $b); $b.Dispose() }
+    $out = New-Object System.IO.MemoryStream
+    $bw = New-Object System.IO.BinaryWriter $out
+    $bw.Write([UInt16]0); $bw.Write([UInt16]1); $bw.Write([UInt16]$sizes.Count)
+    $offset = 6 + 16 * $sizes.Count
+    for ($i = 0; $i -lt $sizes.Count; $i++) {
+        $sz = $sizes[$i]; $len = $images[$i].Length
+        $dim = if ($sz -ge 256) { 0 } else { $sz }
+        $bw.Write([byte]$dim); $bw.Write([byte]$dim); $bw.Write([byte]0); $bw.Write([byte]0)
+        $bw.Write([UInt16]1); $bw.Write([UInt16]32); $bw.Write([UInt32]$len); $bw.Write([UInt32]$offset)
+        $offset += $len
+    }
+    foreach ($img in $images) { $bw.Write($img) }
+    $bw.Flush()
+    [System.IO.File]::WriteAllBytes($path, $out.ToArray())
 }
-foreach ($img in $images) { $bw.Write($img) }
-$bw.Flush()
-[System.IO.File]::WriteAllBytes("$root\windows\app.ico", $out.ToArray())
+Save-Ico @(16, 20, 24, 32, 40, 48, 64, 128, 256) "$root\windows\app.ico"
+
+# ---- settings page of the Raspberry Pi: browser tab icon, and the icon of a home-screen shortcut on phones
+Save-Ico @(16, 32, 48) "$root\linux\lpsbasic\favicon.ico"
+$b = Get-Resized $src 180
+$b.Save("$root\linux\lpsbasic\icon-180.png", [System.Drawing.Imaging.ImageFormat]::Png)
+$b.Dispose()
+
+# ---- start screen logo: the letters only (the screen is black), cropped with a small border
+$pad = 4
+$cx = [Math]::Max(0, $minX - $pad); $cy = [Math]::Max(0, $minY - $pad)
+$cw = [Math]::Min($w, $maxX + $pad + 1) - $cx; $ch = [Math]::Min($h, $maxY + $pad + 1) - $cy
+$logo = $letters.Clone((New-Object System.Drawing.Rectangle $cx, $cy, $cw, $ch), $letters.PixelFormat)
+$logo.Save("$root\linux\lpsbasic\logo.png", [System.Drawing.Imaging.ImageFormat]::Png)
+$logo.Save("$res\drawable-nodpi\lps_logo.png", [System.Drawing.Imaging.ImageFormat]::Png)
+$logo.Dispose()
 $src.Dispose(); $letters.Dispose(); $mono.Dispose()
-Write-Host "Wrote windows\app.ico, Android icon layers and colors.xml"
+Write-Host "Wrote windows\app.ico, Android icon layers, colors.xml, the icons of the settings page and the start screen logo"

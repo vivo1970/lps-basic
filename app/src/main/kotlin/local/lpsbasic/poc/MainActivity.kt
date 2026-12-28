@@ -22,6 +22,7 @@ import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.animation.LinearInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
 import java.io.File
 import kotlin.random.Random
@@ -37,6 +38,7 @@ class MainActivity : Activity() {
     private lateinit var imgA: ImageView
     private lateinit var imgB: ImageView
     private lateinit var status: TextView
+    private lateinit var startPanel: LinearLayout     // logo (top), status text, contact address (bottom)
     private var current: ImageView? = null
     private var imageShown = false
     private var sourceStatus = ""
@@ -175,12 +177,40 @@ class MainActivity : Activity() {
             setTextColor(Color.rgb(150, 150, 150))
             textSize = 18f
             gravity = Gravity.CENTER
-            setPadding(48, 48, 48, 48)
+            setPadding(48, 0, 48, 0)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        val dp = resources.displayMetrics.density
+        val logo = ImageView(this).apply {
+            setImageResource(R.drawable.lps_logo)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            adjustViewBounds = true
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (72 * dp).toInt()).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                topMargin = (16 * dp).toInt()
+                bottomMargin = (8 * dp).toInt()
+            }
+        }
+        val contact = TextView(this).apply {
+            setTextColor(Color.rgb(150, 150, 150))
+            textSize = 16f
+            text = CONTACT
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                topMargin = (8 * dp).toInt()
+                bottomMargin = (16 * dp).toInt()
+            }
+        }
+        startPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            addView(logo)
+            addView(status)
+            addView(contact)
         }
         stage.addView(imgA)
         stage.addView(imgB)
-        stage.addView(status)
+        stage.addView(startPanel)
         stage.setOnLongClickListener {
             openEditor()
             true
@@ -209,26 +239,31 @@ class MainActivity : Activity() {
 
     private fun updateStatus() {
         if (configErrors.isNotEmpty()) {
-            val sb = StringBuilder("Live Photo Show Basic ${BuildConfigInfo.version(this)}\n\n")
-            sb.append("The settings file ${Config.FILE_NAME} has errors. Photos are not shown until it is corrected.\n")
-            configErrors.take(8).forEach { sb.append("\n").append(it) }
-            if (configErrors.size > 8) sb.append("\n... and ${configErrors.size - 8} more")
-            sb.append("\n\nLong-press the screen to correct the settings.")
-            status.text = sb.toString()
-            status.visibility = View.VISIBLE
+            val lines = mutableListOf("Live Photo Show Basic ${BuildConfigInfo.version(this)}",
+                "The settings file ${Config.FILE_NAME} has errors. Photos are not shown until it is corrected.")
+            lines += configErrors.take(8)
+            if (configErrors.size > 8) lines += "... and ${configErrors.size - 8} more"
+            lines += "Long-press the screen to correct the settings."
+            showStatus(lines)
             return
         }
-        if (imageShown || !cfg.showStatusText) { status.visibility = View.GONE; return }
-        val sb = StringBuilder("Live Photo Show Basic ${BuildConfigInfo.version(this)}\n\n")
+        if (imageShown || !cfg.showStatusText) { startPanel.visibility = View.GONE; return }
+        val lines = mutableListOf("Live Photo Show Basic ${BuildConfigInfo.version(this)}")
         when {
-            !hasPermission() -> sb.append("Photo access is needed to read ${cfg.relativePath}.\nAllow it when asked, or in Settings > Apps > LPS Basic > Permissions (allow all photos).")
-            sourceStatus.isNotEmpty() -> sb.append(sourceStatus)
-            else -> sb.append("Waiting for the first photo in ${cfg.relativePath}")
+            !hasPermission() -> lines += listOf("Photo access is needed to read ${cfg.relativePath}.",
+                "Allow it when asked, or in Settings > Apps > LPS Basic > Permissions (allow all photos).")
+            sourceStatus.isNotEmpty() -> lines += sourceStatus
+            else -> lines += "Waiting for the first photo in ${cfg.relativePath}"
         }
-        sb.append("\n\n").append(NetworkAddresses.describe(this))
-        sb.append("\n\nLong-press the screen to change the settings.")
-        status.text = sb.toString()
-        status.visibility = View.VISIBLE
+        lines += NetworkAddresses.describe(this)
+        lines += "Long-press the screen to change the settings."
+        showStatus(lines)
+    }
+
+    /** The start screen text with one empty line between its lines. */
+    private fun showStatus(lines: List<String>) {
+        status.text = lines.flatMap { it.split("\n") }.filter { it.isNotBlank() }.joinToString("\n\n")
+        startPanel.visibility = View.VISIBLE
     }
 
     // ---- watcher
@@ -313,7 +348,7 @@ class MainActivity : Activity() {
         next.bringToFront()
         current = next
         imageShown = true
-        status.visibility = View.GONE
+        startPanel.visibility = View.GONE
 
         var done = false
         val finish = {
@@ -372,6 +407,7 @@ class MainActivity : Activity() {
     companion object {
         private const val TAG = "LPS"
         private const val REQUEST_MEDIA = 1
+        private const val CONTACT = "info@andreavivoda.com"
 
         /** lps-basic.ini in the app's external files folder (readable and editable over USB), else internal storage. */
         fun configFile(context: Context): File {

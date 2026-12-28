@@ -90,7 +90,8 @@ Use the one shown by Live Photo Show Basic, labelled "(hotspot)": the mobile-dat
 1. Install the APK (allow "Install unknown apps" for the file manager or browser you open it with).
 2. Start **LPS Basic** (the short name under the icon with the coloured letters LPS). Allow **access to photos** when asked
    (Android 14+: choose "Allow all", not "selected photos").
-3. The start screen shows the phone's address (the camera's **server address**) and "Waiting for the first photo".
+3. The start screen shows the logo, the phone's address (the camera's **server address**) and "Waiting for the first
+   photo", with the contact address info@andreavivoda.com at the bottom.
    Photos already in `DCIM/CameraPort` are not shown; each new photo replaces the previous one with the chosen
    transition.
 4. **Long-press** the screen to open the settings (transition, duration, screen orientation, ...). Save applies them.
