@@ -147,7 +147,10 @@ fun main() {
         val w = ArrayList<String>()
         val c = Config.parse(DEFAULT_INI, w)
         check(w.isEmpty(), "default ini parses without errors: $w")
-        check(c.sourceMode == SourceMode.BUILTIN_FTP && c.folder == "", "default: built-in FTP server, folder empty (${c.sourceMode} '${c.folder}')")
+        check(c.sourceMode == SourceMode.MEDIA_FOLDER && c.relativePath == "DCIM/CameraPort/" && !c.builtinFtpServer,
+            "default: Camera Port, location empty = DCIM/CameraPort (${c.sourceMode} '${c.folder}')")
+        check(Regex("(?m)^ftp_server = external$").containsMatchIn(DEFAULT_INI) && Regex("(?m)^location =$").containsMatchIn(DEFAULT_INI),
+            "default file: ftp_server = external, location empty")
         check(c.ftpPort == 2121 && c.ftpUser == "camera" && c.ftpPassword == "camera" && c.ftpMaxConnections == 8, "FTP server defaults")
         check(c.transition == Transition.FADE && c.transitionMs == 800, "default transition")
         check(!c.showExistingAtStart && c.extensions == listOf("jpg", "jpeg"), "defaults (extensions jpg, jpeg)")
@@ -186,7 +189,7 @@ fun main() {
         check(w2.none { it.startsWith("Line 17") }, "keys of an unknown section are not reported again: $w2")
         check(w2.map { it.substringAfter("Line ").substringBefore(':').toInt() }.let { it == it.sorted() }, "errors in file order")
         check(w2.size == 7, "7 errors expected, got ${w2.size}: $w2")
-        check(Config.parse("", ArrayList()).sourceMode == SourceMode.BUILTIN_FTP, "empty config uses defaults")
+        check(Config.parse("", ArrayList()).sourceMode == SourceMode.MEDIA_FOLDER, "empty config uses defaults (Camera Port)")
 
         val w3 = ArrayList<String>()
         Config.parse("[Transition]\ntipe = CUT\n[Displey]\nkeep_awake = true\n", w3)
@@ -329,7 +332,7 @@ fun main() {
             check(e.size == 1 && e[0].contains(contains), "$what: $e")
         }
         val ext = "[Services]\nftp_server = external\n"
-        error(ext, "location is required", "external without location")
+        parse(ext).let { (c, e) -> check(e.isEmpty() && c.relativePath == "DCIM/CameraPort/", "external without location = Camera Port's folder: $e") }
         // [Source] folder: the name used up to 0.3.0
         val (old, eold) = parse("[Source]\nfolder = ftp://10.0.0.1/x\n$ext")
         check(eold.isEmpty() && old.sourceMode == SourceMode.REMOTE_FTP, "old name folder still read: $eold")
@@ -340,11 +343,11 @@ fun main() {
         error("[Source]\nlocation = sftp://10.0.0.1/x\n$ext", "only ftp://", "other scheme")
         error("[Source]\nlocation = ftp://10.0.0.1:99999/x\n$ext", "port after", "bad port")
         error("[Source]\nlocation = ftp://300.1.1.1/x\n$ext", "not a valid IPv4", "bad address")
-        error("[Source]\nlocation = ftp://10.0.0.1/x\n", "leave it empty", "ftp:// with the built-in server")
+        error("[Source]\nlocation = ftp://10.0.0.1/x\n[Services]\nftp_server = builtin\n", "leave it empty", "ftp:// with the built-in server")
         error("[Source]\nremote_user = a b\n", "one word", "remote_user with a space")
         error("[FTP server]\nport = 21\n", "between 1024 and 65535", "port below 1024")
         error("[FTP server]\npassive_ports = 10-20\n", "50000-50100", "bad passive ports")
-        error("[FTP server]\nport = 50010\n", "inside passive_ports", "port inside the passive range")
+        error("[FTP server]\nport = 50010\n[Services]\nftp_server = builtin\n", "inside passive_ports", "port inside the passive range")
         error("[FTP server]\nuser = two words\n", "one word", "user with a space")
         error("[FTP server]\nmax_connections = 0\n", "between 1 and 50", "max_connections")
         error("[Services]\ndhcp_server = builtin\n", "not available on Android", "builtin DHCP refused")

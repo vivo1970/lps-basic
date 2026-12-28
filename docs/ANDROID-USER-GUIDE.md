@@ -1,4 +1,4 @@
-# Live Photo Show Basic 0.3.1 for Android - user guide
+# Live Photo Show Basic 0.3.2 for Android - user guide
 
 Live Photo Show Basic shows, full screen, the newest photo that the camera sends to the phone by FTP.
 The phone itself is the Wi-Fi access point: its **mobile hotspot**, called **"Router Wi-Fi"** in the Italian Samsung
@@ -14,8 +14,8 @@ The photos can come from three places (`[Services] ftp_server` and `[Source] loc
 
 | Where the photos come from | Settings |
 |---|---|
-| **1. The FTP server of Live Photo Show Basic** (default): the camera uploads to the app itself | `ftp_server = builtin`, `location =` (empty) |
-| **2. Camera Port** (or another FTP app on the phone) that stores the photos in a phone folder | `ftp_server = external`, `location = DCIM/CameraPort` |
+| **1. Camera Port** (default; or another FTP app on the phone) that stores the photos in a phone folder | `ftp_server = external`, `location =` (empty = `DCIM/CameraPort`) |
+| **2. The FTP server of Live Photo Show Basic**: the camera uploads to the app itself | `ftp_server = builtin`, `location =` (empty) |
 | **3. Another FTP server**, for example a NAS that receives the camera's uploads | `ftp_server = external`, `location = ftp://192.168.1.10/photos`, `remote_user`, `remote_password` |
 
 Requirements: Android 10 or later, a camera with FTP upload (for example Nikon Z: network menu, "Connect to FTP server").
@@ -29,20 +29,23 @@ as they arrive.
 1. Connect the camera to a Wi-Fi network:
    - to the tethering of your smartphone or tablet (mobile hotspot, called "Router Wi-Fi" on Samsung phones in Italian), or
    - to an access point; then connect your mobile device to the same network.
-2. On your mobile device, open the **LPS Basic** app. The start screen shows the **Camera FTP settings**: the
-   server address of the phone, the port (2121), the user and the password.
-3. On the camera, set up the FTP connection with those values (passive mode). Then set the camera to send only
-   **JPEG or HEIF** images by FTP. Finally, decide whether to send all photos or only the ones you select.
-4. Connect the camera by FTP: the start screen shows "Camera ... connected to FTP".
+2. Install the FTP server app **Camera Port**
+   (https://play.google.com/store/apps/details?id=com.mbjztech.cameraport), switch on its **Auto-save to Gallery**,
+   note its port, user and password, and start its FTP server.
+3. On your mobile device, open the **LPS Basic** app and allow access to the photos. The start screen shows the
+   **phone address (FTP server)**.
+4. On the camera, set up the FTP connection: that address, and Camera Port's port, user and password (passive
+   mode). Then set the camera to send only **JPEG** images by FTP (HEIF too, after adding `heic, heif, hif` to
+   `[Source] extensions`). Finally, decide whether to send all photos or only the ones you select.
 5. Take your photos and send them to the FTP server, as your camera allows.
 
 The photos are shown on the device's display.
 To show them on an external display or projector, connect your mobile device to it in any way the device supports
 (a video cable is preferable).
 
-Instead of the app's own FTP server you can use an FTP server app such as **Camera Port**
-(https://play.google.com/store/apps/details?id=com.mbjztech.cameraport) or another FTP server such as a NAS:
-see "Other photo sources" in the user guide.
+Instead of Camera Port the app can be the FTP server itself (`[Services] ftp_server = builtin`: the start screen then
+shows the **Camera FTP settings**, port 2121, user and password `camera`), or the photos can come from another FTP
+server such as a NAS: see the user guide.
 <!-- /quick-start -->
 
 The sections below describe each step in detail for the most common setup: the phone's own hotspot.
@@ -69,7 +72,8 @@ to a static IP (Settings > Connections > Wi-Fi > the router's network > Advanced
 
 ## 2. The FTP server of Live Photo Show Basic
 
-With `[Services] ftp_server = builtin` (the default) the app is the FTP server. Its settings are in `[FTP server]`:
+With `[Services] ftp_server = builtin` the app is the FTP server (the default is Camera Port, see below). Its
+settings are in `[FTP server]`:
 
 | Setting | Default | Meaning |
 |---|---|---|
@@ -100,14 +104,14 @@ With `[Services] ftp_server = builtin` (the default) the app is the FTP server. 
 | Port | `2121` (`[FTP server] port`), or Camera Port's port |
 | Passive mode | on |
 | User / password | `camera` / `camera` (`[FTP server]`), or as set in Camera Port |
-| Upload | JPEG (or JPEG + RAW: RAW files are ignored by Live Photo Show Basic). HEIF works if the phone decodes it |
+| Upload | JPEG (or JPEG + RAW: RAW files are ignored by Live Photo Show Basic). HEIF: add `heic, heif, hif` to `[Source] extensions`; it works if the phone decodes it |
 
 ## Other photo sources
 
-### Camera Port (or another FTP app on the phone)
+### Camera Port (or another FTP app on the phone): the default
 
-Settings: `[Services] ftp_server = external` and `[Source] location = DCIM/CameraPort` (the folder where that app stores
-the photos, as seen by the Android media library). In this case Live Photo Show Basic asks for **access to photos**
+Settings: `[Services] ftp_server = external` and `[Source] location` empty, which means `DCIM/CameraPort` (for
+another app: the folder where it stores the photos, as seen by the Android media library). In this case Live Photo Show Basic asks for **access to photos**
 (Android 14+: choose "Allow all", not "selected photos") and shows "Phone address (FTP server)" on the start screen.
 
 1. Install Camera Port from the Play Store and open it.
@@ -153,8 +157,9 @@ ftp_server = external
 1. Install the APK (allow "Install unknown apps" for the file manager or browser you open it with).
 2. Start **LPS Basic** (the short name under the icon with the coloured letters LPS).
 3. The start screen shows the logo, the version and the device name (`[Display] device_name`; empty = the phone's
-   name), "Waiting for the first photo from the camera" and the **Camera FTP settings**
-   (server address, port, user, password), with the contact address info@andreavivoda.com below them: tap it to open the
+   name), "Waiting for the first photo in DCIM/CameraPort" and the **phone address (FTP server)** for the camera
+   (with `ftp_server = builtin`: "Waiting for the first photo from the camera" and the **Camera FTP settings**:
+   server address, port, user, password), with the contact address info@andreavivoda.com below them: tap it to open the
    website https://www.andreavivoda.com/ (where you can also send an e-mail).
    Nothing on the start screen stands still, so that the screen (OLED screens especially) does not keep a mark of it
    (burn-in): the logo scrolls slowly through the band at the top, and the text moves up and down in small steps with

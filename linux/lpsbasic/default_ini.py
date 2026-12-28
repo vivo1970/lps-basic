@@ -189,16 +189,24 @@ _SECOND_WIFI = """
 mode = off
 ; auto = the Wi-Fi adapter that [AccessPoint] does not use; or a name like wlan0.
 interface = auto
-; client: name and password of the network to join (empty password = open network).
-; access_point: name (different from [AccessPoint]) and password (8 - 63 characters) of the second network.
-ssid =
+; client: name and password of the network to join (empty password = open network): write your network's
+;         name over LPS-WiFi-2.
+; access_point: name (different from [AccessPoint]; default LPS-WiFi-2) and password (8 - 63 characters) of the
+;         second network.
+ssid = LPS-WiFi-2
 password =
 ; access_point only: 2.4 GHz channel. auto = the least busy of 1, 6 and 11, away from [AccessPoint]
 ; (empty = auto); or a fixed channel 1 - 13.
 channel = auto
-; access_point only: this device's address on the second network; the cameras' FTP server address there.
-; Empty = 192.168.51.1.
+; client: empty = the Pi gets its address from the DHCP server of the network it joins (the router of the home
+;         or venue Wi-Fi), the usual case; the start screen shows it. A fixed address instead (for example
+;         192.168.1.50, in that network and not given out by its DHCP server): the Pi always has that address
+;         there, but it does not use that network to reach the Internet.
+; access_point: the Pi's address on the second network, the FTP server address for the cameras on it
+;         (the last number 1 - 99 or 200 - 254: 100 - 199 are given to the cameras). Empty = fallback_address.
 address =
+; access_point only: the Pi's address on the second network when address is empty.
+fallback_address = 192.168.51.1
 """
 
 

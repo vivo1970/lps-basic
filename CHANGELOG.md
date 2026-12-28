@@ -4,6 +4,24 @@ All notable changes to Live Photo Show Basic are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-28
+
+### Added
+
+- Raspberry Pi, `[Second Wi-Fi]` with `mode = client`: `address` empty = the address comes from the DHCP server of
+  the joined network (as before, now explained in the settings file); a fixed address there instead (without using
+  that network for the Internet).
+- Raspberry Pi, `[Second Wi-Fi]` with `mode = access_point`: new setting `fallback_address = 192.168.51.1`, the Pi's
+  address on the second network while `address` is empty (before: a fixed 192.168.51.1).
+
+### Changed
+
+- **Android: `ftp_server = external` is the default** (Camera Port on the phone); `location` empty with
+  `ftp_server = external` now means `DCIM/CameraPort`, the folder of Camera Port (before: an error asking for a
+  location). The app's own FTP server stays available with `ftp_server = builtin`.
+- Raspberry Pi: `[Second Wi-Fi] ssid` default `LPS-WiFi-2` (the name of the second network with `mode =
+  access_point`; with `mode = client` write your network's name).
+
 ## [0.3.1] - 2026-12-28
 
 ### Added

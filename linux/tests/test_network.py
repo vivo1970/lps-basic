@@ -278,6 +278,10 @@ class NetsetupTest(unittest.TestCase):
             self.assertIn(line + "\n", text)
         self.assertEqual(text, netsetup.client_keyfile("wlan0", "Home Net", "pass\\word1"))   # same uuid: no churn
         self.assertNotIn("wifi-security", netsetup.client_keyfile("wlan0", "Cafe", ""))
+        fixed = netsetup.client_keyfile("wlan0", "Home Net", "pass\\word1", "192.168.1.50")
+        for line in ("method=manual", "address1=192.168.1.50/24", "never-default=true"):
+            self.assertIn(line + "\n", fixed)
+        self.assertNotIn("method=auto\n[ipv6]", fixed)
         self.assertIn("ssid=\\s lead\n", netsetup.client_keyfile("wlan0", "  lead", ""))
 
     def test_device_show(self):

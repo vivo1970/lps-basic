@@ -75,11 +75,12 @@ class Config:
         # [Second Wi-Fi] (Raspberry Pi): the Wi-Fi adapter that [AccessPoint] does not use
         self.wifi2_mode = "off"             # off (left to the system), client, access_point
         self.wifi2_interface = "auto"
-        self.wifi2_ssid = ""
+        self.wifi2_ssid = "LPS-WiFi-2"
         self.wifi2_password = ""
         self.wifi2_channel = 1              # access_point: 2.4 GHz channel (fallback of auto)
         self.wifi2_channel_auto = True
-        self.wifi2_address = ""             # access_point: this device's address on that network
+        self.wifi2_address = ""             # client: fixed address ("" = from DHCP); access_point: the Pi's address
+        self.wifi2_fallback_address = DEFAULT_WIFI2_ADDRESS   # access_point with an empty address
         # [Network]
         self.server_address = ""
         # [FTP server]
@@ -448,6 +449,8 @@ def _parse_wifi2(ini, ck, c, platform):
         c.wifi2_password = pw
     ch = ini.get(S, "channel")
     address = ck.address(S, "address", "")
+    fallback = ck.address(S, "fallback_address", DEFAULT_WIFI2_ADDRESS) or DEFAULT_WIFI2_ADDRESS
+    c.wifi2_fallback_address = fallback
     mode_line = ini.line(S, "mode")
     if c.wifi2_mode == "off":
         return
@@ -466,6 +469,17 @@ def _parse_wifi2(ini, ck, c, platform):
         if c.builtin_ap_wifi and c.wifi2_ssid == c.ap_ssid:
             ck.add(S, "ssid", "= %s is the network of [AccessPoint] itself: write the name of the other network to "
                               "join (for example your home Wi-Fi)." % c.wifi2_ssid)
+        # empty: the address comes from the DHCP server of that network; otherwise a fixed address there
+        c.wifi2_address = address
+        if address:
+            last = int(address.rsplit(".", 1)[1])
+            if last in (0, 255):
+                ck.add(S, "address", "= %s cannot be used: the last number must be 1 to 254 (or leave address empty: "
+                                     "the network's DHCP server gives the address)." % address)
+            if c.server_address and address.rsplit(".", 1)[0] == c.server_address.rsplit(".", 1)[0]:
+                ck.add(S, "address", "= %s is in the network of the cameras ([Network] server_address %s): write an "
+                                     "address of the network you join, or leave it empty (DHCP)."
+                       % (address, c.server_address))
         return
     # access_point
     if not c.builtin_ap_wifi:
@@ -489,14 +503,15 @@ def _parse_wifi2(ini, ck, c, platform):
             c.wifi2_channel = n
         else:
             ck.add(S, "channel", "= '%s' is not valid: auto, or 1 to 13 (the second network uses 2.4 GHz)." % ch)
-    c.wifi2_address = address or DEFAULT_WIFI2_ADDRESS
+    c.wifi2_address = address or fallback
+    key = "address" if address else "fallback_address"
     last = int(c.wifi2_address.rsplit(".", 1)[1])
     if last in (0, 255) or 100 <= last <= 199:
-        ck.add(S, "address", "= %s cannot be used: the last number must be 1 to 99 or 200 to 254 (100 - 199 are "
-                             "given to the cameras)." % c.wifi2_address)
+        ck.add(S, key, "= %s cannot be used: the last number must be 1 to 99 or 200 to 254 (100 - 199 are "
+                       "given to the cameras)." % c.wifi2_address)
     if c.server_address and c.wifi2_address.rsplit(".", 1)[0] == c.server_address.rsplit(".", 1)[0]:
-        ck.add(S, "address", "= %s is in the same network as [Network] server_address %s: use other first three "
-                             "numbers, for example %s." % (c.wifi2_address, c.server_address, DEFAULT_WIFI2_ADDRESS))
+        ck.add(S, key, "= %s is in the same network as [Network] server_address %s: use other first three "
+                       "numbers, for example %s." % (c.wifi2_address, c.server_address, DEFAULT_WIFI2_ADDRESS))
 
 
 def transition_name(text):

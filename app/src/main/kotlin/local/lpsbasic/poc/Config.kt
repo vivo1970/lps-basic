@@ -179,7 +179,7 @@ class Config {
 
     // [Services]: the Wi-Fi access point (the phone's hotspot) and DHCP are always external on Android
     var builtinApWifi = false
-    var builtinFtpServer = true
+    var builtinFtpServer = false            // default: Camera Port (or another FTP app) on this phone
     var builtinDhcpServer = false
 
     // [FTP server] (ftp_server = builtin). Android apps cannot open ports below 1024.
@@ -207,6 +207,8 @@ class Config {
 
     companion object {
         const val FILE_NAME = "lps-basic.ini"
+        /** location when it is empty with ftp_server = external: where Camera Port stores the photos. */
+        const val CAMERA_PORT_FOLDER = "DCIM/CameraPort"
         const val MAX_DEVICE_NAME = 40
 
         /** Parses the text; every entry added to [errors] is a blocking error, in file order. */
@@ -301,9 +303,7 @@ class Config {
             if (c.builtinFtpServer && c.folder.isNotEmpty())
                 add("Source", "location", "= ${c.folder}: leave it empty with ftp_server = builtin (the photos received by the FTP server " +
                     "of this app are stored in its own folder). For Camera Port or an ftp:// address write ftp_server = external.")
-            if (!c.builtinFtpServer && c.folder.isEmpty())
-                p.add(ini.line("Services", "ftp_server").let { if (it > 0) it else ini.line("Source", "location") } to
-                    "[Source] location is required with ftp_server = external (DCIM/CameraPort for Camera Port, or ftp://address/folder).")
+            if (!c.builtinFtpServer && c.folder.isEmpty()) c.folder = CAMERA_PORT_FOLDER   // empty: Camera Port's folder
             if (c.builtinFtpServer && c.ftpPort >= c.ftpPassiveFirst && c.ftpPort <= c.ftpPassiveLast)
                 add("FTP server", "port", "= ${c.ftpPort} is inside passive_ports ${c.ftpPassiveFirst}-${c.ftpPassiveLast}.")
 
@@ -420,9 +420,9 @@ const val DEFAULT_INI = """; Live Photo Show Basic for Android - configuration f
 ;  1. ftp_server = builtin: the camera uploads to the FTP server of this app ([FTP server] section).
 ;     Leave location empty: the received photos are stored in the app's own folder
 ;     (Android/data/com.andreavivoda.lps.basic/files/Received; removed if the app is uninstalled).
-;  2. ftp_server = external, and another FTP app on this phone (for example Camera Port) receives the photos:
-;     location = the folder where that app stores them, as seen by the Android media library,
-;     for example DCIM/CameraPort. The app asks for photo access in this case only.
+;  2. ftp_server = external (the default), and another FTP app on this phone (for example Camera Port) receives
+;     the photos: location = the folder where that app stores them, as seen by the Android media library.
+;     Empty = DCIM/CameraPort, the folder of Camera Port. The app asks for photo access in this case only.
 ;  3. ftp_server = external, and the FTP server is another device, for example a NAS that receives the
 ;     camera's uploads: location = ftp:// + its address + its folder, for example
 ;         location = ftp://192.168.1.10/photos      (other port: ftp://192.168.1.10:2121/photos)
@@ -494,7 +494,7 @@ ap_wifi = external
 ; builtin  = the FTP server of this app receives the photos ([FTP server] section). It runs while the app is
 ;            on the screen.
 ; external = Camera Port (or another FTP app) on this phone, or another FTP server such as a NAS: see [Source] location.
-ftp_server = builtin
+ftp_server = external
 dhcp_server = external
 
 [FTP server]

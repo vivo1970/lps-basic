@@ -57,14 +57,15 @@ class SessionTest(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.dir, ignore_errors=True)
 
-    def write_ini(self, extra=""):
+    def write_ini(self, extra="", source=""):
         with open(self.ini, "w") as f:
-            f.write("[Source]\nlocation = %s\n[Display]\nfullscreen = false\nwindow_width = 640\nwindow_height = 360\n"
+            f.write("[Source]\nlocation = %s\n" % self.photos + source + "[Display]\nfullscreen = false\nwindow_width = 640\nwindow_height = 360\n"
                     "[Services]\nftp_server = external\n[Transition]\ntype = FADE\nduration_ms = 200\n"
-                    "[Logging]\nlog_file = false\n%s" % (self.photos, extra))
+                    "[Logging]\nlog_file = false\n%s" % extra)
 
     def test_photo_is_shown(self):
-        self.write_ini()
+        # also when the program starts slowly and the photo is already there before it looks at the folder
+        self.write_ini(source="show_existing_at_start = true\n")
         shot = os.path.join(self.dir, "shot.png")
 
         def drop():

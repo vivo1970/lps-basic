@@ -40,11 +40,11 @@ What you need:
 
 1. Wait one or two minutes after switching on. Log in: on the Pi with a keyboard, or from your computer with
    `ssh <user>@lps.local`. On Windows use PowerShell; type the password you chose.
-2. Download and extract the program (replace `0.3.1` with the newest version on the Releases page):
+2. Download and extract the program (replace `0.3.2` with the newest version on the Releases page):
    ```bash
-   wget https://github.com/vivo1970/lps-basic/releases/download/v0.3.1/LPS-Basic-0.3.1-linux.tar.gz
-   tar xzf LPS-Basic-0.3.1-linux.tar.gz
-   cd LPS-Basic-0.3.1-linux
+   wget https://github.com/vivo1970/lps-basic/releases/download/v0.3.2/LPS-Basic-0.3.2-linux.tar.gz
+   tar xzf LPS-Basic-0.3.2-linux.tar.gz
+   cd LPS-Basic-0.3.2-linux
    ```
    Or install the newest development version from the source:
    `sudo apt install -y git && git clone https://github.com/vivo1970/lps-basic.git && cd lps-basic/linux/setup`.
@@ -69,7 +69,7 @@ any more.
 After switching on, the screen shows the logo at the top, then (with an empty line between the lines):
 
 ```
-Live Photo Show Basic 0.3.1   -   <device name>
+Live Photo Show Basic 0.3.2   -   <device name>
 
 Waiting for the first photo in /home/<user>/Pictures/LPS-Basic
 
@@ -213,10 +213,15 @@ makes the camera's network of `[AccessPoint]`; `[Second Wi-Fi]` decides what the
   reach a NAS on that network, and to open the settings page from that network (the start screen shows the
   address). To change venue, change `ssid` and `password`: no SSH needed. If the network cannot be joined (wrong
   name or password, out of range), the start screen says so and the Pi stays on another saved network, if any.
+  `address` empty (default): the Pi gets its address from the DHCP server of that network (its router), as any
+  phone or computer does. A fixed address instead, for example `address = 192.168.1.50` (one of that network that
+  its router does not give out): the settings page and the FTP server are always at that address there; the Pi
+  then does not use that network to reach the Internet.
 - `mode = access_point`: a second network for cameras at 2.4 GHz (for cameras without 5 GHz), with its own `ssid`
   (different from `[AccessPoint]`) and `password`. The cameras on it get addresses from 192.168.51.100 to .199 and
-  use **192.168.51.1** as FTP server address (`address` changes it; `channel` auto or 1 - 13; auto keeps away
-  from the channel of `[AccessPoint]`). The start screen shows both networks. The Pi then has no Wi-Fi connection to your home network: use a cable for that.
+  use **192.168.51.1** as FTP server address: that is `fallback_address`, used while `address` is empty; write
+  another address in `address` (or change `fallback_address`) to use another network. `channel` auto or 1 - 13;
+  auto keeps away from the channel of `[AccessPoint]`. The start screen shows both networks. The Pi then has no Wi-Fi connection to your home network: use a cable for that.
 
 ## 7. Settings errors
 

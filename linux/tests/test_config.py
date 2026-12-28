@@ -319,9 +319,31 @@ class SecondWifiTest(unittest.TestCase):
         self.assertEqual(errors, [])
         self.assertEqual((cfg.wifi2_mode, cfg.wifi2_ssid, cfg.wifi2_password), ("client", "Home Wi-Fi", "home-pass-1"))
         self.assertEqual(self.parse(mode="client", ssid="Cafe")[1], [])            # open network
-        self.assertIn("ssid is required", self.parse(mode="client")[1][0])
+        self.assertIn("ssid is required", self.parse(mode="client", ssid="")[1][0])
+        self.assertEqual(self.parse()[0].wifi2_ssid, "LPS-WiFi-2")              # the default name
         self.assertIn("8 to 63", self.parse(mode="client", ssid="Home", password="short")[1][0])
         self.assertIn("network of [AccessPoint] itself", self.parse(mode="client", ssid="LPS-Basic")[1][0])
+
+    def test_client_address(self):
+        cfg, errors = self.parse(mode="client", ssid="Home")
+        self.assertEqual((errors, cfg.wifi2_address), ([], ""))                   # empty: from the DHCP server
+        cfg, errors = self.parse(mode="client", ssid="Home", address="192.168.1.50")
+        self.assertEqual((errors, cfg.wifi2_address), ([], "192.168.1.50"))       # fixed
+        self.assertIn("network of the cameras", self.parse(mode="client", ssid="Home", address="192.168.50.20")[1][0])
+        self.assertIn("1 to 254", self.parse(mode="client", ssid="Home", address="192.168.1.255")[1][0])
+        self.assertIn("not an IPv4 address", self.parse(mode="client", ssid="Home", address="home")[1][0])
+
+    def test_access_point_fallback_address(self):
+        base = dict(mode="access_point", ssid="LPS-2G", password="other1234")
+        self.assertIn("\nfallback_address = 192.168.51.1\n", default_ini("pi", "secret123"))
+        self.assertEqual(self.parse(**base)[0].wifi2_address, "192.168.51.1")
+        cfg, errors = self.parse(fallback_address="192.168.70.1", **base)
+        self.assertEqual((errors, cfg.wifi2_address, cfg.wifi2_pool()[0]), ([], "192.168.70.1", "192.168.70.100"))
+        self.assertEqual(self.parse(fallback_address="192.168.70.1", address="192.168.80.1", **base)[0].wifi2_address,
+                         "192.168.80.1")                                        # address wins
+        errors = self.parse(fallback_address="192.168.70.150", **base)[1]
+        self.assertTrue(errors and "fallback_address = 192.168.70.150" in errors[0] and "100 - 199" in errors[0], errors)
+        self.assertEqual(self.parse(fallback_address="", **base)[0].wifi2_address, "192.168.51.1")
 
     def test_access_point(self):
         cfg, errors = self.parse(mode="access_point", ssid="LPS-2G", password="other1234")

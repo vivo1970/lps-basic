@@ -105,8 +105,9 @@ def _kf(value):
     return "\\s" + v[1:] if v.startswith(" ") else v
 
 
-def client_keyfile(iface, ssid, password):
-    """NetworkManager connection that joins an existing Wi-Fi network (empty password = open network)."""
+def client_keyfile(iface, ssid, password, address=""):
+    """NetworkManager connection that joins an existing Wi-Fi network (empty password = open network).
+    address: empty = from the network's DHCP server; otherwise that fixed address (/24), without a default route."""
     lines = [
         "# written by Live Photo Show Basic (lps-basic-network) from [Second Wi-Fi]; changes are overwritten",
         "[connection]",
@@ -124,7 +125,11 @@ def client_keyfile(iface, ssid, password):
     ]
     if password:
         lines += ["[wifi-security]", "key-mgmt=wpa-psk", "psk=" + _kf(password), ""]
-    lines += ["[ipv4]", "method=auto", "", "[ipv6]", "method=auto", ""]
+    if address:
+        lines += ["[ipv4]", "method=manual", "address1=%s/24" % address, "never-default=true", "",
+                  "[ipv6]", "method=disabled", ""]
+    else:
+        lines += ["[ipv4]", "method=auto", "", "[ipv6]", "method=auto", ""]
     return "\n".join(lines)
 
 
@@ -593,7 +598,7 @@ class NetworkService:
         self.iface2 = iface
         w2["interface"] = iface
         if mode == "client":
-            text = client_keyfile(iface, cfg.wifi2_ssid, cfg.wifi2_password)
+            text = client_keyfile(iface, cfg.wifi2_ssid, cfg.wifi2_password, cfg.wifi2_address)
             try:
                 with open(CLIENT_FILE, "r", encoding="utf-8") as f:
                     same = f.read() == text
