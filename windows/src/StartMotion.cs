@@ -25,6 +25,13 @@ namespace LpsBasic
             return -logoWidth + phase * span;
         }
 
+        /// <summary>0 = the two QR blocks together in the middle (the start), 1 = apart as far as they go, one to the right and
+        /// the other to the left; follows the up and down steps.</summary>
+        public static double Spread(double t)
+        {
+            return Math.Abs(2.0 * VerticalFraction(t) - 1.0);
+        }
+
         /// <summary>0 = the text at the top of its space (QR code at the bottom), 1 = the other way round; 0.5 at the start.</summary>
         public static double VerticalFraction(double t)
         {

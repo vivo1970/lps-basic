@@ -33,6 +33,12 @@ def vertical_fraction(t):
     return 1.0 - (k - STEPS + progress) / STEPS
 
 
+def spread(t):
+    """0 = the two QR blocks together in the middle (the start), 1 = apart as far as they go: one to the right, the
+    other to the left; follows the up and down steps."""
+    return abs(2.0 * vertical_fraction(t) - 1.0)
+
+
 def offset(fraction, space, size):
     """Top of an element of the given size in its space: 0 .. space - size. Taller than its space (negative range):
     it scrolls, so that its hidden part shows too."""

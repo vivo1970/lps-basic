@@ -77,7 +77,7 @@ class StartScreenTest(unittest.TestCase):
                      ("Wi-Fi network for the camera:  LPS-Basic   Password: password1", "status"),
                      ("Camera FTP settings:  server 192.168.50.1   port 21   user camera   password camera", "status")]
             d.set_text(lines, cards)
-            self.assertEqual([p[1] for p in d.overlay], ["logo", "text", "qr"])
+            self.assertEqual([p[1] for p in d.overlay][:3], ["logo", "text", "qr"])
             sw, sh = d.canvas.stage
             text, row = d.overlay[1], d.overlay[2]
             self.assertLessEqual(row[4], sw, size)                          # the row fits the width
@@ -129,7 +129,7 @@ class StartScreenTest(unittest.TestCase):
                 else:
                     self.assertEqual(x, text[6])
 
-    def test_long_text_on_a_wide_screen_beside_the_cards(self):
+    def test_two_qr_blocks_move_apart_sideways(self):
         from lpsbasic.display import Display
         from lpsbasic import startqr
         cfg = Config()
@@ -138,21 +138,23 @@ class StartScreenTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {"LPS_BASIC_RENDERER": "software"}):
             d = Display(cfg, "test", [])
         self.addCleanup(d.close)
-        cards = [startqr.card(startqr.SEND, [(startqr.ftp_text("192.168.1.212", 21, "camera", "camera"), "192.168.1.212"),
-                                             (startqr.ftp_text("192.168.60.1", 21, "camera", "camera"), "192.168.60.1")]),
-                 startqr.card(startqr.SETTINGS, [("http://192.168.1.212", "192.168.1.212"), ("http://192.168.60.1", "192.168.60.1")])]
-        lines = [("Status line number %d of a long start screen text" % i, "status") for i in range(11)]
-        d.set_text(lines, cards)
-        text, row = d.overlay[1], d.overlay[2]
-        self.assertLess(text[2] + text[4], row[2], "the text on the left, the cards on the right")
-        for t in range(0, int(2 * SWEEP), 2):
-            pos = d.start_positions(t)
-            self.assertGreaterEqual(pos[1][1], text[6] - 1, t)                      # the whole text in its band
-            self.assertLessEqual(pos[1][1] + text[5], text[6] + text[7] + 1, t)
-            self.assertLessEqual(pos[2][1] + row[5], 720 + 1, t)
-        d.set_text(lines[:3], cards)                                                # a short text: below it
-        self.assertEqual(d.overlay[1][2], 0)
-        self.assertGreater(d.overlay[2][6], d.overlay[1][6])
+        cards = [startqr.card(startqr.WIFI, [(startqr.wifi_text("LPS-Basic", "password1"), "LPS-Basic")]),
+                 startqr.card(startqr.SEND, [(startqr.ftp_text("192.168.50.1", 21, "camera", "camera"), "192.168.50.1")]),
+                 startqr.card(startqr.SETTINGS, [("http://192.168.50.1", "Wi-Fi LPS-Basic")])]
+        d.set_text([("Status line", "status")] * 6, cards)
+        self.assertEqual([p[1] for p in d.overlay], ["logo", "text", "qr", "qr2"])
+        a, b = d.overlay[2], d.overlay[3]
+        self.assertLess(a[2] + a[4], b[2])
+        self.assertEqual(motion.spread(0), 0.0)                              # together in the middle at the start
+        x0 = d.start_positions(0)
+        self.assertEqual((x0[2][0], x0[3][0]), (a[2], b[2]))
+        xs = [d.start_positions(t) for t in range(0, int(2 * SWEEP), 2)]
+        self.assertTrue(any(p[2][0] < a[2] and p[3][0] > b[2] for p in xs))   # one to the left, the other to the right
+        for p in xs:
+            self.assertGreaterEqual(p[2][0], 0)
+            self.assertLessEqual(p[3][0] + b[4], 1280)
+            self.assertLess(p[2][0] + a[4], p[3][0])                         # never over each other
+        d.draw()
 
     def test_parts_move_in_opposite_directions(self):
         d = self.make()

@@ -28,8 +28,8 @@ Basic is made to show photos: a smaller screen is of no use for a photo show. Th
 coloured QR code cards: Wi-Fi, LPS Send, Settings) is laid out in proportion to the short side of the screen, so it
 looks the same from 1280 x 720 up to 4K, also turned; on a smaller screen it still runs, with a notice. A PC screen
 (Windows) is seen from nearer than a TV: text and QR codes a quarter smaller there; a phone (Android) is read in the
-hand: text half again as large, QR codes a quarter smaller. On a wide screen with a long text, the cards go in a
-column beside the text.
+hand: text half again as large, QR codes a quarter smaller. The QR cards form two blocks (Wi-Fi and LPS Send, and
+Settings) that also drift sideways, from the middle apart, against burn-in (Raspberry Pi and Windows).
 
 ## Platforms
 

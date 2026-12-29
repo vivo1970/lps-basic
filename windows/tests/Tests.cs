@@ -117,6 +117,7 @@ namespace LpsBasic.Tests
         {
             const double seg = StartMotion.PauseSeconds + StartMotion.MoveSeconds, sweep = seg * StartMotion.Steps;
             Check(Near(StartMotion.LogoX(0, 1000, 200), 400), "logo in the middle at the start");
+            Check(Near(StartMotion.Spread(0), 0) && StartMotion.Spread(sweep / 2) > 0.99 && StartMotion.Spread(sweep / 4) >= 0 && StartMotion.Spread(sweep / 4) <= 1, "QR blocks together at the start, apart at the ends");
             Check(Near(StartMotion.LogoX(StartMotion.LogoCrossSeconds, 1000, 200), 400), "logo round again after one crossing");
             int back = 0; bool forward = true; double min = 1e9, max = -1e9;
             double prev = StartMotion.LogoX(0, 1000, 200);

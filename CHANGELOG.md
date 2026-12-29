@@ -20,7 +20,8 @@ All notable changes to Live Photo Show Basic are documented in this file.
   also turned. Windows: text, QR codes and card text a quarter smaller (a PC screen is seen from near). Android:
   text half again as large, QR codes a quarter smaller, card text as on the Pi; the phone's font size setting no
   longer changes it.
-- On a wide screen with a long text the QR cards go in a column beside the text instead of below it.
+- Raspberry Pi and Windows: the QR cards form two blocks (Wi-Fi and LPS Send, and Settings) that also move
+  sideways against burn-in, from the middle one to the right and the other to the left.
 - Windows: the note "The settings file was updated to this version" goes to the log only, no longer on the start
   screen (a failed update is still shown).
 - A text taller than its band scrolls inside the band only, never over the logo or behind the QR codes.

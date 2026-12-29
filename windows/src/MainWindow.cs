@@ -37,6 +37,8 @@ namespace LpsBasic
         private readonly StackPanel textBlock = new StackPanel();    // status text and contact address
         private readonly RectangleGeometry textClip = new RectangleGeometry();   // the text's band when it scrolls
         private string screenNotice = "";                                          // the screen is smaller than 720 px
+        private readonly List<KeyValuePair<string, TranslateTransform>> cardSlides = new List<KeyValuePair<string, TranslateTransform>>();
+        private double cardShift;                                                  // how far the two QR blocks go apart
         private bool cardsBeside;                                                  // the cards in a column beside the text
         // the text and the QR cards of the start screen a quarter smaller than on the Raspberry Pi: a PC screen is
         // usually seen from nearer than a TV
@@ -399,8 +401,17 @@ namespace LpsBasic
             cardGap = Math.Max(12, side / 6);
             cardRow.MaxWidth = maxWidth;
             cardRow.Children.Clear();
+            cardSlides.Clear();
             foreach (StartQr.Card c in cards) cardRow.Children.Add(CardVisual(c, side));
             cardRow.Measure(new Size(maxWidth, double.PositiveInfinity));
+            // Settings is the second block, apart from Wi-Fi and LPS Send; in one line they also move sideways, from
+            // the middle apart: room on each side
+            bool oneLine = false, both = false, other = false;
+            double first = 0;
+            foreach (UIElement e in cardRow.Children) { e.Measure(new Size(maxWidth, double.PositiveInfinity)); first = Math.Max(first, e.DesiredSize.Height); }
+            oneLine = cardRow.DesiredSize.Height < first * 1.5;
+            foreach (StartQr.Card c in cards) { if (c.Kind == StartQr.Settings) both = true; else other = true; }
+            cardShift = oneLine && both && other ? Math.Max(0, Math.Min((stage.Width - cardRow.DesiredSize.Width) / 2, 4 * Math.Max(20, Math.Floor(Math.Min(stage.Width, stage.Height) / 30)))) : 0;
         }
 
         /// <summary>The text on the left (textWidth wide) and the cards on the right, or the cards centred below the text.</summary>
@@ -429,8 +440,11 @@ namespace LpsBasic
             SolidColorBrush brush = new SolidColorBrush(CardColor(c.Kind));
             brush.Freeze();
             double pad = Math.Max(6, Math.Floor(side / 14));
+            TranslateTransform slide = new TranslateTransform();   // the sideways movement of its block
+            cardSlides.Add(new KeyValuePair<string, TranslateTransform>(c.Kind, slide));
             Border frame = new Border
             {
+                RenderTransform = slide,
                 BorderBrush = brush, BorderThickness = new Thickness(Math.Max(2, side / 60)),
                 CornerRadius = new CornerRadius(pad), Margin = new Thickness(cardGap / 2, 0, cardGap / 2, cardGap)
             };
@@ -541,6 +555,8 @@ namespace LpsBasic
             double f = StartMotion.VerticalFraction(t);
             textMove.Y = Math.Round(StartMotion.Offset(f, textArea.ActualHeight, textBlock.ActualHeight));
             double total = textArea.ActualHeight, textH = textBlock.ActualHeight;
+            double dx = Math.Round(cardShift * StartMotion.Spread(t));
+            foreach (KeyValuePair<string, TranslateTransform> k in cardSlides) k.Value.X = k.Key == StartQr.Settings ? dx : -dx;
             double rowH = cardRow.Visibility == Visibility.Visible ? cardRow.ActualHeight : 0;
             if (rowH <= 0) { if (textBlock.Clip != null) textBlock.Clip = null; return; }
             if (cardsBeside)

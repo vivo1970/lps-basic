@@ -16,7 +16,7 @@ import time
 
 import pygame
 
-from . import motion
+from . import motion, startqr
 from .config import MIN_SCREEN_SIDE
 from .imaging import Canvas
 from .info import CONTACT
@@ -192,6 +192,7 @@ class Display:
         self.font = _font(self.font_size)
         self.current = None      # image shown (screen size)
         self.previous = None
+        self._qr_shift = 0
         self.overlay = None      # start screen: [(image, kind, x, y, w, h, area_top, area_height)] in stage pixels
         self._motion_t0 = None   # when the start screen appeared (its movement goes on across text updates)
         self.transition = None   # (type, start_ms, duration_ms)
@@ -308,8 +309,7 @@ class Display:
         """Text on the start screen: list of (text, kind) with kind 'title', 'status', 'problem' or ''. None hides it.
         Lines are shown with one empty line between them (empty entries are ignored) and the contact address below
         them; the logo in a band at the top. cards: [(kind, title, [(rows of booleans, caption)])]: QR codes in
-        coloured cards (startqr: Wi-Fi, LPS Send, Settings) in a row below the text, or on a wide screen with a long
-        text in a column beside it. Everything moves (motion.py):
+        coloured cards (startqr: Wi-Fi, LPS Send, Settings) in a row below the text. Everything moves (motion.py):
         the logo through its band, the text and the row of cards up and down in their own bands, the other way."""
         if lines is None:
             if self.overlay is not None:
@@ -363,42 +363,25 @@ class Display:
             # from a third down to a fifth of the shorter side (phones read them from a distance); below that the
             # text scrolls in its band
             min_side = max(2 * n_max, short // 5)
-            max_side = max(min_side, short // 3)
-            side = max_side
-            while True:         # the largest QR codes with which the row fits below the text
-                row = self._cards_row(cards, side, sw - 2 * margin)
-                fits = row.get_width() <= sw - 2 * margin and block.get_height() + gap + row.get_height() + room <= avail
+            side = max(min_side, short // 3)
+            while True:         # the largest QR codes with which the blocks fit below the text
+                blocks, bgap = self._card_blocks(cards, side, sw - 2 * margin)
+                bw = sum(i.get_width() for i in blocks) + bgap * (len(blocks) - 1)
+                bh = max(i.get_height() for i in blocks)
+                fits = bw <= sw - 2 * margin and block.get_height() + gap + bh + room <= avail
                 if fits or side <= min_side:
                     break
                 side = max(min_side, int(side * 0.93))
-            beside = None
-            if not fits and sw > sh:
-                # a wide screen with a long text: the text on the left, the cards in a column on the right, each moving
-                # up and down through the whole height (the other way)
-                col_max = int((sw - 3 * margin) * 0.45)
-                side = max_side
-                while True:
-                    col = self._cards_row(cards, side, col_max)
-                    text_w = sw - 3 * margin - col.get_width()
-                    tb = text_block(text_w, text_w)
-                    ok = col.get_height() + room <= avail and tb.get_height() + room <= avail
-                    if ok or side <= min_side:
-                        break
-                    side = max(min_side, int(side * 0.93))
-                over_stacked = block.get_height() + gap + row.get_height() + room - avail
-                over_beside = max(tb.get_height(), col.get_height()) + room - avail
-                if over_beside < over_stacked:
-                    beside = (tb, col)
-            if beside is not None:
-                tb, col = beside
-                parts.append(self._part(tb, "text", margin, 0, top, avail))
-                parts.append(self._part(col, "qr", sw - margin - col.get_width(), 0, top, avail))
-            else:
-                slack = avail - block.get_height() - gap - row.get_height()
-                text_area = block.get_height() + slack // 2 if slack >= 0 else max(line_h, avail - gap - row.get_height())
-                parts.append(self._part(block, "text", 0, 0, top, text_area))
-                row_top = top + text_area + gap
-                parts.append(self._part(row, "qr", (sw - row.get_width()) // 2, 0, row_top, max(row.get_height(), bottom - row_top)))
+            slack = avail - block.get_height() - gap - bh
+            text_area = block.get_height() + slack // 2 if slack >= 0 else max(line_h, avail - gap - bh)
+            parts.append(self._part(block, "text", 0, 0, top, text_area))
+            row_top = top + text_area + gap
+            x = (sw - bw) // 2
+            for i, im in enumerate(blocks):
+                parts.append(self._part(im, "qr" if i == 0 else "qr2", x, 0, row_top, max(bh, bottom - row_top)))
+                x += im.get_width() + bgap
+            # two blocks (Wi-Fi + LPS Send, Settings) also move sideways, from the middle apart: room on each side
+            self._qr_shift = max(0, min((sw - bw) // 2, margin * 4)) if len(blocks) == 2 else 0
         if self._motion_t0 is None:
             self._motion_t0 = time.monotonic()
         self.overlay = parts
@@ -421,6 +404,9 @@ class Display:
                 out.append((round(motion.logo_x(t, area, w)), y))
             elif kind == "text":
                 out.append((x, round(area_top + motion.offset(f, area, h))))
+            elif kind in ("qr", "qr2"):   # QR blocks: the other way; the two blocks also apart sideways
+                dx = round(self._qr_shift * motion.spread(t)) * (-1 if kind == "qr" else 1) if self._qr_shift else 0
+                out.append((x + dx, round(area_top + motion.offset(1.0 - f, area, h))))
             else:   # QR codes: the other way
                 out.append((x, round(area_top + motion.offset(1.0 - f, area, h))))
         return out
@@ -510,6 +496,18 @@ class Display:
                 img.blit(c, (x + (cw - c.get_width()) // 2, y + side + pad // 2))
             x += cw + pad
         return img
+
+    def _card_blocks(self, cards, side, max_w):
+        """The cards as one or two blocks side by side: Wi-Fi and LPS Send, and Settings (they move apart sideways).
+        One block (as _cards_row) when there is only one kind or the two do not fit the width. -> (surfaces, gap)"""
+        bgap = max(24, side // 3)
+        left = [c for c in cards if c[0] != startqr.SETTINGS]
+        right = [c for c in cards if c[0] == startqr.SETTINGS]
+        if left and right:
+            a, b = self._cards_row(left, side, max_w), self._cards_row(right, side, max_w)
+            if a.get_width() + bgap + b.get_width() <= max_w:
+                return [a, b], bgap
+        return [self._cards_row(cards, side, max_w)], bgap
 
     def _cards_row(self, cards, side, max_w):
         """The cards side by side, centred; on more lines when they do not fit in max_w (narrow or turned screens)."""
