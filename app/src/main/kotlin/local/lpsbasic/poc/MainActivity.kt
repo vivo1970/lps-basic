@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.util.Log
@@ -52,6 +53,10 @@ class MainActivity : Activity() {
     private lateinit var logoBand: FrameLayout
     private lateinit var textArea: FrameLayout        // textBlock (status text, contact address) moves up and down in it
     private lateinit var textBlock: LinearLayout
+    private lateinit var contact: TextView            // the website, below the status text
+    private lateinit var cardsView: QrCardsView       // QR cards (StartQr) below the text, moving the other way
+    private var cardsKey = ""
+    private var cardsBeside = false                   // the cards in a column beside the text (wide screen, long text)
     private var motion: TimeAnimator? = null          // runs while the start screen shows (StartMotion)
     private var current: ImageView? = null
     private var imageShown = false
@@ -225,7 +230,7 @@ class MainActivity : Activity() {
                 bottomMargin = (8 * dp).toInt()
             }
         }
-        val contact = TextView(this).apply {
+        contact = TextView(this).apply {
             setTextColor(Color.rgb(150, 150, 150))
             textSize = 16f
             text = CONTACT
@@ -241,7 +246,8 @@ class MainActivity : Activity() {
                 bottomMargin = (16 * dp).toInt()
             }
         }
-        // Everything moves against burn-in (StartMotion): the logo through its band, the text block up and down.
+        // Everything moves against burn-in (StartMotion): the logo through its band, the text block and the row of QR
+        // cards up and down in opposite directions, each in its own band.
         logoBand = FrameLayout(this).apply {
             clipChildren = true
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -254,10 +260,14 @@ class MainActivity : Activity() {
             addView(status)
             addView(contact)
         }
+        cardsView = QrCardsView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP)
+        }
         textArea = FrameLayout(this).apply {
             clipChildren = true
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
             addView(textBlock)
+            addView(cardsView)
         }
         startPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -302,6 +312,7 @@ class MainActivity : Activity() {
             if (configErrors.size > 8) lines += "... and ${configErrors.size - 8} more"
             lines += "Long-press the screen to correct the settings."
             showStatus(lines)
+            showCards(emptyList())
             return
         }
         if (imageShown || !cfg.showStatusText) { startPanel.visibility = View.GONE; stopMotion(); return }
@@ -327,8 +338,97 @@ class MainActivity : Activity() {
             }
         }
         lines += "Long-press the screen to change the settings."
+        StartLayout.screenNotice(stage.width, stage.height).takeIf { it.isNotEmpty() }?.let { lines += "! $it" }
         // The phone's name on its own line, right below the program name.
         showStatus(lines, "Live Photo Show Basic ${BuildConfigInfo.version(this)}\n${deviceName()}")
+        showCards(startCards())
+    }
+
+    /** The QR cards of the start screen: Wi-Fi ([Hotspot] ssid and password) and LPS Send (the built-in FTP server). */
+    private fun startCards(): List<StartQr.Card> {
+        val list = ArrayList<StartQr.Card>()
+        if (cfg.hotspotSsid.isNotEmpty())
+            StartQr.card(StartQr.WIFI, listOf(StartQr.wifiText(cfg.hotspotSsid, cfg.hotspotPassword) to cfg.hotspotSsid))?.let { list.add(it) }
+        if (cfg.sourceMode == SourceMode.BUILTIN_FTP && ftpServer != null) {
+            val entries = NetworkAddresses.ipv4(this).take(2).map {
+                StartQr.ftpText(it.address, cfg.ftpPort, cfg.ftpUser, cfg.ftpPassword) to "${it.address}:${cfg.ftpPort}"
+            }
+            StartQr.card(StartQr.SEND, entries)?.let { list.add(it) }
+        }
+        return list
+    }
+
+    /** Lays the cards out again when they or the text change (after the layout pass: the sizes are known then). */
+    private fun showCards(list: List<StartQr.Card>) {
+        val key = list.joinToString("|") { c -> c.kind + ":" + c.entries.joinToString(",") { it.caption } } +
+            "|" + status.text.length + "|" + stage.width + "x" + stage.height
+        if (key == cardsKey) return
+        cardsKey = key
+        textArea.post {
+            val w = stage.width
+            val screenMin = minOf(stage.width, stage.height).toFloat()
+            if (w <= 0 || screenMin <= 0) { cardsKey = ""; return@post }
+            val sizes = applyStartSizes(screenMin)
+            // the height below the logo band (the band itself is laid out again with the new sizes after this)
+            val h = stage.height - sizes.logoBand
+            val (minSide, maxSide) = StartLayout.qrSides(screenMin)
+            fun textHeight(width: Int): Int {
+                textBlock.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+                return textBlock.measuredHeight
+            }
+            setBeside(false, 0, 0)
+            val textH = textHeight(w)
+            cardsView.show(list, sizes.text, w - 2 * sizes.margin, h - textH - sizes.edge - sizes.room, minSide, maxSide, StartLayout.QR_SCALE)
+            val overStacked = textH + cardsView.gap + cardsView.rowHeight + sizes.room - h
+            if (list.isNotEmpty() && overStacked > 0 && stage.width > stage.height) {
+                // a wide screen with a long text: the text on the left, the cards in a column on the right, each moving
+                // up and down through the whole height (the other way)
+                val colMax = (w - 3 * sizes.margin) * 0.45f
+                cardsView.show(list, sizes.text, colMax, h - sizes.room, minSide, maxSide, StartLayout.QR_SCALE)
+                val colW = cardsView.rowWidth.toInt() + 1
+                val textW = (w - 3 * sizes.margin - colW).toInt()
+                status.setPadding(0, 0, 0, 0)
+                val besideH = textHeight(textW)
+                if (maxOf(besideH.toFloat(), cardsView.rowHeight) + sizes.room - h < overStacked) setBeside(true, textW, colW, sizes.margin.toInt())
+                else {
+                    status.setPadding(sizes.margin.toInt(), 0, sizes.margin.toInt(), 0)
+                    cardsView.show(list, sizes.text, w - 2 * sizes.margin, h - textH - sizes.edge - sizes.room, minSide, maxSide, StartLayout.QR_SCALE)
+                }
+            }
+        }
+    }
+
+    /**
+     * Everything of the start screen in proportion to the short side of the screen, as on Windows and the Raspberry
+     * Pi (the same look from 1280 x 720 up, also turned); the text not smaller than 12 dp on a phone in the hand. The
+     * start screen is a display: the phone's font size setting does not change it.
+     */
+    private fun applyStartSizes(screenMin: Float): StartLayout.Sizes {
+        val z = StartLayout.sizes(screenMin, 12 * resources.displayMetrics.density)
+        status.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, z.text * StartLayout.TEXT_SCALE)
+        contact.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, z.text * StartLayout.TEXT_SCALE)
+        status.setPadding(z.margin.toInt(), 0, z.margin.toInt(), 0)
+        (logo.layoutParams as FrameLayout.LayoutParams).apply {
+            height = z.logo.toInt()
+            topMargin = z.edge.toInt()
+            bottomMargin = (z.edge / 2).toInt()
+            logo.layoutParams = this
+        }
+        (contact.layoutParams as LinearLayout.LayoutParams).apply {
+            topMargin = (z.edge / 2).toInt()
+            bottomMargin = z.edge.toInt()
+            contact.layoutParams = this
+        }
+        return z
+    }
+
+    /** The text on the left (textWidth wide) and the cards on the right (cardsWidth), or the cards centred below the text. */
+    private fun setBeside(on: Boolean, textWidth: Int, cardsWidth: Int, margin: Int = 0) {
+        cardsBeside = on
+        textBlock.layoutParams = FrameLayout.LayoutParams(if (on) textWidth else ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START).apply { leftMargin = if (on) margin else 0 }
+        cardsView.layoutParams = FrameLayout.LayoutParams(if (on) cardsWidth else ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { rightMargin = if (on) margin else 0 }
     }
 
     /** [Display] device_name, or the phone's name (Settings > About phone), or its model. */
@@ -350,7 +450,12 @@ class MainActivity : Activity() {
     /** The start screen text with one empty line between its lines; [heading] goes on top as it is. */
     private fun showStatus(lines: List<String>, heading: String? = null) {
         val body = lines.flatMap { it.split("\n") }.filter { it.isNotBlank() }.joinToString("\n\n")
-        status.text = if (heading == null) body else heading + "\n\n" + body
+        val text = if (heading == null) body else heading + "\n\n" + body
+        // the first line (program and version) in bold
+        val end = text.indexOf('\n').let { if (it < 0) text.length else it }
+        status.text = android.text.SpannableString(text).apply {
+            setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
         startPanel.visibility = View.VISIBLE
         startMotion()
     }
@@ -363,7 +468,29 @@ class MainActivity : Activity() {
                 val t = totalMs / 1000.0
                 logo.translationX = Math.round(StartMotion.logoX(t, logoBand.width.toDouble(), logo.width.toDouble())).toFloat()
                 val f = StartMotion.verticalFraction(t)
-                textBlock.translationY = Math.round(StartMotion.offset(f, textArea.height.toDouble(), textBlock.height.toDouble())).toFloat()
+                val total = textArea.height.toDouble()
+                val textH = textBlock.height.toDouble()
+                val rowH = if (cardsView.cards.isNotEmpty()) cardsView.height.toDouble() else 0.0
+                if (rowH > 0 && cardsBeside) {
+                    // side by side: each through the whole height, the other way
+                    textBlock.translationY = Math.round(StartMotion.offset(f, total, textH)).toFloat()
+                    if (textBlock.clipBounds != null) textBlock.clipBounds = null
+                    cardsView.translationY = Math.round(StartMotion.offset(1 - f, total, rowH)).toFloat()
+                } else if (rowH <= 0) {
+                    textBlock.translationY = Math.round(StartMotion.offset(f, total, textH)).toFloat()
+                    if (textBlock.clipBounds != null) textBlock.clipBounds = null
+                } else {
+                    // the text in its band at the top, the row of cards in the band below it, the other way
+                    val gap = cardsView.gap.toDouble()
+                    val slack = total - textH - gap - rowH
+                    val band = if (slack >= 0) textH + slack / 2 else maxOf(status.lineHeight * 1.4, total - gap - rowH)
+                    val ty = Math.round(StartMotion.offset(f, band, textH)).toInt()
+                    textBlock.translationY = ty.toFloat()
+                    // taller than its band: it scrolls through it, only the part inside the band is drawn (never
+                    // behind the QR codes)
+                    textBlock.clipBounds = if (slack >= 0) null else Rect(0, -ty, textBlock.width, Math.round(band).toInt() - ty)
+                    cardsView.translationY = Math.round(band + gap + StartMotion.offset(1 - f, total - band - gap, rowH)).toFloat()
+                }
             }
             start()
         }

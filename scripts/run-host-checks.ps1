@@ -1,5 +1,5 @@
 # Compiles and runs the platform-independent Android logic checks on the host JVM:
-# Config, ImageValidation, Watcher, FolderSource, FtpServer, FtpClient, RemoteSource, PhotoCleaner (no Android classes, no Gradle;
+# Config, ImageValidation, Watcher, FolderSource, FtpServer, FtpClient, RemoteSource, PhotoCleaner, StartMotion, QrCode, StartQr (no Android classes, no Gradle;
 # the FTP checks use the loopback address 127.0.0.1 only). Needs the Kotlin 2.3.10
 # compiler artifacts already present in the Gradle cache (they are after one successful Gradle build).
 # Uses JAVA_HOME (JDK 17) and GRADLE_USER_HOME (default: %USERPROFILE%\.gradle), or the parameters below.
@@ -36,7 +36,7 @@ try {
     $test = "$root\app\src\test\kotlin\local\lpsbasic\poc\LogicChecks.kt"
     & $java -cp $compiler org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -jvm-target 17 `
         -classpath $stdlib -d $out "$main\Config.kt" "$main\ImageValidation.kt" "$main\Watcher.kt" `
-        "$main\FolderSource.kt" "$main\FtpServer.kt" "$main\FtpClient.kt" "$main\RemoteSource.kt" "$main\PhotoCleaner.kt" "$main\StartMotion.kt" $test
+        "$main\FolderSource.kt" "$main\FtpServer.kt" "$main\FtpClient.kt" "$main\RemoteSource.kt" "$main\PhotoCleaner.kt" "$main\StartMotion.kt" "$main\QrCode.kt" "$main\StartQr.kt" "$main\StartLayout.kt" $test
     if ($LASTEXITCODE -ne 0) { throw 'Host checks compilation failed' }
     & $java -cp "$out;$stdlib" local.lpsbasic.poc.LogicChecksKt
     if ($LASTEXITCODE -ne 0) { throw 'Host checks failed' }

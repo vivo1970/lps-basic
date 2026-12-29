@@ -35,16 +35,22 @@ namespace LpsBasic
         private readonly Image logoImage = new Image();
         private readonly Grid textArea = new Grid();                 // the text block moves up and down in it
         private readonly StackPanel textBlock = new StackPanel();    // status text and contact address
+        private readonly RectangleGeometry textClip = new RectangleGeometry();   // the text's band when it scrolls
+        private string screenNotice = "";                                          // the screen is smaller than 720 px
+        private bool cardsBeside;                                                  // the cards in a column beside the text
+        // the text and the QR cards of the start screen a quarter smaller than on the Raspberry Pi: a PC screen is
+        // usually seen from nearer than a TV
+        private const double StartScale = 0.75;
         private readonly TextBlock contactText = new TextBlock();
         private readonly TranslateTransform logoMove = new TranslateTransform();
         private readonly TranslateTransform textMove = new TranslateTransform();
-        private readonly TranslateTransform qrMove = new TranslateTransform();
+        private readonly TranslateTransform cardMove = new TranslateTransform();
         private readonly Stopwatch motionClock = new Stopwatch();  // time since the start screen appeared
         private bool motionOn;
-        private readonly StackPanel qrPanel = new StackPanel();      // QR code of the settings page, bottom right
-        private readonly TextBlock qrCaption = new TextBlock();
-        private readonly Image qrImage = new Image();
-        private string qrText = "";
+        private readonly WrapPanel cardRow = new WrapPanel();        // QR cards (StartQr) in a row below the text
+        private List<StartQr.Card> cards = new List<StartQr.Card>();
+        private string cardsKey = "";                                // what the row shows (texts and stage size)
+        private double cardGap;
         private WebSettings web;
         private readonly Random rng = new Random();
         private Image current;
@@ -81,8 +87,12 @@ namespace LpsBasic
             }
             else
             {
-                Width = cfg.WindowWidth;
-                Height = cfg.WindowHeight;
+                // window_width x window_height is the inside of the window (the picture), as on Linux; the frame
+                // comes around it. Then the window is resized freely.
+                outer.Width = cfg.WindowWidth;
+                outer.Height = cfg.WindowHeight;
+                SizeToContent = SizeToContent.WidthAndHeight;
+                Loaded += delegate { SizeToContent = SizeToContent.Manual; outer.Width = double.NaN; outer.Height = double.NaN; };
                 WindowStartupLocation = WindowStartupLocation.CenterScreen;
                 SourceInitialized += delegate { DarkFrame(); };
             }
@@ -128,8 +138,9 @@ namespace LpsBasic
                 try { Process.Start(new ProcessStartInfo(AppInfo.Website) { UseShellExecute = true }); }
                 catch (Exception ex) { Log.Warn("Cannot open {0}: {1}", AppInfo.Website, ex.Message); }
             };
-            // Everything moves against burn-in (StartMotion): the logo through its band, the text block and the QR code
-            // up and down in opposite directions. Their positions are set for every frame while the start screen shows.
+            // Everything moves against burn-in (StartMotion): the logo through its band, the text block and the row of
+            // QR cards up and down in opposite directions, each in its own band below the logo. Their positions are set
+            // for every frame while the start screen shows.
             logoBand.ClipToBounds = true;
             logoBand.Children.Add(logoImage);
             textBlock.VerticalAlignment = VerticalAlignment.Top;
@@ -138,6 +149,12 @@ namespace LpsBasic
             textBlock.Children.Add(contactText);
             textArea.ClipToBounds = true;
             textArea.Children.Add(textBlock);
+            cardRow.Orientation = Orientation.Horizontal;
+            cardRow.HorizontalAlignment = HorizontalAlignment.Center;
+            cardRow.VerticalAlignment = VerticalAlignment.Top;
+            cardRow.RenderTransform = cardMove;
+            cardRow.Visibility = Visibility.Collapsed;
+            textArea.Children.Add(cardRow);
             startPanel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             startPanel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
             Grid.SetRow(logoBand, 0);
@@ -147,21 +164,6 @@ namespace LpsBasic
             startPanel.Visibility = cfg.ShowStatusText ? Visibility.Visible : Visibility.Collapsed;
             Panel.SetZIndex(startPanel, 100);
             stage.Children.Add(startPanel);
-
-            qrCaption.Text = "Settings";
-            qrCaption.Foreground = statusText.Foreground;
-            qrCaption.HorizontalAlignment = HorizontalAlignment.Center;
-            qrCaption.Margin = new Thickness(0, 0, 0, 4);
-            RenderOptions.SetBitmapScalingMode(qrImage, BitmapScalingMode.NearestNeighbor);
-            qrImage.Stretch = Stretch.Fill;
-            qrPanel.Children.Add(qrCaption);
-            qrPanel.Children.Add(qrImage);
-            qrPanel.HorizontalAlignment = HorizontalAlignment.Right;
-            qrPanel.VerticalAlignment = VerticalAlignment.Top;
-            qrPanel.RenderTransform = qrMove;
-            qrPanel.Visibility = Visibility.Collapsed;
-            Panel.SetZIndex(qrPanel, 101);
-            stage.Children.Add(qrPanel);
 
             outer.Children.Add(stage);
             Content = outer;
@@ -330,17 +332,140 @@ namespace LpsBasic
         }
 
         /// <summary>Starts a new instance with the (corrected) configuration file and closes this one.</summary>
-        /// <summary>QR code of the settings page address in the bottom right corner (black on white, 4-module border).</summary>
-        private void ShowQr(string url)
+        /// <summary>The QR cards below the text; rebuilt only when their texts or the stage size change.</summary>
+        private void ShowCards(List<StartQr.Card> list, string key)
         {
-            if (url == null) { qrPanel.Visibility = Visibility.Collapsed; qrText = ""; TextSides(); return; }
-            qrPanel.Visibility = Visibility.Visible;
-            TextSides();
-            if (url == qrText) return;
-            qrText = url;
-            bool[,] m;
-            try { m = QrCode.Encode(url); }
-            catch (ArgumentException) { qrPanel.Visibility = Visibility.Collapsed; TextSides(); return; }
+            key += "|" + stage.Width + "x" + stage.Height + "|" + statusText.Text.Length;
+            if (key == cardsKey) return;
+            cardsKey = key;
+            cards = list;
+            LayoutCards();
+        }
+
+        /// <summary>The largest QR codes with which the row of cards fits the width and, below the text, the height.</summary>
+        private void LayoutCards()
+        {
+            cardRow.Children.Clear();
+            SetBeside(false, 0, 0);
+            if (cards.Count == 0 || stage.Width < 1) { cardRow.Visibility = Visibility.Collapsed; return; }
+            cardRow.Visibility = Visibility.Visible;
+            double s = Math.Min(stage.Width, stage.Height);
+            double m = Math.Max(20, Math.Floor(s / 30));
+            double edge = Math.Max(16, Math.Floor(s / 30));
+            double avail = stage.Height - (logoImage.Height + edge * 1.5);
+            double room = Math.Floor(s / 20);   // kept free for the up and down movement
+            textBlock.Measure(new Size(stage.Width, double.PositiveInfinity));
+            double textH = textBlock.DesiredSize.Height;
+            int nMax = 0;
+            foreach (StartQr.Card c in cards) foreach (StartQr.Entry e in c.Entries) nMax = Math.Max(nMax, e.Modules.GetLength(0) + 8);
+            // a quarter smaller (StartScale) than the smallest on the Raspberry Pi, a fifth of the shorter side: a PC
+            // screen is seen from near; down to a sixth of it, below that the text scrolls in its band
+            double minSide = Math.Max(2 * nMax, Math.Floor(s / 6 * StartScale));
+            double maxSide = Math.Max(minSide, Math.Floor(s / 5 * StartScale));
+            double side = maxSide;
+            bool fits;
+            while (true)
+            {
+                PlaceCards(side, stage.Width - 2 * m);
+                fits = textH + cardGap + cardRow.DesiredSize.Height + room <= avail;
+                if (fits || side <= minSide) break;
+                side = Math.Max(minSide, Math.Floor(side * 0.93));
+            }
+            if (fits || stage.Width <= stage.Height) return;
+            // a wide screen with a long text: the text on the left, the cards in a column on the right, each moving up
+            // and down through the whole height (the other way)
+            double overStacked = textH + cardGap + cardRow.DesiredSize.Height + room - avail;
+            double colMax = Math.Floor((stage.Width - 3 * m) * 0.45);
+            double textW, besideH, colH, besideSide = maxSide;
+            while (true)
+            {
+                PlaceCards(besideSide, colMax);
+                colH = cardRow.DesiredSize.Height;
+                textW = Math.Floor(stage.Width - 3 * m - cardRow.DesiredSize.Width);
+                statusText.Margin = new Thickness(0);
+                textBlock.Measure(new Size(textW, double.PositiveInfinity));
+                besideH = textBlock.DesiredSize.Height;
+                statusText.Margin = new Thickness(40, 0, 40, 0);
+                if ((colH + room <= avail && besideH + room <= avail) || besideSide <= minSide) break;
+                besideSide = Math.Max(minSide, Math.Floor(besideSide * 0.93));
+            }
+            if (Math.Max(besideH, colH) + room - avail < overStacked) SetBeside(true, textW, m);
+            else PlaceCards(side, stage.Width - 2 * m);
+        }
+
+        /// <summary>The cards with QR codes of the given side, wrapped at maxWidth, measured.</summary>
+        private void PlaceCards(double side, double maxWidth)
+        {
+            cardGap = Math.Max(12, side / 6);
+            cardRow.MaxWidth = maxWidth;
+            cardRow.Children.Clear();
+            foreach (StartQr.Card c in cards) cardRow.Children.Add(CardVisual(c, side));
+            cardRow.Measure(new Size(maxWidth, double.PositiveInfinity));
+        }
+
+        /// <summary>The text on the left (textWidth wide) and the cards on the right, or the cards centred below the text.</summary>
+        private void SetBeside(bool on, double textWidth, double margin)
+        {
+            cardsBeside = on;
+            textBlock.Width = on ? textWidth : double.NaN;
+            textBlock.HorizontalAlignment = on ? HorizontalAlignment.Left : HorizontalAlignment.Stretch;
+            textBlock.Margin = new Thickness(on ? margin : 0, 0, 0, 0);
+            statusText.Margin = on ? new Thickness(0) : new Thickness(40, 0, 40, 0);
+            cardRow.HorizontalAlignment = on ? HorizontalAlignment.Right : HorizontalAlignment.Center;
+            cardRow.Margin = new Thickness(0, 0, on ? margin : 0, 0);
+        }
+
+        private static Color CardColor(string kind)
+        {
+            if (kind == StartQr.Wifi) return Color.FromRgb(47, 128, 237);
+            if (kind == StartQr.Send) return Color.FromRgb(39, 174, 96);
+            return Color.FromRgb(242, 153, 74);
+        }
+
+        /// <summary>One card: the title on a band of the card's colour, the QR codes side by side (black on white with the
+        /// 4-module quiet zone), the caption of each below it, a frame around.</summary>
+        private UIElement CardVisual(StartQr.Card c, double side)
+        {
+            SolidColorBrush brush = new SolidColorBrush(CardColor(c.Kind));
+            brush.Freeze();
+            double pad = Math.Max(6, Math.Floor(side / 14));
+            Border frame = new Border
+            {
+                BorderBrush = brush, BorderThickness = new Thickness(Math.Max(2, side / 60)),
+                CornerRadius = new CornerRadius(pad), Margin = new Thickness(cardGap / 2, 0, cardGap / 2, cardGap)
+            };
+            StackPanel body = new StackPanel();
+            Border head = new Border { Background = brush, CornerRadius = new CornerRadius(pad * 0.6, pad * 0.6, 0, 0), Padding = new Thickness(pad, pad / 4, pad, pad / 4) };
+            head.Child = new TextBlock
+            {
+                Text = c.Title, FontSize = Math.Min(statusText.FontSize * 1.6, side * 0.2), FontWeight = FontWeights.Bold,
+                Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center
+            };
+            body.Children.Add(head);
+            StackPanel columns = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(pad) };
+            for (int i = 0; i < c.Entries.Count; i++)
+            {
+                StartQr.Entry e = c.Entries[i];
+                StackPanel col = new StackPanel { Margin = new Thickness(i > 0 ? pad : 0, 0, 0, 0) };
+                Image img = new Image { Source = QrBitmap(e.Modules), Width = side, Height = side, Stretch = Stretch.Fill };
+                RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.NearestNeighbor);
+                col.Children.Add(img);
+                if (e.Caption.Length > 0)
+                    col.Children.Add(new TextBlock
+                    {
+                        Text = e.Caption, FontSize = Math.Min(statusText.FontSize * 1.15, side * 0.13), Foreground = brush,
+                        HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, pad / 2, 0, 0)
+                    });
+                columns.Children.Add(col);
+            }
+            body.Children.Add(columns);
+            frame.Child = body;
+            return frame;
+        }
+
+        /// <summary>Black modules on white with the 4-module quiet zone, one pixel per module (scaled when drawn).</summary>
+        private static BitmapSource QrBitmap(bool[,] m)
+        {
             int n = m.GetLength(0), side = n + 8;
             byte[] px = new byte[side * side];
             for (int i = 0; i < px.Length; i++) px[i] = 255;
@@ -349,7 +474,7 @@ namespace LpsBasic
                     if (m[y, x]) px[(y + 4) * side + x + 4] = 0;
             BitmapSource bmp = BitmapSource.Create(side, side, 96, 96, PixelFormats.Gray8, null, px, side);
             bmp.Freeze();
-            qrImage.Source = bmp;
+            return bmp;
         }
 
         private void Restart()
@@ -372,28 +497,24 @@ namespace LpsBasic
             stage.Height = swap ? w : h;
             DpiScale dpi = VisualTreeHelper.GetDpi(this);
             canvasInfo = new CanvasInfo((int)Math.Round(stage.Width * dpi.DpiScaleX), (int)Math.Round(stage.Height * dpi.DpiScaleY));
-            statusText.FontSize = Math.Max(14, stage.Height / 40);
-            qrCaption.FontSize = statusText.FontSize;
+            // everything of the start screen in proportion to the short side (the same look from 1280 x 720 up, also turned)
+            double s = Math.Min(stage.Width, stage.Height);
+            statusText.FontSize = Math.Max(14, Math.Floor(s / 36 * StartScale));
             contactText.FontSize = statusText.FontSize;
-            double edge = Math.Max(16, stage.Height / 30);
-            logoImage.Height = Math.Max(48, stage.Height / 7);
+            double edge = Math.Max(16, Math.Floor(s / 30));
+            logoImage.Height = Math.Max(48, Math.Floor(s / 7));
             logoImage.Margin = new Thickness(0, edge, 0, edge / 2);
             contactText.Margin = new Thickness(0, edge / 2, 0, edge);
-            double side = Math.Min(stage.Width, stage.Height) / 4;
-            qrImage.Width = qrImage.Height = side;
-            double m = Math.Max(20, Math.Min(stage.Width, stage.Height) / 30);
-            qrPanel.Margin = new Thickness(m, 0, m, 0);
-            TextSides();
+            cardsKey = "";              // the cards are laid out again for the new size
+            LayoutCards();
+            string notice = Config.ScreenNotice(canvasInfo.Width, canvasInfo.Height);
+            if (notice != screenNotice)
+            {
+                screenNotice = notice;
+                if (notice.Length > 0) Log.Warn(notice);
+            }
             Log.Info("Stage {0}x{1} px (layout {2:F0}x{3:F0}, scale {4:F2})",
                 canvasInfo.Width, canvasInfo.Height, stage.Width, stage.Height, dpi.DpiScaleX);
-        }
-
-        /// <summary>The text keeps clear of the QR code at the side (it moves over the whole height).</summary>
-        private void TextSides()
-        {
-            double side = 40;
-            if (qrPanel.Visibility == Visibility.Visible) side = Math.Max(side, qrImage.Width + qrPanel.Margin.Left + qrPanel.Margin.Right);
-            statusText.Margin = new Thickness(side, 0, side, 0);
         }
 
         /// <summary>Starts or stops the movement of the start screen (stopped while photos are shown: no work).</summary>
@@ -419,9 +540,29 @@ namespace LpsBasic
             logoMove.X = Math.Round(StartMotion.LogoX(t, logoBand.ActualWidth, logoImage.ActualWidth));
             double f = StartMotion.VerticalFraction(t);
             textMove.Y = Math.Round(StartMotion.Offset(f, textArea.ActualHeight, textBlock.ActualHeight));
-            // the QR code: in the same space as the text (below the logo band), the other way
-            double top = logoBand.ActualHeight, space = stage.Height - qrPanel.Margin.Left - top;
-            qrMove.Y = Math.Round(top + StartMotion.Offset(1 - f, space, qrPanel.ActualHeight));
+            double total = textArea.ActualHeight, textH = textBlock.ActualHeight;
+            double rowH = cardRow.Visibility == Visibility.Visible ? cardRow.ActualHeight : 0;
+            if (rowH <= 0) { if (textBlock.Clip != null) textBlock.Clip = null; return; }
+            if (cardsBeside)
+            {
+                // side by side: each through the whole height, the other way
+                if (textBlock.Clip != null) textBlock.Clip = null;
+                cardMove.Y = Math.Round(StartMotion.Offset(1 - f, total, rowH));
+                return;
+            }
+            // the text in its band at the top, the row of cards in the band below it, the other way
+            double slack = total - textH - cardGap - rowH;
+            double band = slack >= 0 ? textH + slack / 2 : Math.Max(statusText.FontSize * 1.4, total - cardGap - rowH);
+            textMove.Y = Math.Round(StartMotion.Offset(f, band, textH));
+            // taller than its band: it scrolls through it, only the part inside the band is drawn (never behind the
+            // QR codes)
+            if (slack >= 0) { if (textBlock.Clip != null) textBlock.Clip = null; }
+            else
+            {
+                textClip.Rect = new Rect(0, -textMove.Y, textBlock.ActualWidth, Math.Round(band));
+                if (textBlock.Clip != textClip) textBlock.Clip = textClip;
+            }
+            cardMove.Y = Math.Round(band + cardGap + StartMotion.Offset(1 - f, total - band - cardGap, rowH));
         }
 
         private void LoadStartImage()
@@ -437,7 +578,6 @@ namespace LpsBasic
                 bi.Freeze();
                 current.Source = bi;
                 startPanel.Visibility = Visibility.Collapsed;
-                qrPanel.Visibility = Visibility.Collapsed;
                 SetMotion(false);
             }
             catch (Exception ex)
@@ -468,13 +608,14 @@ namespace LpsBasic
                 if (remote != null) lines.AddRange(remote.StatusLines());
                 lines.AddRange(services.StatusLines());
             }
+            if (screenNotice.Length > 0) lines.Add("! " + screenNotice);
             int n = 0;
             foreach (string w in warnings)
             {
                 if (n++ >= 6) { lines.Add("..."); break; }
                 lines.Add("! " + w);
             }
-            string url = null;
+            List<KeyValuePair<string, string>> settingsQr = new List<KeyValuePair<string, string>>();
             if (cfg.WebEditor)
             {
                 // the camera network's address first, then the PC's addresses on its other networks (phones there)
@@ -488,14 +629,39 @@ namespace LpsBasic
                     string suffix = web.Port == 80 ? "" : ":" + web.Port;
                     List<string> urls = new List<string>();
                     for (int i = 0; i < addrs.Count && i < 2; i++) urls.Add("http://" + addrs[i] + suffix);
-                    if (urls.Count > 0) url = urls[0];
+                    foreach (string u in urls) settingsQr.Add(new KeyValuePair<string, string>(u, u.Substring(7)));
                     lines.Add("Settings in the browser:  " + (urls.Count > 0 ? string.Join("  or  ", urls.ToArray()) : "(no network)") +
                         "   (Password: " + cfg.WebPassword + ")" + (web.Port != cfg.WebPort ? "   (port " + cfg.WebPort + " is used by another program)" : ""));
                 }
             }
-            ShowQr(url);
             lines.Add("Settings: " + configPath + "   (Esc = quit)");
-            statusText.Text = string.Join("\n\n", lines.ToArray());
+            // the first line (program, version, computer name) in bold
+            string body = string.Join("\n\n", lines.ToArray());
+            int nl = body.IndexOf('\n');
+            statusText.Inlines.Clear();
+            statusText.Inlines.Add(new System.Windows.Documents.Run(nl < 0 ? body : body.Substring(0, nl)) { FontWeight = FontWeights.Bold });
+            if (nl >= 0) statusText.Inlines.Add(new System.Windows.Documents.Run(body.Substring(nl)));
+            // LPS Send: the built-in FTP server at the camera network's address, then the PC's other addresses
+            List<KeyValuePair<string, string>> sendQr = new List<KeyValuePair<string, string>>();
+            if (services != null && cfg.BuiltinFtpServer && services.FtpRunning)
+            {
+                List<string> ftpAddrs = NetworkServices.LocalAddresses(cfg.ServerAddress);
+                if (cfg.ServerAddress.Length == 0 || ftpAddrs.Count == 0) ftpAddrs = NetworkServices.LocalAddresses("");
+                string port = cfg.FtpPort == 21 ? "" : ":" + cfg.FtpPort;
+                for (int i = 0; i < ftpAddrs.Count && i < 2; i++)
+                    sendQr.Add(new KeyValuePair<string, string>(StartQr.FtpText(ftpAddrs[i], cfg.FtpPort, cfg.FtpUser, cfg.FtpPassword), ftpAddrs[i] + port));
+            }
+            List<StartQr.Card> list = new List<StartQr.Card>();
+            StringBuilder key = new StringBuilder();
+            foreach (KeyValuePair<string, List<KeyValuePair<string, string>>> g in new[] {
+                new KeyValuePair<string, List<KeyValuePair<string, string>>>(StartQr.Send, sendQr),
+                new KeyValuePair<string, List<KeyValuePair<string, string>>>(StartQr.Settings, settingsQr) })
+            {
+                StartQr.Card c = StartQr.Make(g.Key, g.Value);
+                if (c != null) list.Add(c);
+                foreach (KeyValuePair<string, string> e in g.Value) key.Append(e.Key).Append('|').Append(e.Value).Append('|');
+            }
+            ShowCards(list, key.ToString());
         }
 
         /// <summary>Window title (fullscreen = false): device name, then the addresses and ports of the FTP server and
@@ -595,7 +761,6 @@ namespace LpsBasic
             current = next;
             imageShown = true;
             startPanel.Visibility = Visibility.Collapsed;
-            qrPanel.Visibility = Visibility.Collapsed;
             SetMotion(false);
 
             bool done = false;

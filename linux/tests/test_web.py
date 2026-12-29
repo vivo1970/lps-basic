@@ -314,9 +314,9 @@ class WebPortTest(unittest.TestCase):
             self.assertEqual(s._web_line(), "Settings in the browser:  http://192.168.50.1  (Wi-Fi LPS-Basic)  or  "
                              "http://192.168.1.206  or  http://192.168.1.219   (Password: the Wi-Fi password)")
             codes = s._web_qr()
-            self.assertEqual([c for _, c in codes], ["Settings - Wi-Fi LPS-Basic", "Settings - 192.168.1.206"])
-            self.assertEqual(codes[1][0], qr.encode("http://192.168.1.206"))
+            self.assertEqual(codes, [("http://192.168.50.1", "Wi-Fi LPS-Basic"), ("http://192.168.1.206", "192.168.1.206")])
+            self.assertEqual(qr.encode(codes[1][0]), qr.encode("http://192.168.1.206"))
             self.assertIn("(http://192.168.50.1  or  http://192.168.1.206  or  http://192.168.1.219)",
                           s._how_to_edit.__func__(type("S", (), {"cfg": s.cfg, "platform": "pi"})()))
         with mock.patch("lpsbasic.services.local_addresses", lambda configured: [configured] if configured else []):
-            self.assertEqual([c for _, c in s._web_qr()], ["Settings - Wi-Fi LPS-Basic"])
+            self.assertEqual([c for _, c in s._web_qr()], ["Wi-Fi LPS-Basic"])

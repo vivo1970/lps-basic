@@ -129,10 +129,12 @@ namespace LpsBasic
                 cfg = pw.FixedConfig;
             }
             List<string> warnings = new List<string>();   // run-time notes shown on the start screen
-            if (upgradeNote != null) warnings.Add(upgradeNote);
+            // an update of the settings file only goes to the log; a failure is shown on the start screen
+            if (upgradeNote != null && upgradeNote.StartsWith(UpgradeFailed, StringComparison.Ordinal)) warnings.Add(upgradeNote);
 
             {
                 Log.Init(cfg.LogFile, cfg.LogLevel, Path.GetDirectoryName(cfgPath));   // next to the settings file
+                if (upgradeNote != null) Log.Info(upgradeNote);
                 Log.Info("{0} {1} starting. Config: {2}", AppInfo.Name, AppInfo.Version, cfgPath);
                 if (cfg.BuiltinFtpServer && cfg.SourceFolder.Length == 0)
                 {
@@ -166,7 +168,10 @@ namespace LpsBasic
         }
 
         /// <summary>A settings file written by an older version gets the new settings and comments of this version,
-        /// with all its values kept (the old file stays as .previous). Returns a note for the start screen, or null.</summary>
+        /// with all its values kept (the old file stays as .previous). Returns a note for the log (an update) or for the
+        /// start screen (a failure), or null.</summary>
+        private const string UpgradeFailed = "Cannot update the settings file to this version: ";
+
         private static string UpgradeConfig(string path)
         {
             try
@@ -180,7 +185,7 @@ namespace LpsBasic
             }
             catch (Exception ex)
             {
-                return "Cannot update the settings file to this version: " + ex.Message;
+                return UpgradeFailed + ex.Message;
             }
         }
 

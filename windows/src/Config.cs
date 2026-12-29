@@ -288,6 +288,18 @@ namespace LpsBasic
         // [Web] settings page in the browser
         public const int MaxDeviceName = 40;
 
+        /// <summary>The smallest screen for a photo show: 720 pixels on the short side (1280 x 720, or 720 x 1280 turned).
+        /// The start screen is laid out for it and larger; a smaller screen still works, with a notice.</summary>
+        public const int MinScreenSide = 720;
+
+        /// <summary>The notice for a screen (or window) smaller than MinScreenSide, in pixels; "" when it is large enough.</summary>
+        public static string ScreenNotice(int width, int height)
+        {
+            if (Math.Min(width, height) >= MinScreenSide) return "";
+            return "The screen is " + width + " x " + height + ": Live Photo Show Basic needs at least " + MinScreenSide +
+                " pixels on the short side (1280 x 720 or larger); the start screen may not fit.";
+        }
+
         /// <summary>[Display] device_name, or the name of this PC when it is empty.</summary>
         public string EffectiveDeviceName { get { return DeviceName.Length > 0 ? DeviceName : Environment.MachineName; } }
 
@@ -400,8 +412,8 @@ namespace LpsBasic
             c.HeicOrientation = Choice(ini, "Display", "heic_orientation", c.HeicOrientation, p,
                 new string[] { "wic", "exif", "none" },
                 new HeicOrientation[] { HeicOrientation.Wic, HeicOrientation.Exif, HeicOrientation.None });
-            c.WindowWidth = Int(ini, "Display", "window_width", c.WindowWidth, 320, 7680, p);
-            c.WindowHeight = Int(ini, "Display", "window_height", c.WindowHeight, 240, 4320, p);
+            c.WindowWidth = Int(ini, "Display", "window_width", c.WindowWidth, MinScreenSide, 7680, p);
+            c.WindowHeight = Int(ini, "Display", "window_height", c.WindowHeight, MinScreenSide, 4320, p);
 
             // ---- Transition
             string tr = ini.Get("Transition", "type");

@@ -611,6 +611,45 @@ fun main() {
         root.deleteRecursively()
     }
 
+    section("Start screen sizes") {
+        val a = StartLayout.sizes(720f)
+        val b = StartLayout.sizes(1080f)
+        check(a.text == 20f && b.text == 30f && StartLayout.sizes(2160f).text == 60f, "text in proportion to the short side (Windows, Pi)")
+        check(b.logo == 154f && b.edge == 36f && b.room == 54f, "logo, edge, room")
+        check(StartLayout.sizes(1080f, 31.5f).text == 31.5f, "not smaller than 12 dp on a phone")
+        check(StartLayout.qrSides(1080f) == (162f to 270f), "QR codes a quarter smaller than on the Raspberry Pi")
+        check(StartLayout.TEXT_SCALE == 1.5f, "text half again as large")
+        check(StartLayout.screenNotice(1080, 2340) == "" && StartLayout.screenNotice(720, 1280) == "" && StartLayout.screenNotice(0, 0) == "", "no notice from 720 up")
+        check(StartLayout.screenNotice(600, 1024).let { it.contains("600 x 1024") && it.contains("at least 720 pixels on the short side") }, "notice below 720")
+    }
+
+    section("Start screen QR codes") {
+        // the same reference as windows/tests/Tests.cs and linux/tests/test_qr.py
+        val reference = listOf("1111111001001100001111111", "1000001000101111001000001", "1011101011111001001011101", "1011101011000101101011101", "1011101010000010001011101", "1000001010010001101000001", "1111111010101010101111111", "0000000011000011100000000", "1011111001110101101111100", "1000010110111110010000010", "1110101100101101001101011", "0010110011000000100010001", "0111111011010100001110111", "1000100011001110000001010", "1011011001000001010101011", "1010000101101001000001001", "1010111011001100111110100", "0000000010100010100011100", "1111111001011000101011111", "1000001011110011100011000", "1011101011110001111111111", "1011101010101101101110111", "1011101011000110010000101", "1000001001001100101111001", "1111111010001011011111111",)
+        val m = QrCode.encode("http://192.168.50.1:81")
+        check(m.size == reference.size && m.indices.all { y -> m[y].indices.all { x -> m[y][x] == (reference[y][x] == '1') } },
+            "QR symbol identical to the reference (Windows and Python encoders)")
+        check(QrCode.encode("http://192.168.50.1").size == 25 && QrCode.encode("x".repeat(100)).size == 41 && QrCode.encode("x".repeat(213)).size == 57, "QR sizes")
+        check(try { QrCode.encode("x".repeat(214)); false } catch (e: IllegalArgumentException) { true }, "text too long for version 10 refused")
+        check(StartQr.wifiText("LPS-Basic", "password1") == "WIFI:T:WPA;S:LPS-Basic;P:password1;;", "Wi-Fi QR text")
+        check(StartQr.wifiText("a;b,c:d\"e\\f", "p;w") == "WIFI:T:WPA;S:a\\;b\\,c\\:d\\\"e\\\\f;P:p\\;w;;", "Wi-Fi QR text escaped")
+        check(StartQr.wifiText("Open", "") == "WIFI:T:nopass;S:Open;;", "open Wi-Fi QR text")
+        check(StartQr.ftpText("192.168.43.1", 2121, "camera", "camera") == "ftp://camera:camera@192.168.43.1:2121/", "LPS Send QR text")
+        check(StartQr.ftpText("192.168.1.5", 2121, "a b", "p@ss:w/rd%") == "ftp://a%20b:p%40ss%3Aw%2Frd%25@192.168.1.5:2121/", "LPS Send QR text encoded")
+        check(StartQr.ftpText("10.0.0.1", 21, "anonymous", "") == "ftp://anonymous@10.0.0.1/" && StartQr.percent("è") == "%C3%A8", "no password; UTF-8")
+        val card = StartQr.card(StartQr.SEND, listOf("ftp://camera:camera@192.168.43.1:2121/" to "192.168.43.1:2121"))
+        check(card != null && card.title == "LPS Send" && card.entries.size == 1, "LPS Send card")
+        check(StartQr.card(StartQr.WIFI, listOf("x".repeat(400) to "too long")) == null, "card without codes")
+        val e = ArrayList<String>()
+        val c = Config.parse("[Hotspot]\nssid = Galaxy A50\npassword = secret123\n", e)
+        check(e.isEmpty() && c.hotspotSsid == "Galaxy A50" && c.hotspotPassword == "secret123", "[Hotspot] read: $e")
+        check(Config().hotspotSsid.isEmpty() && Regex("(?m)^\\[Hotspot]\nssid =\npassword =").containsMatchIn(DEFAULT_INI.replace(Regex("(?m)^;.*\n"), "")), "[Hotspot] empty by default")
+        e.clear(); Config.parse("[Hotspot]\nssid = A\npassword = short\n", e)
+        check(e.size == 1 && e[0].contains("[Hotspot] password must be 8 to 63"), "short hotspot password: $e")
+        e.clear(); Config.parse("[Hotspot]\npassword = secret123\n", e)
+        check(e.size == 1 && e[0].contains("ssid is empty"), "hotspot password without name: $e")
+    }
+
     println()
     println("$checks checks, $failures failed")
     exitProcess(if (failures == 0) 0 else 1)

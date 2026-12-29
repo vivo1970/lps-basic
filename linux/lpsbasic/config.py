@@ -17,6 +17,9 @@ SUPPORTED_EXTENSIONS = ["jpg", "jpeg"]
 HEIC_EXTENSIONS = ["heic", "heif", "hif"]
 CHANNELS_5GHZ = [36, 40, 44, 48]
 DEFAULT_AP_ADDRESS = "192.168.50.1"
+# The smallest screen for a photo show: 720 pixels on the short side (1280 x 720, or 720 x 1280 turned). The start
+# screen is laid out for it and larger; a smaller screen still works, with a notice.
+MIN_SCREEN_SIDE = 720
 DEFAULT_WIFI2_ADDRESS = "192.168.51.1"
 WIFI2_SECTION = "Second Wi-Fi"
 
@@ -227,8 +230,8 @@ def parse(text, platform, errors):
             ck.add("Display", "device_name", "must be at most %d characters (letters, digits, spaces and symbols)."
                    % MAX_DEVICE_NAME)
     c.heic_orientation = ck.choice("Display", "heic_orientation", c.heic_orientation, ["wic", "exif", "none"])
-    c.window_width = ck.int("Display", "window_width", c.window_width, 320, 7680)
-    c.window_height = ck.int("Display", "window_height", c.window_height, 240, 4320)
+    c.window_width = ck.int("Display", "window_width", c.window_width, MIN_SCREEN_SIDE, 7680)
+    c.window_height = ck.int("Display", "window_height", c.window_height, MIN_SCREEN_SIDE, 4320)
 
     # ---- Transition
     tr = ini.get("Transition", "type")

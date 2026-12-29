@@ -190,6 +190,10 @@ class Config {
     var ftpPassiveLast = 50100
     var ftpMaxConnections = 8
 
+    // [Hotspot]: only for the Wi-Fi QR code of the start screen (Android does not let apps read the hotspot settings)
+    var hotspotSsid = ""
+    var hotspotPassword = ""
+
     val sourceMode: SourceMode
         get() = when {
             builtinFtpServer -> SourceMode.BUILTIN_FTP
@@ -298,6 +302,17 @@ class Config {
                 else add("FTP server", "passive_ports", "= '$raw' must look like 50000-50100 (ports 1024-65535, first <= last).")
             }
             c.ftpMaxConnections = int(ini, "FTP server", "max_connections", c.ftpMaxConnections, 1, 50, p)
+
+            ini.get("Hotspot", "ssid")?.let { v ->
+                c.hotspotSsid = v.trim()
+                if (c.hotspotSsid.toByteArray(Charsets.UTF_8).size > 32) add("Hotspot", "ssid", "must be at most 32 characters (as on the phone).")
+            }
+            ini.get("Hotspot", "password")?.let { v ->
+                c.hotspotPassword = v
+                if (v.isNotEmpty() && (v.length < 8 || v.length > 63)) add("Hotspot", "password", "must be 8 to 63 characters (empty = open hotspot), as on the phone.")
+            }
+            if (c.hotspotPassword.isNotEmpty() && c.hotspotSsid.isEmpty())
+                add("Hotspot", "password", "is set but ssid is empty: write the hotspot's name too.")
 
             // ---- combinations that cannot work
             if (c.builtinFtpServer && c.folder.isNotEmpty())
@@ -509,4 +524,12 @@ passive_ports = 50000-50100
 ; How many FTP clients may be connected at the same time (1 - 50). A camera uses one connection, sometimes two;
 ; more are refused ("421 Too many connections") until one of them disconnects.
 max_connections = 8
+
+[Hotspot]
+; Only for the Wi-Fi QR code on the start screen: the name and password of this phone's hotspot, as set in the
+; phone's settings (Samsung: Settings > Connections > Mobile Hotspot and Tethering > Mobile Hotspot). Android does
+; not let apps read them. A camera or a phone (Live Photo Show Send) joins the hotspot by scanning the code.
+; Empty ssid = no Wi-Fi QR code.
+ssid =
+password =
 """

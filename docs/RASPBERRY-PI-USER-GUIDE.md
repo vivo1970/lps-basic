@@ -13,7 +13,8 @@ What you need:
 
 - a **Raspberry Pi 3B** (3B+, 4 and 5 work too), a good power supply (2.5 A for a Pi 3B, 3 A for a Pi 4 or 5) and
   a microSD card of 16 GB or more;
-- a screen or projector with an **HDMI** input, and the HDMI cable;
+- a screen or projector with an **HDMI** input and at least **720 pixels on the short side** (1280 x 720 or
+  larger), and the HDMI cable;
 - recommended: a **USB Wi-Fi adapter** with an external antenna, for example the **TP-Link Archer T2U Plus**, for
   more range and 5 GHz. Without it the Pi's built-in Wi-Fi is used: 2.4 GHz only, shorter range;
 - a camera with FTP upload, set to send **JPEG** photos. HEIC/HEIF photos are not shown on the Raspberry Pi;

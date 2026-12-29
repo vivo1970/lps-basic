@@ -17,6 +17,7 @@ import time
 import pygame
 
 from . import motion
+from .config import MIN_SCREEN_SIDE
 from .imaging import Canvas
 from .info import CONTACT
 
@@ -25,6 +26,8 @@ log = logging.getLogger("lps")
 STATUS_COLOR = (150, 150, 150)
 PROBLEM_COLOR = (255, 150, 110)
 TITLE_COLOR = (215, 215, 215)
+# QR cards of the start screen (startqr): Wi-Fi blue, LPS Send green, Settings orange
+CARD_COLORS = {"wifi": (47, 128, 237), "send": (39, 174, 96), "settings": (242, 153, 74)}
 _SDL_BLENDMODE_BLEND = 1
 LOGO_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logo.png")
 _WINDOWPOS_CENTERED_DISPLAY = 0x2FFF0000
@@ -72,9 +75,13 @@ class _GpuBackend:
         self.renderer.draw_color = tuple(color) + (255,)
         self.renderer.clear()
 
-    def draw(self, img, x, y, alpha=255):
+    def draw(self, img, x, y, alpha=255, src=None):
+        """src: (x, y, w, h) of the image to draw only that part (a text scrolling in its band)."""
         img.alpha = alpha
-        img.draw(dstrect=(x, y, img.width, img.height))
+        if src is None:
+            img.draw(dstrect=(x, y, img.width, img.height))
+        else:
+            img.draw(srcrect=src, dstrect=(x, y, src[2], src[3]))
 
     def present(self):
         self.renderer.present()
@@ -110,13 +117,14 @@ class _SoftwareBackend:
     def clear(self, color):
         self.screen.fill(color)
 
-    def draw(self, img, x, y, alpha=255):
+    def draw(self, img, x, y, alpha=255, src=None):
+        area = None if src is None else pygame.Rect(src)
         if alpha < 255:
             img.set_alpha(alpha)
-            self.screen.blit(img, (x, y))
+            self.screen.blit(img, (x, y), area)
             img.set_alpha(None)
         else:
-            self.screen.blit(img, (x, y))
+            self.screen.blit(img, (x, y), area)
 
     def present(self):
         pygame.display.flip()
@@ -173,7 +181,14 @@ class Display:
         log.info("Screen %dx%d (%s), stage %dx%d, driver %s, %s drawing", sw, sh,
                  "full screen" if cfg.fullscreen else "window", self.canvas.stage[0], self.canvas.stage[1],
                  pygame.display.get_driver(), self.backend.name)
-        self.font_size = max(14, self.canvas.stage[1] // 40)
+        # everything of the start screen in proportion to the short side (the same look from 1280 x 720 up, also turned)
+        self.short_side = min(self.canvas.stage)
+        self.font_size = max(14, self.short_side // 36)
+        if self.short_side < MIN_SCREEN_SIDE:
+            w = ("The screen is %d x %d: Live Photo Show Basic needs at least %d pixels on the short side "
+                 "(1280 x 720 or larger); the start screen may not fit." % (sw, sh, MIN_SCREEN_SIDE))
+            log.warning(w)
+            warnings.append(w)
         self.font = _font(self.font_size)
         self.current = None      # image shown (screen size)
         self.previous = None
@@ -289,11 +304,13 @@ class Display:
         except (AttributeError, pygame.error):
             pass
 
-    def set_text(self, lines, qrs=()):
+    def set_text(self, lines, cards=()):
         """Text on the start screen: list of (text, kind) with kind 'title', 'status', 'problem' or ''. None hides it.
         Lines are shown with one empty line between them (empty entries are ignored) and the contact address below
-        them; the logo in a band at the top. qrs: [(rows of booleans, caption)]: one QR code on the right, a second one
-        on the left. Everything moves (motion.py): the logo through its band, the text and the QR codes up and down."""
+        them; the logo in a band at the top. cards: [(kind, title, [(rows of booleans, caption)])]: QR codes in
+        coloured cards (startqr: Wi-Fi, LPS Send, Settings) in a row below the text, or on a wide screen with a long
+        text in a column beside it. Everything moves (motion.py):
+        the logo through its band, the text and the row of cards up and down in their own bands, the other way."""
         if lines is None:
             if self.overlay is not None:
                 self.overlay = None
@@ -302,41 +319,86 @@ class Display:
             return
         sw, sh = self.canvas.stage
         line_h = self.font.get_linesize()
-        edge = max(16, sh // 30)
+        short = min(sw, sh)
+        edge = max(16, short // 30)
         parts = []
         top = edge
-        logo = self._logo(max(48, sh // 7))
+        logo = self._logo(max(48, short // 7))
         if logo is not None:
             parts.append(self._part(logo, "logo", 0, top, 0, sw))
             top += logo.get_height() + edge // 2
         bottom = sh - edge
-        rendered = []            # rendered parts; None = empty line between two lines
-        max_w = sw - 2 * max(40, sw // 30)
-        qrs = list(qrs or [])[:2]
-        if qrs:     # the text stays between the QR codes at the sides
-            max_w = min(max_w, sw - 2 * (min(sw, sh) // 4 + 2 * max(20, min(sw, sh) // 30)))
-        for text, kind in lines:
-            if not text:
-                continue
-            color = {"title": TITLE_COLOR, "problem": PROBLEM_COLOR}.get(kind, STATUS_COLOR)
-            if rendered:
-                rendered.append(None)
-            for part in _wrap(self.font, text, max_w):
-                rendered.append(self.font.render(part, True, color))
         contact = self.font.render(CONTACT, True, STATUS_COLOR)
-        block = pygame.Surface((sw, line_h * len(rendered) + edge // 2 + contact.get_height()), pygame.SRCALPHA)
-        y = 0
-        for r in rendered:
-            if r is not None:
-                block.blit(r, ((sw - r.get_width()) // 2, y))
-            y += line_h
-        block.blit(contact, ((sw - contact.get_width()) // 2, y + edge // 2))
-        parts.append(self._part(block, "text", 0, 0, top, bottom - top))
-        margin = max(20, min(sw, sh) // 30)
-        for i, (rows, caption) in enumerate(qrs):
-            img = self._qr(rows, caption)
-            x = sw - margin - img.get_width() if i == len(qrs) - 1 else margin
-            parts.append(self._part(img, "qr", x, 0, top, sh - margin - top))
+
+        def text_block(width, max_w):
+            """The lines wrapped at max_w and centred in a block of the given width, the contact address below."""
+            rendered = []        # rendered parts; None = empty line between two lines
+            for text, kind in lines:
+                if not text:
+                    continue
+                color = {"title": TITLE_COLOR, "problem": PROBLEM_COLOR}.get(kind, STATUS_COLOR)
+                if rendered:
+                    rendered.append(None)
+                for part in _wrap(self.font, text, max_w):
+                    rendered.append(self.font.render(part, True, color))
+            surf = pygame.Surface((width, line_h * len(rendered) + edge // 2 + contact.get_height()), pygame.SRCALPHA)
+            y = 0
+            for r in rendered:
+                if r is not None:
+                    surf.blit(r, ((width - r.get_width()) // 2, y))
+                y += line_h
+            surf.blit(contact, ((width - contact.get_width()) // 2, y + edge // 2))
+            return surf
+
+        block = text_block(sw, sw - 2 * max(40, sw // 30))
+        cards = [c for c in (cards or []) if c and c[2]]
+        avail = bottom - top
+        if not cards:
+            parts.append(self._part(block, "text", 0, 0, top, avail))
+        else:
+            margin = max(20, short // 30)
+            gap = edge
+            room = short // 20   # kept free for the up and down movement
+            n_max = max(len(rows) + 8 for _k, _t, entries in cards for rows, _c in entries)
+            # from a third down to a fifth of the shorter side (phones read them from a distance); below that the
+            # text scrolls in its band
+            min_side = max(2 * n_max, short // 5)
+            max_side = max(min_side, short // 3)
+            side = max_side
+            while True:         # the largest QR codes with which the row fits below the text
+                row = self._cards_row(cards, side, sw - 2 * margin)
+                fits = row.get_width() <= sw - 2 * margin and block.get_height() + gap + row.get_height() + room <= avail
+                if fits or side <= min_side:
+                    break
+                side = max(min_side, int(side * 0.93))
+            beside = None
+            if not fits and sw > sh:
+                # a wide screen with a long text: the text on the left, the cards in a column on the right, each moving
+                # up and down through the whole height (the other way)
+                col_max = int((sw - 3 * margin) * 0.45)
+                side = max_side
+                while True:
+                    col = self._cards_row(cards, side, col_max)
+                    text_w = sw - 3 * margin - col.get_width()
+                    tb = text_block(text_w, text_w)
+                    ok = col.get_height() + room <= avail and tb.get_height() + room <= avail
+                    if ok or side <= min_side:
+                        break
+                    side = max(min_side, int(side * 0.93))
+                over_stacked = block.get_height() + gap + row.get_height() + room - avail
+                over_beside = max(tb.get_height(), col.get_height()) + room - avail
+                if over_beside < over_stacked:
+                    beside = (tb, col)
+            if beside is not None:
+                tb, col = beside
+                parts.append(self._part(tb, "text", margin, 0, top, avail))
+                parts.append(self._part(col, "qr", sw - margin - col.get_width(), 0, top, avail))
+            else:
+                slack = avail - block.get_height() - gap - row.get_height()
+                text_area = block.get_height() + slack // 2 if slack >= 0 else max(line_h, avail - gap - row.get_height())
+                parts.append(self._part(block, "text", 0, 0, top, text_area))
+                row_top = top + text_area + gap
+                parts.append(self._part(row, "qr", (sw - row.get_width()) // 2, 0, row_top, max(row.get_height(), bottom - row_top)))
         if self._motion_t0 is None:
             self._motion_t0 = time.monotonic()
         self.overlay = parts
@@ -366,9 +428,22 @@ class Display:
     def _draw_start(self, b):
         t = time.monotonic() - (self._motion_t0 or time.monotonic())
         sw, sh = self.canvas.stage
+        r = self.cfg.screen_rotation % 360
         for part, (x, y) in zip(self.overlay, self.start_positions(t)):
-            img, _kind, _x, _y, w, h = part[:6]
-            b.draw(img, *_to_screen(x, y, w, h, sw, sh, self.cfg.screen_rotation))
+            img, kind, _x, _y, w, h, area_top, area = part
+            if kind == "text" and h > area:
+                # taller than its band: it scrolls through it, only the part inside the band is drawn (never over
+                # the logo or the QR codes)
+                top = max(0, area_top - y)
+                end = min(h, area_top + area - y)
+                if end <= top:
+                    continue
+                cut = end - top
+                sx, sy = _to_screen(0, top, w, cut, w, h, r)
+                src = (sx, sy, w, cut) if r in (0, 180) else (sx, sy, cut, w)
+                b.draw(img, *_to_screen(x, y + top, w, cut, sw, sh, r), src=src)
+            else:
+                b.draw(img, *_to_screen(x, y, w, h, sw, sh, r))
 
     def _logo(self, height):
         """The logo scaled to the given height (kept between calls), or None when the file is missing."""
@@ -387,25 +462,78 @@ class Display:
         self._logo_cache = (height, img)
         return img
 
-    def _qr(self, rows, caption):
-        """Dark modules on a white square with the 4-module quiet zone that phones need, the caption above it."""
-        sw, sh = self.canvas.stage
-        n = len(rows) + 8
-        scale = max(2, min(sw, sh) // 4 // n)
-        side = n * scale
-        r = self.font.render(caption, True, STATUS_COLOR) if caption else None
-        cap_h = r.get_height() + 4 if r is not None else 0
-        width = max(side, r.get_width() if r is not None else 0)
-        img = pygame.Surface((width, cap_h + side), pygame.SRCALPHA)
-        x0 = (width - side) // 2
-        img.fill((255, 255, 255), (x0, cap_h, side, side))
-        for y, row in enumerate(rows):
-            for x, dark in enumerate(row):
-                if dark:
-                    img.fill((0, 0, 0), (x0 + (x + 4) * scale, cap_h + (y + 4) * scale, scale, scale))
-        if r is not None:
-            img.blit(r, ((width - r.get_width()) // 2, 0))
+    def _card_fonts(self, side):
+        """Fonts of the QR cards: a large bold title, captions a little larger than the status text, both in
+        proportion to the QR codes."""
+        title_size = min(int(self.font_size * 1.6), int(side * 0.2))
+        caption_size = min(int(self.font_size * 1.15), int(side * 0.13))
+        cached = getattr(self, "_card_font_cache", None)
+        if cached is not None and cached[0] == (title_size, caption_size):
+            return cached[1], cached[2]
+        title = _font(title_size)
+        title.set_bold(True)
+        caption = _font(caption_size)
+        self._card_font_cache = ((title_size, caption_size), title, caption)
+        return title, caption
+
+    def _card(self, kind, title, entries, side):
+        """One QR card: the title on a band of the card's colour, the QR codes side by side (dark modules on a white
+        square with the 4-module quiet zone that phones need), the caption of each below it, a frame around."""
+        color = CARD_COLORS.get(kind, STATUS_COLOR)
+        title_font, caption_font = self._card_fonts(side)
+        pad = max(6, side // 14)
+        t = title_font.render(title, True, (255, 255, 255))
+        caps = [caption_font.render(c, True, color) if c else None for _rows, c in entries]
+        cols = [max(side, c.get_width() if c is not None else 0) for c in caps]
+        inner_w = sum(cols) + pad * (len(cols) - 1)
+        w = max(inner_w, t.get_width()) + 2 * pad
+        head_h = t.get_height() + pad
+        cap_h = max([c.get_height() for c in caps if c is not None] or [0])
+        h = head_h + pad + side + (pad // 2 + cap_h if cap_h else 0) + pad
+        img = pygame.Surface((w, h), pygame.SRCALPHA)
+        radius = pad
+        pygame.draw.rect(img, color, (0, 0, w, h), max(2, side // 60), border_radius=radius)
+        pygame.draw.rect(img, color, (0, 0, w, head_h), 0, border_top_left_radius=radius, border_top_right_radius=radius)
+        img.blit(t, ((w - t.get_width()) // 2, (head_h - t.get_height()) // 2))
+        x, y = (w - inner_w) // 2, head_h + pad
+        for (rows, _c), c, cw in zip(entries, caps, cols):
+            n = len(rows) + 8
+            scale = max(1, side // n)
+            q = n * scale
+            qx, qy = x + (cw - q) // 2, y + (side - q) // 2
+            img.fill((255, 255, 255), (qx, qy, q, q))
+            for ry, row in enumerate(rows):
+                for rx, dark in enumerate(row):
+                    if dark:
+                        img.fill((0, 0, 0), (qx + (rx + 4) * scale, qy + (ry + 4) * scale, scale, scale))
+            if c is not None:
+                img.blit(c, (x + (cw - c.get_width()) // 2, y + side + pad // 2))
+            x += cw + pad
         return img
+
+    def _cards_row(self, cards, side, max_w):
+        """The cards side by side, centred; on more lines when they do not fit in max_w (narrow or turned screens)."""
+        imgs = [self._card(kind, title, entries, side) for kind, title, entries in cards]
+        gap = max(12, side // 6)
+        lines, cur, cur_w = [], [], 0
+        for im in imgs:
+            if cur and cur_w + gap + im.get_width() > max_w:
+                lines.append(cur)
+                cur, cur_w = [], 0
+            cur_w += (gap if cur else 0) + im.get_width()
+            cur.append(im)
+        lines.append(cur)
+        widths = [sum(i.get_width() for i in ln) + gap * (len(ln) - 1) for ln in lines]
+        heights = [max(i.get_height() for i in ln) for ln in lines]
+        row = pygame.Surface((max(widths), sum(heights) + gap * (len(lines) - 1)), pygame.SRCALPHA)
+        y = 0
+        for ln, lw, lh in zip(lines, widths, heights):
+            x = (row.get_width() - lw) // 2
+            for im in ln:
+                row.blit(im, (x, y + (lh - im.get_height()) // 2))
+                x += im.get_width() + gap
+            y += lh + gap
+        return row
 
     def request_screenshot(self, path):
         """Picture of the screen, taken while the next frame is drawn."""

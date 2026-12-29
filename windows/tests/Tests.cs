@@ -329,6 +329,14 @@ namespace LpsBasic.Tests
             w.Clear();
             Config.Parse("[Services]\nap_wifi = external\nftp_server = builtin\n", w);
             Check(w.Count == 0, "ap_wifi = external still accepted without warnings");
+            w.Clear();
+            c = Config.Parse("[Services]\nftp_server = builtin\n[Display]\nwindow_width = 719\nwindow_height = 1280\n", w);
+            Check(w.Count == 1 && w[0].Contains("window_width") && w[0].Contains("720"), "window narrower than 720 refused: " + string.Join(" | ", w.ToArray()));
+            w.Clear();
+            c = Config.Parse("[Services]\nftp_server = builtin\n[Display]\nwindow_width = 720\nwindow_height = 1280\n", w);
+            Check(w.Count == 0 && c.WindowWidth == 720 && c.WindowHeight == 1280, "720 x 1280 window accepted");
+            Check(Config.ScreenNotice(1280, 720) == "" && Config.ScreenNotice(720, 1280) == "" && Config.ScreenNotice(3840, 2160) == "", "no notice from 720 up");
+            Check(Config.ScreenNotice(1024, 600).Contains("1024 x 600") && Config.ScreenNotice(1024, 600).Contains("at least 720 pixels on the short side"), "notice below 720");
 
             w.Clear();
             c = Config.Parse(
@@ -874,6 +882,16 @@ namespace LpsBasic.Tests
             bool tooLong = false;
             try { QrCode.Encode(new string('x', 214)); } catch (ArgumentException) { tooLong = true; }
             Check(tooLong, "text too long for version 10 refused");
+            // start screen cards: the same texts as linux/tests/test_startqr.py
+            Check(StartQr.WifiText("LPS-Basic", "password1") == "WIFI:T:WPA;S:LPS-Basic;P:password1;;", "Wi-Fi QR text");
+            Check(StartQr.WifiText("a;b,c:d\"e\\f", "p;w") == "WIFI:T:WPA;S:a\\;b\\,c\\:d\\\"e\\\\f;P:p\\;w;;", "Wi-Fi QR text escaped");
+            Check(StartQr.WifiText("Open", "") == "WIFI:T:nopass;S:Open;;", "open Wi-Fi QR text");
+            Check(StartQr.FtpText("192.168.50.1", 21, "camera", "camera") == "ftp://camera:camera@192.168.50.1/", "LPS Send QR text");
+            Check(StartQr.FtpText("192.168.1.5", 2121, "a b", "p@ss:w/rd%") == "ftp://a%20b:p%40ss%3Aw%2Frd%25@192.168.1.5:2121/", "LPS Send QR text encoded");
+            Check(StartQr.FtpText("10.0.0.1", 21, "anonymous", "") == "ftp://anonymous@10.0.0.1/", "LPS Send QR without password");
+            StartQr.Card card = StartQr.Make(StartQr.Send, new[] { new KeyValuePair<string, string>("ftp://camera:camera@192.168.50.1/", "192.168.50.1") });
+            Check(card != null && card.Title == "LPS Send" && card.Entries.Count == 1 && card.Entries[0].Caption == "192.168.50.1", "LPS Send card");
+            Check(StartQr.Make(StartQr.Settings, new[] { new KeyValuePair<string, string>(new string('x', 400), "too long") }) == null, "card without codes");
         }
 
         private static string lastDisposition = "";   // Content-Disposition of the last Http answer

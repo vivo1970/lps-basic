@@ -97,6 +97,15 @@ class ValuesTest(unittest.TestCase):
                          "user must be one word without spaces"):
             self.assertIn(expected, joined)
 
+    def test_window_at_least_720(self):
+        cfg, errors = check(MIN + "[Display]\nwindow_width = 719\nwindow_height = 720\n")
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("window_width", errors[0])
+        self.assertIn("720", errors[0])
+        cfg, errors = check(MIN + "[Display]\nwindow_width = 720\nwindow_height = 1280\n")
+        self.assertEqual(errors, [])
+        self.assertEqual((cfg.window_width, cfg.window_height), (720, 1280))
+
     def test_port_inside_passive_range(self):
         _, errors = check(MIN + "[FTP server]\nport = 50010\n")
         self.assertEqual(errors, ["Line 4: [FTP server] port = 50010 is inside passive_ports 50000-50100."])

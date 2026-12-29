@@ -81,7 +81,8 @@ keep_awake = true
 start_image =
 ; Show the status text (waiting / addresses / problems) on the start screen.
 show_status_text = true
-; Size of the window when fullscreen = false.
+; Size of the window when fullscreen = false (at least 720 x 720: the smallest screen for a photo show is
+; 1280 x 720, or 720 x 1280 turned).
 window_width = 1280
 window_height = 720
 

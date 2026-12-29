@@ -339,7 +339,7 @@ class Session:
         for w in self.warnings[:6]:
             lines.append(("! " + w, "problem"))
         lines += [("", ""), ("Settings: " + self.path + ("" if self.platform == "pi" else "   (Esc = quit)"), "status")]
-        self.display.set_text(lines, self._web_qr())
+        self.display.set_text(lines, self._start_cards())
 
     def _title_line(self):
         return "%s %s   -   %s" % (NAME, VERSION, effective_device_name(self.cfg))
@@ -404,23 +404,51 @@ class Session:
             note)
 
     def _web_qr(self):
-        """QR codes of the settings page for the start screen: [(rows, caption)], at most two - one for phones on
+        """Settings page addresses for the start screen QR codes: [(url, caption)], at most two - one for phones on
         the Pi's own Wi-Fi, one for phones on another network the Pi is connected to (home Wi-Fi, cable)."""
         if self.platform != "pi" or not self.cfg.web_editor or not self.cfg.web_login_password():
             return []
-        from . import qr
-        result = []
         urls = self._web_state()[0]
         # the Pi's own Wi-Fi and its first address on another network (home); a second camera network only
         # when there is no other network
         others = [u for u in urls[1:] if not u[1]] or urls[1:]
-        for url, where in urls[:1] + others[:1]:
-            caption = "Settings - " + (where or url.split("//", 1)[1].split(":", 1)[0])
-            try:
-                result.append((qr.encode(url), caption))
-            except ValueError:
-                pass
+        return [(url, where or url.split("//", 1)[1].split(":", 1)[0]) for url, where in urls[:1] + others[:1]]
+
+    def _wifi_qr(self):
+        """Wi-Fi networks that this Pi creates, for the Wi-Fi QR codes: [(text, caption)]."""
+        from . import startqr
+        cfg = self.cfg
+        if self.platform != "pi":
+            return []
+        result = []
+        if cfg.builtin_ap_wifi:
+            result.append((startqr.wifi_text(cfg.ap_ssid, cfg.ap_password), cfg.ap_ssid))
+        if cfg.wifi2_mode == "access_point":
+            result.append((startqr.wifi_text(cfg.wifi2_ssid, cfg.wifi2_password), cfg.wifi2_ssid))
         return result
+
+    def _send_qr(self):
+        """The built-in FTP server for Live Photo Show Send: [(ftp://... text, caption = address)], at most two."""
+        from . import startqr
+        from .services import local_addresses
+        cfg = self.cfg
+        if not cfg.builtin_ftp_server or not self.services or not self.services.ftp_running:
+            return []
+        if cfg.server_address:
+            addrs = [cfg.server_address]
+            if cfg.wifi2_mode == "access_point" and cfg.wifi2_address:
+                addrs.append(cfg.wifi2_address)
+        else:
+            addrs = local_addresses("")[:2]
+        port = "" if cfg.ftp_port == 21 else ":%d" % cfg.ftp_port
+        return [(startqr.ftp_text(a, cfg.ftp_port, cfg.ftp_user, cfg.ftp_password), a + port) for a in addrs]
+
+    def _start_cards(self):
+        """The QR cards of the start screen: Wi-Fi, LPS Send, Settings (only those that apply)."""
+        from . import startqr
+        cards = [startqr.card(startqr.WIFI, self._wifi_qr()), startqr.card(startqr.SEND, self._send_qr()),
+                 startqr.card(startqr.SETTINGS, self._web_qr())]
+        return [c for c in cards if c]
 
     def _how_to_edit(self):
         if self.platform == "pi":

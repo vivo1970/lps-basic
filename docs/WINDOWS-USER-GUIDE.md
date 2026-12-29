@@ -7,6 +7,8 @@ comes from an external device: a Wi-Fi router or an access point.
 Requirements:
 
 - a PC with Windows 10 or 11 (64-bit; .NET Framework 4.8 is part of Windows);
+- a screen, monitor or projector with at least **720 pixels on the short side** (1280 x 720 or larger); a window
+  (`fullscreen = false`) at least 720 x 720, `window_width` x `window_height` being the inside of the window;
 - a Wi-Fi router or access point, preferably connected to the PC with an Ethernet cable;
 - a camera with FTP upload (for example Nikon Z: network menu, "Connect to FTP server");
 - for HEIC/HEIF photos: the Microsoft Store extensions "HEIF Image Extensions" and "HEVC Video Extensions", and

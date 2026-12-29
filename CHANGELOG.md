@@ -4,6 +4,28 @@ All notable changes to Live Photo Show Basic are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- Start screen: coloured QR code cards, each with its title and captions, side by side and moving against burn-in
+  like the rest: **Wi-Fi** (blue, standard Wi-Fi QR code: Raspberry Pi access point; Android: the new optional
+  `[Hotspot] ssid` and `password`), **LPS Send** (green, `ftp://` with the built-in FTP server's address, port, user
+  and password, read by Live Photo Show Send) and **Settings** (orange, the settings page).
+- Minimum screen: **720 pixels on the short side** (1280 x 720, or 720 x 1280 turned). A smaller screen shows a
+  notice on the start screen; `window_width` and `window_height` are at least 720.
+
+### Changed
+
+- The start screen is laid out in proportion to the short side of the screen on all three editions (text, logo,
+  QR codes from a third down to a fifth of the short side on the Raspberry Pi): the same look from 1280 x 720 up,
+  also turned. Windows: text, QR codes and card text a quarter smaller (a PC screen is seen from near). Android:
+  text half again as large, QR codes a quarter smaller, card text as on the Pi; the phone's font size setting no
+  longer changes it.
+- On a wide screen with a long text the QR cards go in a column beside the text instead of below it.
+- Windows: the note "The settings file was updated to this version" goes to the log only, no longer on the start
+  screen (a failed update is still shown).
+- A text taller than its band scrolls inside the band only, never over the logo or behind the QR codes.
+- Windows: `window_width` x `window_height` is the inside of the window (as on Linux), the frame comes around it.
+
 ## [0.3.2] - 2026-12-28
 
 ### Added

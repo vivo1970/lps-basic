@@ -23,6 +23,14 @@ PC or phone screen:
 - no Internet connection, no account; a small settings page in the browser of your phone (Windows and Raspberry Pi,
   protected by a password, opened with the QR code of the start screen).
 
+**Screen:** at least **720 pixels on the short side** (1280 x 720 or larger, or 720 x 1280 turned). Live Photo Show
+Basic is made to show photos: a smaller screen is of no use for a photo show. The start screen (logo, text and the
+coloured QR code cards: Wi-Fi, LPS Send, Settings) is laid out in proportion to the short side of the screen, so it
+looks the same from 1280 x 720 up to 4K, also turned; on a smaller screen it still runs, with a notice. A PC screen
+(Windows) is seen from nearer than a TV: text and QR codes a quarter smaller there; a phone (Android) is read in the
+hand: text half again as large, QR codes a quarter smaller. On a wide screen with a long text, the cards go in a
+column beside the text.
+
 ## Platforms
 
 | Platform | Network for the camera | Status | Guide |
