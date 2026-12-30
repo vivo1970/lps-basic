@@ -4,6 +4,11 @@ All notable changes to Live Photo Show Basic are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- Design of the settings through a web form for all editions and Live Photo Show Send (`docs/SETTINGS-DESIGN.md`):
+  settings schema, problems attached to their setting, the same HTTP API and form page everywhere, expert mode kept.
+
 ## [0.3.3] - 2026-12-30
 
 ### Added

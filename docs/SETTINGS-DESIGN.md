@@ -1,0 +1,230 @@
+# Settings through a web form - design
+
+Status: design, 30 December 2026. Applies to Live Photo Show Basic (Raspberry Pi / Linux, Windows, Android) and
+Live Photo Show Send (Android). Pilot: Live Photo Show Send.
+
+## Goals
+
+1. Users change the settings in a **form**, not in a text file: each setting with a fitting control, a short
+   explanation and examples of what can be written.
+2. A wrong value or two settings that cannot go together are **explained** (what is wrong, why, what can be written)
+   and **never saved**.
+3. The same form and the same rules on every edition, reachable **from the device itself and from a PC on the
+   network**, also for many phones running Live Photo Show Send.
+4. The text editor stays as **expert mode**, as today: the whole file, checked with the same rules before saving.
+
+Non-goals: a new file format (the `.ini` stays), a cloud service, accounts.
+
+## Today
+
+| Edition | Settings editing | Checks |
+|---|---|---|
+| Raspberry Pi / Linux | web page (`webedit.py`, service `lps-basic-web`): text editor, `/api/check`, `/api/save`, Defaults, Export / Import, Delete photos | `config.py` (Python) |
+| Windows | web page (`WebSettings.cs`): the same page and API | `Config.cs` (C#) |
+| Android (Basic) | text editor in the app (`ConfigActivity`, long press) | `Config.kt` |
+| Live Photo Show Send | text editor in the app (`ConfigActivity`, Settings button) | `Config.kt` of Send |
+
+Every parser already refuses a file with errors and names the line. The rules are written by hand four times;
+conflicts between settings are scattered in the code; the error text says what is wrong but the user still has to
+know the file.
+
+## Architecture
+
+```
+            settings schema (JSON, one per product)          shared conformance cases (JSON)
+                     |                                                  |
+   +-----------------+------------------+                    run by every implementation
+   |                 |                  |
+ Python            C#                Kotlin
+ config.py         Config.cs         Config.kt (Basic, Send)      <- parser = the authority on errors
+   |                 |                  |
+ HTTP settings server: same API on every edition
+   |
+ one form page (HTML + JS, generated from the schema) + expert mode (text editor)
+   |
+ browser on a PC / phone on the network, or a WebView in the Android app
+```
+
+### 1. Settings schema - the description of every setting
+
+One JSON file per product (`settings-schema.json`), embedded in each program. It describes; the parser checks.
+
+```json
+{
+  "product": "lps-send",
+  "schema_version": 1,
+  "file": "lps-send.ini",
+  "sections": [
+    {
+      "name": "Server",
+      "label": "FTP server",
+      "help": "The FTP server that receives the photos, usually Live Photo Show Basic.",
+      "settings": [
+        {
+          "key": "address", "type": "host", "default": "192.168.50.1", "level": "basic",
+          "label": "Server address",
+          "help": "Raspberry Pi: 192.168.50.1. Windows: the address on the start screen of Live Photo Show Basic.",
+          "examples": ["192.168.50.1", "192.168.1.20"]
+        },
+        { "key": "port", "type": "int", "min": 1, "max": 65535, "default": 21, "level": "advanced",
+          "label": "Port", "help": "As in [FTP server] port of Live Photo Show Basic." },
+        { "key": "password", "type": "password", "default": "camera", "level": "basic",
+          "label": "Password", "help": "As in [FTP server] password of Live Photo Show Basic." }
+      ]
+    }
+  ],
+  "rules": [ ]
+}
+```
+
+**Types** (a fixed vocabulary, the same in the three languages):
+
+| Type | Attributes | Control in the form |
+|---|---|---|
+| `bool` | | switch |
+| `int`, `number` | `min`, `max`, `step`, `unit` | number field with the range |
+| `choice` | `options: [{value, label, help}]` | drop-down list |
+| `multichoice` | `options`, `min_count` | check boxes |
+| `ipv4` | `allow_empty`, `empty_means` | address field |
+| `host` | IPv4 address or name | text field |
+| `port` | | number 1 - 65535 |
+| `text` | `max_len`, `pattern`, `pattern_help`, `allow_empty` | text field |
+| `password` | `min_len`, `max_len`, `allow_empty` | password field with "show" |
+| `path` | `kind`: `folder`, `file`, `relative` | text field |
+| `color` | | colour picker and `#RRGGBB` |
+| `url` | `schemes` | text field |
+
+**Common attributes:** `default` (or `defaults` per platform: `{"pi": ..., "windows": ...}`), `platforms` (where the
+setting exists), `level` (`basic` or `advanced`: advanced settings are folded), `label`, `help`, `examples`, `unit`,
+`applies` (`now`, `restart`: what happens after Save), `active_when` (see below).
+
+All texts are in English, like the program.
+
+### 2. Rules between settings
+
+Conflicts are declared in the schema, each with its own message, so that the form can show them next to all the
+settings involved:
+
+```json
+"rules": [
+  { "id": "dhcp-needs-builtin", "level": "error",
+    "if":   { "field": "DHCP server.enabled", "is": true },
+    "then": { "field": "Services.dhcp_server", "is": "builtin" },
+    "message": "The built-in DHCP server is off in [Services]: set dhcp_server = builtin, or turn [DHCP server] off." },
+  { "id": "ports-differ", "level": "error", "different": ["FTP server.port", "Web.port"],
+    "message": "The FTP server and the settings page cannot use the same port." },
+  { "id": "heic-on-pi", "level": "error", "platforms": ["pi"],
+    "if": { "field": "Source.extensions", "contains_any": ["heic", "heif", "hif"] },
+    "message": "The Raspberry Pi shows JPEG only: set the camera to JPEG and use jpg, jpeg." },
+  { "id": "ap-subnet", "level": "error", "check": "ap_subnet_free",
+    "fields": ["AccessPoint.address", "Second Wi-Fi.address"],
+    "message": "The two Wi-Fi networks need different subnets." }
+]
+```
+
+- `if` / `then`: when the first condition holds, the second must hold.
+- `different`: the listed settings must have different values.
+- `check`: a named check written in code (subnets, URLs, folders) for what the vocabulary cannot express; the schema
+  still declares its fields and message, so every edition lists the same checks.
+- Conditions: `is`, `in`, `not`, `empty`, `contains_any`, combined with `all`, `any`, `not`.
+- `level`: `error` blocks saving; `warning` is shown, saving is allowed (for example a very short display time).
+
+`active_when` on a setting (same conditions) does not block anything: the form greys the setting out and says why
+("Used only when [Services] ftp_server = builtin").
+
+### 3. The parser stays the authority, the schema is kept in agreement by tests
+
+No rewrite of the four parsers at once:
+
+1. **First step:** the schema describes (form, ranges, options, explanations); each parser keeps checking as today,
+   but every error becomes **structured**: `{section, key, line, level, code, message}` (today: a line number and a
+   text). The form attaches it to its field.
+2. **Agreement tests**, generated from the schema and run in each language: the defaults give no error; for each
+   `int`/`number` the values `min - 1` and `max + 1` give an error on that key; for each `choice` an invalid value does;
+   each rule has a case that triggers it and one that does not.
+3. **Shared conformance cases** (`settings-cases.json`): a settings text and the expected errors (`section`, `key`,
+   `code`), run by Python, C# and Kotlin: the three editions of Live Photo Show Basic give the same verdict.
+4. **Later:** the typed reads of the parsers (`bool`, `int`, `choice` ...) and the `if`/`then`/`different` rules are
+   driven by the schema; only the named `check`s stay as code.
+
+**"What you can write"** is built from the schema and added to every error on a field: the range (`1 - 65535`),
+the options, the examples. The text of the parser says what is wrong, the schema says what is right.
+
+### 4. The `.ini` file stays
+
+The file on disk does not change: comments, Export / Import, backups, USB editing and expert mode keep working. The
+form writes only the changed values into the current text, keeping the comments (`set_value`, as Defaults and the
+QR scan already do), then the parser checks the **whole** text before anything is written.
+
+### 5. HTTP API - the same on every edition
+
+| Method and path | Request | Answer |
+|---|---|---|
+| `GET /api/schema` | | the schema for this platform (settings of other platforms removed) |
+| `GET /api/values` | | `{revision, values: {"Server.port": "21", ...}, errors: [...]}` of the file on disk |
+| `POST /api/validate` | `{changes: {"Server.port": "70000"}}` | `{errors: [...], warnings: [...]}` of the file with the changes, nothing written |
+| `POST /api/save` | `{revision, changes}` | `200 {revision}`; `422 {errors}` nothing written; `409 {revision, values}` the file was changed meanwhile |
+| `POST /api/check`, `POST /api/save-text` | `{text}` | expert mode, as today |
+| `GET /api/defaults` | | the default values (keeping Wi-Fi name, Wi-Fi password and page password, as today) |
+| `GET /api/info` | | `{product, version, platform, device_name}`: which device this is |
+
+Kept as today: `/api/download`, `/api/export`, `/api/exports`, `/api/photos`, `/api/space`, `/api/delete-photos`.
+
+`revision` is a hash of the file: two people editing the same device cannot overwrite each other without seeing it.
+
+### 6. One form page
+
+A single page (`settings.html` with its script), shared by all editions and generated from `/api/schema`:
+
+- sections; the `advanced` settings folded under "More settings";
+- the control of each type, with the explanation and the examples below it;
+- checks while typing (`/api/validate`, half a second after the last key): the rules live only in the parser, not
+  in JavaScript;
+- a setting that is not used greyed out with the reason (`active_when`);
+- at the top, the list of problems, each a link to its field; a rule shows its message next to all its settings;
+- **Save** disabled while there are errors; after Save, what happens (`applies`: now, or the program restarts);
+- **Expert mode**: the text editor of today, with the same checks;
+- **Defaults**, **Export / Import**, and the device name and version in the title (many phones: which one is this?).
+
+The canonical copy lives in this repository (`shared/settings-ui/`); Live Photo Show Send keeps a copy, checked by
+a hash in its build, updated by a script.
+
+### 7. Where the server runs, and who can reach it
+
+| Edition | Server | Reached from |
+|---|---|---|
+| Raspberry Pi / Linux | `lps-basic-web` (exists) | network; the orange Settings QR code |
+| Windows | `WebSettings.cs` (exists) | network and the PC itself |
+| Android (Basic) | new small HTTP server (like `FtpServer.kt`) | the phone (WebView) and the network; Settings QR code |
+| Live Photo Show Send | new small HTTP server (Kotlin, shared with Android Basic) | the phone (WebView) and the network, for setting up many phones from one PC |
+
+**Security** (the same on every edition):
+
+- password: HTTP Basic authentication as today (`[Web] password`; on the Pi the Wi-Fi password when empty). Android
+  Basic and Live Photo Show Send: until a page password is set, the page answers only inside the app;
+- the WebView inside the app uses `127.0.0.1` with a random token made at each start (no password needed there);
+- every `POST` needs a custom header (`X-LPS: 1`) and a JSON body: another web site open in the same browser cannot
+  send a request (protection against cross-site requests);
+- answers only to private addresses (local network, hotspot), never through a router to the Internet;
+- the page and the API never go outside the local network; nothing is sent to the developer.
+
+### 8. Many phones from one PC (Live Photo Show Send)
+
+- Each phone shows its settings address and a QR code of it (for example `http://192.168.50.23:8080/`), and has a
+  `device_name` (default: the phone model) shown in the title of the page.
+- Later: discovery. Each program answers a UDP broadcast (`LPS-DISCOVER`) with `/api/info`; the settings page of
+  Live Photo Show Basic gets a **Devices** list with a link to each phone, and "copy these settings to the other
+  phones" (send `changes` to each, every phone checks them itself).
+
+## Plan
+
+| Step | Content |
+|---|---|
+| 1 | Schema format, structured errors, agreement tests - **Live Photo Show Send** (2 sections, 9 settings) |
+| 2 | Kotlin HTTP server and API in Live Photo Show Send; the form page; WebView in the app; network access with password; address and QR code on the main screen |
+| 3 | Raspberry Pi / Linux: schema of Live Photo Show Basic, structured errors in `config.py`, the new API in `webedit.py`, the form page; shared conformance cases |
+| 4 | Windows: the same in `Config.cs` and `WebSettings.cs` |
+| 5 | Android (Basic): the server of step 2, the form in the app and on the network |
+| 6 | Discovery and the Devices list (many phones) |
+
+Each step keeps expert mode and passes the existing checks; the user guides change at the step of their edition.
