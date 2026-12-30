@@ -12,8 +12,8 @@ android {
         applicationId = "com.andreavivoda.lps.basic"
         minSdk = 29
         targetSdk = 36
-        versionCode = 7
-        versionName = "0.3.2"
+        versionCode = 8
+        versionName = "0.3.3"
     }
 
     // Release signing: the key never lives in the repository. It is read from environment variables

@@ -4,6 +4,8 @@ All notable changes to Live Photo Show Basic are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-30
+
 ### Added
 
 - Start screen: coloured QR code cards, each with its title and captions, side by side and moving against burn-in

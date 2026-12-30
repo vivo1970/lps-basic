@@ -1,4 +1,4 @@
-# Live Photo Show Basic 0.3.2 for Android - user guide
+# Live Photo Show Basic 0.3.3 for Android - user guide
 
 Live Photo Show Basic shows, full screen, the newest photo that the camera sends to the phone by FTP.
 The phone itself is the Wi-Fi access point: its **mobile hotspot**, called **"Router Wi-Fi"** in the Italian Samsung
