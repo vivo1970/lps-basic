@@ -651,6 +651,7 @@ fun main(args: Array<String>) {
     }
 
     section("Settings schema, parser and API") { settingsChecks(args.firstOrNull()) }
+    section("Devices list (discovery)") { discoveryChecks() }
 
     println()
     println("$checks checks, $failures failed")
@@ -787,6 +788,7 @@ private fun apiChecks(full: String) {
             override fun restart(): Boolean { restarts++; return true }
             override fun exportFolder() = File(dir, "exports")
             override fun deviceName(cfg: Config) = cfg.deviceName.ifEmpty { "Galaxy A12" }
+            override fun devices() = listOf(mapOf<String, Any?>("device_name" to "Stage left", "self" to false))
             override fun onSaved(before: Config, after: Config) {}
             override fun log(msg: String) {}
         }
@@ -801,6 +803,8 @@ private fun apiChecks(full: String) {
             "info: $info")
         val (cs, sch) = call("GET", "/api/schema")
         check(cs == 200 && (sch["sections"] as List<*>).isNotEmpty() && sch["platform"] == "android", "schema")
+        check((info["features"] as List<*>).contains("devices") &&
+            ((call("GET", "/api/devices").second["devices"] as List<*>)[0] as Map<*, *>)["device_name"] == "Stage left", "devices")
         val (cv, v) = call("GET", "/api/values")
         val rev = v["revision"] as String
         check(cv == 200 && (v["values"] as Map<*, *>)["FTP server.port"] == "2121" && (v["errors"] as List<*>).isEmpty() && rev == SettingsSchema.revision(file), "values")
@@ -872,3 +876,55 @@ private fun apiChecks(full: String) {
     }
 }
 
+
+private fun discoveryChecks() {
+    val ip = { a: String -> java.net.InetAddress.getByName(a) }
+    for (a in listOf("10.1.2.3", "172.16.0.1", "172.31.255.255", "192.168.50.23", "169.254.1.1", "127.0.0.1")) check(Discovery.isPrivate(ip(a)), "private: $a")
+    for (a in listOf("8.8.8.8", "172.32.0.1", "172.15.0.1", "100.64.0.1", "192.169.0.1", "::1", "fd00::1")) check(!Discovery.isPrivate(ip(a)), "not private: $a")
+
+    fun fields(name: String, port: Int, product: String = "lps-basic") = mapOf<String, Any?>("product" to product, "name" to "Live Photo Show Basic",
+        "version" to "0.3.4", "platform" to "pi", "device_name" to name, "port" to port)
+    // the same bytes as linux/lpsbasic/discovery.py (tests/test_discovery.py) and windows/src/Discovery.cs
+    val reply = Discovery.replyBytes(fields("Stage left", 8080))
+    check(String(reply, Charsets.UTF_8) == "{\"lps_discovery\":1,\"product\":\"lps-basic\",\"name\":\"Live Photo Show Basic\",\"version\":\"0.3.4\"," +
+        "\"platform\":\"pi\",\"device_name\":\"Stage left\",\"port\":8080}", "reply bytes: ${String(reply, Charsets.UTF_8)}")
+    val d = Discovery.parseReply(reply, reply.size, ip("192.168.50.1"))
+    check(d != null && d["url"] == "http://192.168.50.1:8080/" && d["device_name"] == "Stage left" && d["port"] == 8080, "reply read back: $d")
+    val r80 = Discovery.replyBytes(fields("Pi", 80))
+    check(Discovery.parseReply(r80, r80.size, ip("192.168.1.206"))?.get("url") == "http://192.168.1.206/", "port 80: no port in the link")
+    val odd = Discovery.replyBytes(fields("B\u00fchne \"1\"\n" + "x".repeat(200), 8081))
+    val od = Discovery.parseReply(odd, odd.size, ip("10.0.0.1"))
+    check(od != null && (od["device_name"] as String).startsWith("B\u00fchne \"1\"\n") && (od["device_name"] as String).length == Discovery.MAX_TEXT, "quotes, accents, long names")
+    for (bad in listOf("", "LPS-DISCOVER 1", "[1]", "{\"lps_discovery\":2,\"port\":8080}", "{\"lps_discovery\":1}", "{\"lps_discovery\":1,\"port\":0}",
+            "{\"lps_discovery\":1,\"port\":70000}", "{\"lps_discovery\":1,\"port\":\"8080\"}", "{\"lps_discovery\":1,\"port\":true}", "{\"lps_discovery\":1,\"port\":80.5}")) {
+        val b = bad.toByteArray()
+        check(Discovery.parseReply(b, b.size, ip("127.0.0.1")) == null, "not a reply: $bad")
+    }
+    check(Discovery.parseReply(byteArrayOf(-1, -2), 2, ip("127.0.0.1")) == null, "not UTF-8")
+
+    val r = Discovery { fields("Stage left", 8080) }
+    val req = Discovery.REQUEST.toByteArray()
+    val lan = ip("192.168.1.10")
+    check(r.answer("HELLO".toByteArray(), 5, lan, 0.0) == null, "other datagrams: no answer")
+    check(r.answer(req, req.size, ip("8.8.8.8"), 0.0) == null, "public address: no answer")
+    check(r.answer((Discovery.REQUEST + "\n").toByteArray(), req.size + 1, lan, 0.0) != null, "request: answered")
+    repeat(Discovery.MAX_REPLIES_PER_S - 1) { r.answer(req, req.size, lan, 0.1) }
+    check(r.answer(req, req.size, lan, 0.2) == null && r.answer(req, req.size, lan, 1.5) != null, "at most 10 answers a second")
+    check(Discovery { null }.answer(req, req.size, lan, 0.0) == null, "no fields: no answer")
+    check(Discovery.broadcastAddresses().any { it.hostAddress == "255.255.255.255" }, "broadcast addresses include 255.255.255.255")
+
+    // real sockets on this computer
+    val a = Discovery { fields("Stage left", 8080) }
+    val b = Discovery { fields("Another", 8081, "lps-send") }
+    val pa = a.start(0)
+    val pb = b.start(0)
+    val found = try {
+        Discovery.find(listOf(java.net.InetSocketAddress("127.0.0.1", pa), java.net.InetSocketAddress("127.0.0.1", pb)), 600, 8080)
+    } finally { a.stop(); b.stop() }
+    check(found.map { it["device_name"] } == listOf("Stage left", "Another") && found.map { it["self"] } == listOf(true, false) &&
+        found[1]["url"] == "http://127.0.0.1:8081/" && found[1]["product"] == "lps-send", "two programs found, this device first: $found")
+    java.net.DatagramSocket(0, ip("127.0.0.1")).use { quiet ->
+        check(Discovery.find(listOf(java.net.InetSocketAddress("127.0.0.1", quiet.localPort)), 300, 0).isEmpty(), "nobody answers: empty list")
+    }
+    check(Discovery.find(listOf(java.net.InetSocketAddress("127.0.0.1", pa)), 300, 0).isEmpty(), "stopped: no more answers")
+}

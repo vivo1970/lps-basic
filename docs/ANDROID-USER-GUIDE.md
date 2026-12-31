@@ -182,6 +182,11 @@ ftp_server = external
      **Import** opens such a file and shows its settings in the form, with any errors on their fields: nothing is
      saved until Save. **Defaults** puts back the default values, keeping the device name, the hotspot QR code
      and the page password.
+   - **Devices** lists the Live Photo Show programs found on the same network in a second or two: other Raspberry
+     Pis, Windows PCs and phones with Live Photo Show Basic or Send, each with its name, version and a link to its
+     settings page (each page asks for its own password). A device is listed while its settings page is on the network
+     (in the Android apps: after a page password is set). It uses UDP port 48080 on the local network only. This phone
+     answers too while its page is on the network.
    - **From a computer or another phone** on the same network: set a **page password** ("This settings page" > Page password,
      8 to 63 characters) and Save. The start screen then shows "Settings page: http://<phone address>:8081/" and an
      orange **Settings** QR code; the browser asks for the password (any user name). Without a password the page

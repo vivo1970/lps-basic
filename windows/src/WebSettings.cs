@@ -34,6 +34,11 @@ namespace LpsBasic
         private volatile bool stopping;
         private string lastGoodPassword;
 
+        private Discovery responder;
+
+        /// <summary>UDP port of the answers to the Devices list of the other programs (tests use 0: any free port).</summary>
+        public int DiscoveryPort = Discovery.Port;
+
         /// <summary>Cache of the photos downloaded from another FTP server (tests use their own).</summary>
         public string RemoteCache = RemoteSource.DefaultCacheFolder();
 
@@ -102,6 +107,14 @@ namespace LpsBasic
             thread.IsBackground = true;
             thread.Name = "LPS-Web";
             thread.Start();
+            // the Devices list of the other programs: this computer answers while its page is on the network
+            Discovery d = new Discovery(delegate
+            {
+                return Obj("product", "lps-basic", "name", AppInfo.Name, "version", AppInfo.Version, "platform", SettingsSchema.Platform,
+                           "device_name", cfg.EffectiveDeviceName, "port", Port);
+            });
+            try { DiscoveryPort = d.Start(DiscoveryPort); responder = d; }
+            catch (Exception ex) { Log.Warn("Devices list: this computer cannot answer on UDP port {0} ({1}).", DiscoveryPort, ex.Message); }
         }
 
         public void Stop()
@@ -109,6 +122,9 @@ namespace LpsBasic
             stopping = true;
             TcpListener l = listener;
             if (l != null) { try { l.Stop(); } catch (Exception) { } }
+            Discovery d = responder;
+            responder = null;
+            if (d != null) d.Stop();
         }
 
         private void AcceptLoop()
@@ -276,7 +292,7 @@ namespace LpsBasic
                 "product", "lps-basic", "name", AppInfo.Name, "version", AppInfo.Version, "platform", SettingsSchema.Platform,
                 "device_name", cfg.EffectiveDeviceName, "path", configPath,
                 "logo", "/logo.png", "website", AppInfo.Website, "contact", AppInfo.Contact,
-                "features", new List<object> { "export", "import", "photos", "space", "restart" },
+                "features", new List<object> { "export", "import", "photos", "space", "devices", "restart" },
                 "restart_note", "Live Photo Show Basic starts again with the saved settings: the screen shows the start screen until the next photo arrives.",
                 "here", "on this PC",
                 "saved_note", "Saved. Live Photo Show Basic starts again with the new settings in a few seconds (start screen on the screen).",
@@ -316,6 +332,7 @@ namespace LpsBasic
             }
             else if (r.Path == "/api/info") Json(ns, 200, Info());
             else if (r.Path == "/api/schema") Json(ns, 200, Schema());
+            else if (r.Path == "/api/devices") Json(ns, 200, Obj("devices", Discovery.Find(null, Discovery.WaitMs, Port)));
             else if (r.Path == "/api/values") Json(ns, 200, Values(null));
             else if (r.Path == "/api/text")
             {

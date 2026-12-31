@@ -31,6 +31,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import config as config_mod
+from . import discovery
 from . import netsetup
 from . import photos as photos_mod
 from . import settings_schema
@@ -279,6 +280,9 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/api/info":
             _, cfg, _ = load(srv.config_path, srv.platform)
             self._json(200, info(srv.config_path, srv.platform, cfg))
+        elif self.path == "/api/devices":
+            # the other Live Photo Show programs on the networks of this device (a second or two)
+            self._json(200, {"devices": discovery.discover(own_port=self.server.server_address[1])})
         elif self.path == "/api/schema":
             self._json(200, settings_schema.for_platform(srv.platform))
         elif self.path == "/api/values":
@@ -596,6 +600,7 @@ def main(argv=None):
         srv.last_good_password = cfg.web_login_password()
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         log.info("Settings page on port %d.", got)
+        responder = start_responder(path, platform, got)
         status = {"state": "running", "port": got, "wanted": cfg.web_port}
         if got != cfg.web_port:
             status["busy_by"] = port_user(cfg.web_port)
@@ -608,8 +613,25 @@ def main(argv=None):
                 _, new, errors = load(path, platform)
                 if not errors and (new.web_port != port or new.web_editor != editor):
                     break
+        if responder:
+            responder.stop()
         srv.shutdown()
         srv.server_close()
+
+
+def start_responder(path, platform, port):
+    """Answers the discovery requests of the other programs (the Devices list) while the page is on the network."""
+    def fields():
+        _, cfg, _ = load(path, platform)
+        return {"product": "lps-basic", "name": NAME, "version": VERSION, "platform": platform,
+                "device_name": effective_device_name(cfg), "port": port}
+    r = discovery.Responder(fields)
+    try:
+        r.start()
+        return r
+    except OSError as ex:
+        log.warning("Devices list: this device cannot answer on UDP port %d (%s).", discovery.PORT, ex)
+        return None
 
 
 # browser tab icon and home-screen icon (made from the logo by scripts/make-icons.ps1)
@@ -636,7 +658,7 @@ def info(path, platform, cfg):
         "product": "lps-basic", "name": NAME, "version": VERSION, "platform": platform,
         "device_name": effective_device_name(cfg), "path": path,
         "logo": "/logo.png", "website": WEBSITE, "contact": CONTACT,
-        "features": ["export", "import", "photos", "space"] + (["restart"] if platform == "pi" else []),
+        "features": ["export", "import", "photos", "space", "devices"] + (["restart"] if platform == "pi" else []),
         "restart_note": "Live Photo Show Basic starts again with the saved settings: the display shows the start screen "
                         "until the next photo arrives. The Wi-Fi network stays on.",
         "here": "on the Raspberry Pi" if platform == "pi" else "on this computer",

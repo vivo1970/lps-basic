@@ -1,6 +1,7 @@
 package local.lpsbasic.poc
 
 import android.content.Context
+import android.net.wifi.WifiManager
 import android.os.Handler
 import android.os.Looper
 import android.os.StatFs
@@ -23,12 +24,16 @@ object SettingsServer {
     private var http: SettingsHttp? = null
     @Volatile private var access = SettingsHttp.Access(false, "")
     @Volatile private var wantedPort = 0
+    private var responder: Discovery? = null           // answers the Devices list of the other programs
+    private var multicastLock: WifiManager.MulticastLock? = null
+    private var appContext: Context? = null
     private val main = Handler(Looper.getMainLooper())
 
     /** Starts the server (once) and applies the [Web] settings of the file. */
     @Synchronized
     fun ensure(context: Context) {
         val app = context.applicationContext
+        appContext = app
         val h = http ?: try { create(app).also { http = it } } catch (e: Exception) { Log.e(TAG, "Settings page: $e"); return }
         try { h.startLocal() } catch (e: Exception) { Log.e(TAG, "Settings page: ${e.message}") }
         apply(readConfig(app))
@@ -64,6 +69,32 @@ object SettingsServer {
         access = SettingsHttp.Access(cfg.webOnNetwork, cfg.webPassword)
         wantedPort = cfg.webPort
         try { http?.setNetwork(cfg.webOnNetwork, cfg.webPort) } catch (e: Exception) { Log.e(TAG, "Settings page on the network: ${e.message}") }
+        answerDevices(http?.networkPort ?: 0)
+    }
+
+    /** This phone answers the Devices list of the other programs while its page is on the network (port > 0). */
+    private fun answerDevices(port: Int) {
+        if (port > 0 && responder == null) {
+            val app = appContext ?: return
+            val d = Discovery {
+                val p = http?.networkPort ?: 0
+                if (p == 0) null else mapOf("product" to "lps-basic", "name" to "Live Photo Show Basic", "version" to BuildConfigInfo.version(app),
+                    "platform" to "android", "device_name" to MainActivity.deviceName(app, readConfig(app)), "port" to p)
+            }
+            try {
+                d.start(Discovery.PORT)
+                responder = d
+                // Wi-Fi chips may drop broadcasts to save power: keep them while the page is on the network
+                multicastLock = try {
+                    (app.getSystemService(Context.WIFI_SERVICE) as WifiManager).createMulticastLock("LPS-Basic-devices").apply { setReferenceCounted(false); acquire() }
+                } catch (e: Exception) { null }
+            } catch (e: Exception) { Log.w(TAG, "Devices list: this phone cannot answer on UDP port ${Discovery.PORT}: ${e.message}") }
+        } else if (port == 0 && responder != null) {
+            responder?.stop()
+            responder = null
+            try { multicastLock?.release() } catch (_: Exception) {}
+            multicastLock = null
+        }
     }
 
     private fun readConfig(context: Context): Config =
@@ -132,6 +163,8 @@ object SettingsServer {
             override fun exportFolder(): File = File(file.parentFile, "lps-basic-exports")
 
             override fun deviceName(cfg: Config): String = MainActivity.deviceName(app, cfg)
+
+            override fun devices(): List<Map<String, Any?>> = Discovery.find(null, Discovery.WAIT_MS, http?.networkPort ?: 0)
 
             override fun onSaved(before: Config, after: Config) {
                 main.post { MainActivity.restartPlayer() }

@@ -28,6 +28,8 @@ class SettingsApi(schemaJson: String, private val host: Host) {
         fun restart(): Boolean
         fun exportFolder(): File
         fun deviceName(cfg: Config): String
+        /** The Live Photo Show programs on the network (Discovery.find), this phone first. */
+        fun devices(): List<Map<String, Any?>>
         fun onSaved(before: Config, after: Config)
         fun log(msg: String)
     }
@@ -77,6 +79,7 @@ class SettingsApi(schemaJson: String, private val host: Host) {
         path == "/api/defaults" -> defaults().let { ok(mapOf("text" to it, "values" to SettingsSchema.values(it, schema))) }
         path == "/api/photos" -> host.photos("count").let { json(if (it.containsKey("error")) 500 else 200, it) }
         path == "/api/space" -> space()
+        path == "/api/devices" -> ok(mapOf("devices" to host.devices()))
         path == "/api/download" -> current().let { t ->
             SettingsHttp.Reply(200, "application/octet-stream", t.toByteArray(Charsets.UTF_8),
                 mapOf("Content-Disposition" to "attachment; filename=\"${exportFileName(host.deviceName(cfgOf(t)), Date())}\""))
@@ -168,7 +171,7 @@ class SettingsApi(schemaJson: String, private val host: Host) {
         val cfg = cfgOf(current())
         return host.info(cfg) + mapOf(
             "product" to "lps-basic", "platform" to SettingsSchema.PLATFORM, "device_name" to host.deviceName(cfg),
-            "features" to listOf("export", "import", "photos", "space", "restart"),
+            "features" to listOf("export", "import", "photos", "space", "devices", "restart"),
             "defaults_note" to "The phone name, the hotspot and the settings of this page are kept.",
             "wifi_adapters" to null,
         )

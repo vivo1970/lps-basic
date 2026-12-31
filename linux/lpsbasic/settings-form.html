@@ -95,6 +95,7 @@
   #overlay p { margin: 0 0 12px; font-size: 14px; line-height: 1.4; }
   #overlay .choices { display: flex; flex-direction: column; gap: 8px; }
   #overlay .choices button { padding: 10px; font-size: 15px; text-align: left; }
+  #overlay p.device { padding: 8px 10px; border: 1px solid var(--line, #ddd); border-radius: 8px; overflow-wrap: anywhere; }
   @media (max-width: 600px) {
     body { font-size: 15px; }
     header { padding: 8px 12px; gap: 8px; } header img { height: 32px; } header h1 { font-size: 17px; } header .sub { font-size: 13px; }
@@ -122,6 +123,7 @@
   <button id="export" class="hidden">Export</button>
   <button id="import" class="hidden">Import</button>
   <button id="delete" class="hidden danger">Delete photos</button>
+  <button id="devices" class="hidden" title="The other Live Photo Show programs on the network">Devices</button>
 </div>
 <main>
   <div id="problems" class="card hidden"></div>
@@ -704,6 +706,30 @@ function size(n) {
 }
 const device = () => info.device_name || "this device";
 
+// Devices: the Live Photo Show programs on the network (each answers while its settings page is on the network)
+$("devices").onclick = async () => {
+  const title = "Devices on the network";
+  dialog(title, ["Looking for Live Photo Show programs on the network..."], []);
+  let r;
+  try { r = await api("GET", "/api/devices"); } catch (e) { r = { status: 0, data: { error: String(e) } }; }
+  if (overlay.classList.contains("hidden")) return;                       // closed meanwhile
+  const list = (r.status === 200 && r.data.devices) || [];
+  box.innerHTML = ""; box.className = "box";
+  box.append(el("h3", {}, title));
+  if (r.status !== 200) box.append(el("p", {}, "Cannot look for devices: " + ((r.data && r.data.error) || ("error " + r.status))));
+  else if (!list.length) box.append(el("p", {}, "No device found."));
+  for (const d of list) {
+    const what = (d.name || d.product) + (d.version ? " " + d.version : "");
+    box.append(el("p", { class: "device" }, el("b", {}, d.device_name || d.address), d.self ? " (this device)" : "", el("br"),
+      what, el("br"), d.self ? d.url : el("a", { href: d.url, target: "_blank", rel: "noopener" }, d.url)));
+  }
+  box.append(el("p", {}, "A device is listed while its settings page is open to the network (in the Android apps: " +
+    "after a page password is set). Each page asks for its own password."));
+  const c = el("div", { class: "choices" });
+  c.append(el("button", { class: "main", onclick: () => $("devices").click() }, "Search again"), el("button", { onclick: closeDialog }, "Close"));
+  box.append(c);
+};
+
 // Export: the saved settings file, to this phone or computer (a name with the date and time is suggested), or as a
 // copy on the device
 const pad = n => String(n).padStart(2, "0");
@@ -865,9 +891,9 @@ window.addEventListener("beforeunload", e => { if (expert ? $("text").value !== 
   $("subtitle").textContent = info.device_name + "  -  version " + info.version;
   if (info.logo) { $("logo").src = info.logo; $("logo").classList.remove("hidden"); }
   if (info.website) { const a = $("contact"); a.href = info.website; a.textContent = info.contact || info.website; a.title = info.website + " - also to write an e-mail"; a.classList.remove("hidden"); }
-  for (const [f, id] of [["space", "space"], ["export", "export"], ["import", "import"], ["photos", "delete"]]) if (has(f)) $(id).classList.remove("hidden");
+  for (const [f, id] of [["space", "space"], ["export", "export"], ["import", "import"], ["photos", "delete"], ["devices", "devices"]]) if (has(f)) $(id).classList.remove("hidden");
   if (has("restart")) { $("restart").classList.remove("hidden"); document.querySelector(".bar").style.setProperty("--buttons", "5"); }
-  if (["space", "export", "import", "photos"].some(has)) $("tools").classList.remove("hidden");
+  if (["space", "export", "import", "photos", "devices"].some(has)) $("tools").classList.remove("hidden");
   await load();
   if (has("space")) { space(); setInterval(space, 60000); }
 })();

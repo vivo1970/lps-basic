@@ -61,13 +61,13 @@ class WebEditorTest(unittest.TestCase):
 
     def test_buttons(self):
         status, page = self.call("GET", "/")
-        for button in ("save", "undo", "defaults", "mode", "restart", "delete", "export", "import"):
+        for button in ("save", "undo", "defaults", "mode", "restart", "delete", "export", "import", "devices"):
             self.assertIn('id="%s"' % button, page)
         self.assertIn('id="form"', page)
         self.assertNotIn("{{", page)                          # a static page: everything comes from /api/info
         status, info = self.call("GET", "/api/info")
         self.assertEqual((info["website"], info["contact"]), ("https://www.andreavivoda.com/", "info@andreavivoda.com"))
-        self.assertEqual(info["features"], ["export", "import", "photos", "space", "restart"])
+        self.assertEqual(info["features"], ["export", "import", "photos", "space", "devices", "restart"])
 
     def _photos_setup(self):
         photos = os.path.join(self.dir, "photos")

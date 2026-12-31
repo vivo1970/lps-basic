@@ -241,9 +241,27 @@ a hash in its build, updated by a script.
 
 - Each phone shows its settings address and a QR code of it (for example `http://192.168.50.23:8080/`), and has a
   `device_name` (default: the phone model) shown in the title of the page.
-- Later: discovery. Each program answers a UDP broadcast (`LPS-DISCOVER`) with `/api/info`; the settings page of
-  Live Photo Show Basic gets a **Devices** list with a link to each phone, and "copy these settings to the other
-  phones" (send `changes` to each, every phone checks them itself).
+- Discovery (step 6): the **Devices** button of the page lists the programs on the network with a link to each page.
+  - Request: the UDP datagram `LPS-DISCOVER 1` to port **48080**, sent to the broadcast address of each IPv4
+    network of the device (and to 255.255.255.255), twice (the second after a third of the wait, in case one is lost);
+    replies are collected for 1.5 seconds.
+  - Reply, sent back to the sender: compact UTF-8 JSON, the same bytes in every edition, for example
+    `{"lps_discovery":1,"product":"lps-send","name":"Live Photo Show Send","version":"0.3.3","platform":"android","device_name":"Galaxy A50","port":8080}`.
+    `port` is the TCP port of the settings page on the network; the link is `http://<address of the reply>:<port>/`.
+    Texts are cut at 80 characters.
+  - A program answers only while its settings page answers on the network (Android: with a page password; the Pi
+    and Windows: the page on), only to private, link-local or loopback addresses, at most 10 replies a second. The
+    reply holds nothing secret, and each page still asks for its own password. Live Photo Show Basic and Send may
+    run on the same phone: both bind port 48080 with address reuse. On Android the app keeps a Wi-Fi multicast lock
+    while its page is on the network, because Wi-Fi chips may drop broadcasts to save power.
+  - `/api/devices` (GET): `{"devices": [{address, port, url, product, name, version, platform, device_name, self}]}`,
+    this device first (`self`), then by name; `features` of `/api/info` lists `devices`.
+  - Code: `linux/lpsbasic/discovery.py`, `windows/src/Discovery.cs`, `app/.../Discovery.kt` (the same file in Live
+    Photo Show Send); tests: `linux/tests/test_discovery.py`, `windows/tests/DiscoveryTests.cs`, the host checks of
+    both Android apps (the same reply bytes, private addresses, rate limit, real sockets on 127.0.0.1).
+- Later: "copy these settings to the other devices" (send `changes` to each, every device checks them itself). It
+  needs the page password of each device and the same kind of device (Send to Send, Basic to Basic of the same
+  platform), so it waits for a decision on how the passwords are entered.
 
 ## Plan
 
@@ -254,6 +272,6 @@ a hash in its build, updated by a script.
 | 3 | Raspberry Pi / Linux: schema of Live Photo Show Basic, structured errors in `config.py`, the new API in `webedit.py`, the form page - **done** (`settings-schema.json`, `settings_schema.py`, `settings-form.html`, `tests/test_settings_schema.py`). The shared conformance cases come with step 4, when a second parser of Live Photo Show Basic joins |
 | 4 | Windows: structured problems in `Config.cs` (`Config.Check`, `Problem`), the schema in C# (`SettingsSchema.cs`, the same code as `settings_schema.py`), the new API and the form page in `WebSettings.cs` (the form and the schema are embedded by `build.ps1`), Restart; Windows texts, its built-in DHCP server (Setup B) and its rules through `overrides` and `platforms` - **done**. The agreement tests of the schema run against each parser: `linux/tests/test_settings_schema.py` (Raspberry Pi, Linux) and `windows/tests/SchemaTests.cs` (Windows) |
 | 5 | Android (Basic): structured problems in `Config.kt` (`Config.check`, `Problem`), the schema in Kotlin (`SettingsSchema.kt`, the same code as `settings_schema.py`), the server of step 2 (`SettingsHttp.kt`, `SettingsApi.kt`, `SettingsServer.kt`) and the form in a WebView (`SettingsActivity.kt`: Export with the Android Save dialog, Import with the file chooser, Back asks before losing changes); on the network only with a page password (new `[Web]` section, port 8081 because 8080 is Live Photo Show Send), shown on the start screen with a Settings QR code. Android texts, the `Hotspot` section and `screen_orientation` through `overrides` and `platforms`; the form and the schema are copied into the app's assets by Gradle - **done**. The agreement tests run against the Kotlin parser too (`app/src/test/kotlin/local/lpsbasic/poc/LogicChecks.kt`, `scripts/run-host-checks.ps1`) |
-| 6 | Discovery and the Devices list (many phones) |
+| 6 | Discovery and the Devices list (many phones): the protocol of section 8 in every edition and in Live Photo Show Send, `/api/devices`, the Devices button of the form - **done**. Copying settings to the other devices comes later |
 
 Each step keeps expert mode and passes the existing checks; the user guides change at the step of their edition.

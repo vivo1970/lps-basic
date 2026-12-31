@@ -186,6 +186,10 @@ to change it:
     device. It is checked at once and its settings are shown in the form, with any errors on their fields (a file
     with problems the form cannot show, such as a misspelt name, opens in expert mode). Nothing changes until Save.
     If the imported file has another page password, the browser asks for that one after saving.
+  - **Devices** lists the Live Photo Show programs found on the same network in a second or two: other Raspberry Pis,
+    Windows PCs and phones with Live Photo Show Basic or Send, each with its name, version and a link to its settings
+    page (each page asks for its own password). A device is listed while its settings page is on the network (in the
+    Android apps: after a page password is set). It uses UDP port 48080 on the local network only.
   - The line under the title shows the **free space** where the photos are stored. Below "Low space warning below"
     (in GB on the page; `[Web] low_space_warning_mb` in the file, default 2048 MB = 2 GB = about 100 - 200 photos;
     0 = off) it turns red and a warning

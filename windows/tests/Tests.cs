@@ -45,6 +45,7 @@ namespace LpsBasic.Tests
             Run("Device name, free space, Export / Import", DeviceAndExportTests);
             Run("Start screen movement", StartMotionTests);
             Run("DHCP leases and packets", DhcpTests);
+            Run("Devices list (discovery)", DiscoveryTests);
             Console.WriteLine();
             Console.WriteLine("{0} checks, {1} failed", checks, failures);
             return failures == 0 ? 0 : 1;

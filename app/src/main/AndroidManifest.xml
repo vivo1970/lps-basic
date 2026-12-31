@@ -11,6 +11,9 @@
          ACCESS_NETWORK_STATE: the phone's own IP addresses for the start screen. Nothing is sent to the internet. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- CHANGE_WIFI_MULTICAST_STATE: the Devices list of the settings page (the other Live Photo Show programs on the
+         local network): while the page is on the network, the Wi-Fi keeps the broadcasts it would drop to save power. -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
 
     <application
         android:label="@string/app_name"

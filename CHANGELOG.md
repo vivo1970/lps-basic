@@ -4,6 +4,13 @@ All notable changes to Live Photo Show Basic are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **Devices** on the settings page (every edition): the Live Photo Show programs on the same network (other
+  Raspberry Pis, Windows PCs, phones with Live Photo Show Basic or Send), each with its name, version and a link to
+  its settings page. A device is listed while its settings page is on the network; each page asks for its own
+  password. UDP port 48080, local network only (`docs/SETTINGS-DESIGN.md`, section 8).
+
 ## [0.3.4] - 2026-12-31
 
 All editions: the settings page is a form on Android, Windows and the Raspberry Pi / Linux.
