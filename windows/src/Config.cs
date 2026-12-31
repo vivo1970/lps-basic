@@ -21,6 +21,33 @@ namespace LpsBasic
     public enum HeicOrientation { Wic, Exif, None }
 
     /// <summary>
+    /// A problem of the settings file (the same fields as linux/lpsbasic/config.py check): Section and Key are null
+    /// when the problem is not about one setting, Line is 0 when it has no line. Code is a short stable word (bool,
+    /// number, range, choice, ipv4, invalid, empty, spaces, length, long, pi-only, not-found, syntax, duplicate,
+    /// unknown) or the id of a rule of settings-schema.json. Message is the text after "[Section] key"; Text the whole
+    /// line, as the screen shows it.
+    /// </summary>
+    public sealed class Problem
+    {
+        public string Section, Key, Code, Message, Text;
+        public readonly string Raw;      // Text without "Line n: "
+        public int Line;
+        public string Level = "error";   // every problem blocks for now
+
+        public Problem(int line, string section, string key, string code, string text)
+        {
+            Line = line;
+            Section = section;
+            Key = key;
+            Code = code;
+            string prefix = "[" + section + "] " + key + " ";
+            Message = section != null && key != null && text.StartsWith(prefix) ? text.Substring(prefix.Length) : text;
+            Raw = text;
+            Text = (line > 0 ? "Line " + line + ": " : "") + text;
+        }
+    }
+
+    /// <summary>
     /// Minimal INI reader: [sections], key = value, full-line comments with ; or #.
     /// Remembers line numbers and reports malformed lines, settings outside a section and repeated settings.
     /// </summary>
@@ -35,7 +62,7 @@ namespace LpsBasic
         private readonly HashSet<string> used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         // every section/key the program asks for, present or not: the list of known names
         private readonly Dictionary<string, List<string>> known = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
-        private readonly List<KeyValuePair<int, string>> problems = new List<KeyValuePair<int, string>>();
+        private readonly List<Problem> problems = new List<Problem>();
         private readonly List<string[]> entries = new List<string[]>();   // section, key, value in file order
         private readonly Dictionary<string, string> renamedKeys = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase); // id -> old name used
 
@@ -67,7 +94,7 @@ namespace LpsBasic
                 {
                     if (line[line.Length - 1] != ']')
                     {
-                        ini.problems.Add(new KeyValuePair<int, string>(no, "'" + line + "' is not a valid section name (expected [Name])."));
+                        ini.problems.Add(new Problem(no, null, null, "syntax", "'" + line + "' is not a valid section name (expected [Name])."));
                         section = "\u0000invalid";
                         continue;
                     }
@@ -75,7 +102,7 @@ namespace LpsBasic
                     string renamed;
                     if (OldSectionNames.TryGetValue(section, out renamed)) section = renamed;
                     if (ini.sectionLines.ContainsKey(section))
-                        ini.problems.Add(new KeyValuePair<int, string>(no, "section [" + section + "] appears again (first on line " +
+                        ini.problems.Add(new Problem(no, section, null, "duplicate", "section [" + section + "] appears again (first on line " +
                             ini.sectionLines[section] + "); keep one."));
                     else
                     {
@@ -87,7 +114,7 @@ namespace LpsBasic
                 int eq = line.IndexOf('=');
                 if (eq <= 0)
                 {
-                    ini.problems.Add(new KeyValuePair<int, string>(no, "'" + Shorten(line) + "' is not a setting (expected name = value)."));
+                    ini.problems.Add(new Problem(no, null, null, "syntax", "'" + Shorten(line) + "' is not a setting (expected name = value)."));
                     continue;
                 }
                 string key = line.Substring(0, eq).Trim();
@@ -98,7 +125,7 @@ namespace LpsBasic
                     value = value.Substring(1, value.Length - 2);
                 if (section == null)
                 {
-                    ini.problems.Add(new KeyValuePair<int, string>(no, "'" + key + "' is before the first [section]."));
+                    ini.problems.Add(new Problem(no, null, key, "syntax", "'" + key + "' is before the first [section]."));
                     continue;
                 }
                 if (section == "\u0000invalid") continue;
@@ -113,7 +140,7 @@ namespace LpsBasic
                 {
                     string first;
                     if (oldKey == null) ini.renamedKeys.TryGetValue(id, out first); else first = oldKey;
-                    ini.problems.Add(new KeyValuePair<int, string>(no, first != null
+                    ini.problems.Add(new Problem(no, section, key, "duplicate", first != null
                         ? "[" + section + "] " + key + " and its old name " + first + " are both set (lines " + ini.keyLines[id] + " and " +
                           no + "); keep only " + key + "."
                         : "[" + section + "] " + key + " appears again (first on line " + ini.keyLines[id] + "); keep one."));
@@ -129,6 +156,19 @@ namespace LpsBasic
         }
 
         private static string Shorten(string s) { return s.Length > 40 ? s.Substring(0, 40) + "..." : s; }
+
+        /// <summary>Sorts by line number, keeping the order of problems on the same line.</summary>
+        public static void StableSort(List<Problem> list)
+        {
+            List<KeyValuePair<int, Problem>> keyed = new List<KeyValuePair<int, Problem>>();
+            for (int i = 0; i < list.Count; i++) keyed.Add(new KeyValuePair<int, Problem>(i, list[i]));
+            keyed.Sort(delegate(KeyValuePair<int, Problem> a, KeyValuePair<int, Problem> b)
+            {
+                int c = a.Value.Line.CompareTo(b.Value.Line);
+                return c != 0 ? c : a.Key.CompareTo(b.Key);
+            });
+            for (int i = 0; i < list.Count; i++) list[i] = keyed[i].Value;
+        }
 
         public string Get(string section, string key)
         {
@@ -161,11 +201,19 @@ namespace LpsBasic
         /// <summary>Structural problems plus unknown sections and settings, each with its line number, in file order.</summary>
         public List<KeyValuePair<int, string>> Problems()
         {
-            List<KeyValuePair<int, string>> result = new List<KeyValuePair<int, string>>(problems);
+            List<KeyValuePair<int, string>> result = new List<KeyValuePair<int, string>>();
+            foreach (Problem p in ProblemDetails()) result.Add(new KeyValuePair<int, string>(p.Line, p.Raw));
+            return result;
+        }
+
+        /// <summary>Problems() with what each one is about (code syntax, duplicate or unknown).</summary>
+        public List<Problem> ProblemDetails()
+        {
+            List<Problem> result = new List<Problem>(problems);
             foreach (KeyValuePair<string, int> s in sectionLines)
             {
                 if (known.ContainsKey(s.Key)) continue;
-                result.Add(new KeyValuePair<int, string>(s.Value, "unknown section [" + sectionNames[s.Key] + "]" +
+                result.Add(new Problem(s.Value, sectionNames[s.Key], null, "unknown", "unknown section [" + sectionNames[s.Key] + "]" +
                     Suggest(sectionNames[s.Key], new List<string>(known.Keys), "[", "]") + "."));
             }
             foreach (KeyValuePair<string, Dictionary<string, string>> s in data)
@@ -176,11 +224,11 @@ namespace LpsBasic
                 {
                     string id = s.Key + "." + k;
                     if (used.Contains(id)) continue;
-                    result.Add(new KeyValuePair<int, string>(keyLines[id], "unknown setting '" + keyNames[id] + "' in [" +
+                    result.Add(new Problem(keyLines[id], sectionNames[s.Key], keyNames[id], "unknown", "unknown setting '" + keyNames[id] + "' in [" +
                         sectionNames[s.Key] + "]" + Suggest(keyNames[id], keys, "", "") + "."));
                 }
             }
-            result.Sort(delegate(KeyValuePair<int, string> a, KeyValuePair<int, string> b) { return a.Key.CompareTo(b.Key); });
+            StableSort(result);
             return result;
         }
 
@@ -283,7 +331,7 @@ namespace LpsBasic
         public string DhcpPoolStart = "";      // "" = .100 of the server's network
         public string DhcpPoolEnd = "";        // "" = .199 of the server's network
         public int DhcpLeaseMinutes = 720;
-        public string DhcpRouter = "self";     // self, none, or an IPv4 address
+        public string DhcpRouter = "none";     // none, self, or an IPv4 address
 
         // [Web] settings page in the browser
         public const int MaxDeviceName = 40;
@@ -328,12 +376,22 @@ namespace LpsBasic
             return Parse(text, errors);
         }
 
-        /// <summary>Parses the text; every problem found is a blocking error, in file order.</summary>
+        /// <summary>Parses the text; every problem found is a blocking error, in file order ("Line n: ...").</summary>
         public static Config Parse(string text, List<string> errors)
+        {
+            List<Problem> problems = new List<Problem>();
+            Config c = Check(text, problems);
+            foreach (Problem e in problems) errors.Add(e.Text);
+            return c;
+        }
+
+        /// <summary>Parses the text; every problem found, in file order, with its setting and code (the settings page
+        /// shows each one next to its setting).</summary>
+        public static Config Check(string text, List<Problem> problems)
         {
             IniFile ini = IniFile.Parse(text);
             Config c = new Config();
-            List<KeyValuePair<int, string>> p = new List<KeyValuePair<int, string>>();
+            List<Problem> p = problems;
 
             // ---- Source
             string folder = (ini.Get("Source", "location") ?? "").Trim();
@@ -346,7 +404,7 @@ namespace LpsBasic
             string ru = ini.Get("Source", "remote_user");
             if (ru != null)
             {
-                if (ru.Trim().IndexOf(' ') >= 0) Add(p, ini, "Source", "remote_user", "must be one word without spaces.");
+                if (ru.Trim().IndexOf(' ') >= 0) Add(p, ini, "Source", "remote_user", "must be one word without spaces.", "spaces");
                 else c.RemoteUser = ru.Trim();
             }
             string rp = ini.Get("Source", "remote_password");
@@ -362,7 +420,7 @@ namespace LpsBasic
                     if (e.Length > 0 && !list.Contains(e)) list.Add(e);
                 }
                 if (list.Count > 0) c.Extensions = list;
-                else Add(p, ini, "Source", "extensions", "is empty (example: jpg, jpeg, heic).");
+                else Add(p, ini, "Source", "extensions", "is empty (example: jpg, jpeg, heic).", "empty");
             }
             c.PollIntervalSeconds = Dbl(ini, "Source", "poll_interval_seconds", c.PollIntervalSeconds, 0.5, 60, p);
             c.ShowExistingAtStart = Bool(ini, "Source", "show_existing_at_start", c.ShowExistingAtStart, p);
@@ -381,7 +439,7 @@ namespace LpsBasic
             {
                 int m;
                 if (int.TryParse(mon.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out m) && m >= 1 && m <= 16) c.Monitor = m;
-                else Add(p, ini, "Display", "monitor", "= '" + mon + "' must be 'primary' or a number 1-16.");
+                else Add(p, ini, "Display", "monitor", "= '" + mon + "' must be 'primary' or a number 1-16.", "invalid");
             }
             c.AlwaysOnTop = Bool(ini, "Display", "always_on_top", c.AlwaysOnTop, p);
             c.HideCursor = Bool(ini, "Display", "hide_cursor", c.HideCursor, p);
@@ -389,7 +447,7 @@ namespace LpsBasic
             if (bg != null)
             {
                 try { c.BackgroundColor = (Color)ColorConverter.ConvertFromString(bg.Trim()); }
-                catch (Exception) { Add(p, ini, "Display", "background_color", "= '" + bg + "' is not a colour (use #RRGGBB, e.g. #000000)."); }
+                catch (Exception) { Add(p, ini, "Display", "background_color", "= '" + bg + "' is not a colour (use #RRGGBB, e.g. #000000).", "invalid"); }
             }
             c.ScreenRotation = Choice(ini, "Display", "screen_rotation", c.ScreenRotation, p,
                 new string[] { "0", "90", "180", "270" }, new int[] { 0, 90, 180, 270 });
@@ -407,7 +465,7 @@ namespace LpsBasic
                 bool plain = true;
                 foreach (char ch in c.DeviceName) if (char.IsControl(ch)) plain = false;
                 if (c.DeviceName.Length > MaxDeviceName || !plain)
-                    Add(p, ini, "Display", "device_name", "must be at most " + MaxDeviceName + " characters (letters, digits, spaces and symbols).");
+                    Add(p, ini, "Display", "device_name", "must be at most " + MaxDeviceName + " characters (letters, digits, spaces and symbols).", "long");
             }
             c.HeicOrientation = Choice(ini, "Display", "heic_orientation", c.HeicOrientation, p,
                 new string[] { "wic", "exif", "none" },
@@ -421,7 +479,7 @@ namespace LpsBasic
             {
                 TransitionType t;
                 if (TryTransition(tr, out t)) c.Transition = t;
-                else Add(p, ini, "Transition", "type", "= '" + tr + "' is not valid (CUT, FADE, SLIDE_LEFT, SLIDE_RIGHT, SLIDE_UP, SLIDE_DOWN, RANDOM).");
+                else Add(p, ini, "Transition", "type", "= '" + tr + "' is not valid (CUT, FADE, SLIDE_LEFT, SLIDE_RIGHT, SLIDE_UP, SLIDE_DOWN, RANDOM).", "choice");
             }
             c.TransitionMs = Int(ini, "Transition", "duration_ms", c.TransitionMs, 0, 10000, p);
             string rs = ini.Get("Transition", "random_set");
@@ -435,10 +493,10 @@ namespace LpsBasic
                     {
                         if (!set.Contains(t)) set.Add(t);
                     }
-                    else Add(p, ini, "Transition", "random_set", "contains '" + part + "' (allowed: CUT, FADE, SLIDE_LEFT, SLIDE_RIGHT, SLIDE_UP, SLIDE_DOWN).");
+                    else Add(p, ini, "Transition", "random_set", "contains '" + part + "' (allowed: CUT, FADE, SLIDE_LEFT, SLIDE_RIGHT, SLIDE_UP, SLIDE_DOWN).", "choice");
                 }
                 if (set.Count > 0) c.RandomSet = set;
-                else if (rs.Trim().Length == 0) Add(p, ini, "Transition", "random_set", "is empty.");
+                else if (rs.Trim().Length == 0) Add(p, ini, "Transition", "random_set", "is empty.", "empty");
             }
 
             // ---- Services
@@ -447,7 +505,7 @@ namespace LpsBasic
             c.BuiltinApWifi = Service(ini, "ap_wifi", p);
             if (c.BuiltinApWifi)
             {
-                Add(p, ini, "Services", "ap_wifi", "= builtin is not available on Windows: use an external Wi-Fi access point (remove the line or write external).");
+                Add(p, ini, "Services", "ap_wifi", "= builtin is not available on Windows: use an external Wi-Fi access point (remove the line or write external).", "pi-only");
                 c.BuiltinApWifi = false;
             }
             c.BuiltinFtpServer = Service(ini, "ftp_server", p);
@@ -466,7 +524,7 @@ namespace LpsBasic
             if (fu != null)
             {
                 if (fu.Trim().Length > 0 && fu.Trim().IndexOf(' ') < 0) c.FtpUser = fu.Trim();
-                else Add(p, ini, "FTP server", "user", "must be one word without spaces.");
+                else Add(p, ini, "FTP server", "user", "must be one word without spaces.", "spaces");
             }
             string fp = ini.Get("FTP server", "password");
             if (fp != null) c.FtpPassword = fp;
@@ -481,7 +539,7 @@ namespace LpsBasic
                     c.FtpPassiveFirst = a;
                     c.FtpPassiveLast = b;
                 }
-                else Add(p, ini, "FTP server", "passive_ports", "= '" + pr + "' must look like 50000-50100 (ports 1024-65535, first <= last).");
+                else Add(p, ini, "FTP server", "passive_ports", "= '" + pr + "' must look like 50000-50100 (ports 1024-65535, first <= last).", "invalid");
             }
             c.FtpMaxConnections = Int(ini, "FTP server", "max_connections", c.FtpMaxConnections, 1, 50, p);
 
@@ -494,7 +552,8 @@ namespace LpsBasic
             {
                 string r = router.Trim().ToLowerInvariant();
                 if (r == "self" || r == "none") c.DhcpRouter = r;
-                else c.DhcpRouter = Address(ini, "DHCP server", "router", "self", p);
+                else if (r.Length == 0) Add(p, ini, "DHCP server", "router", "is empty: write none, self, or the address of the gateway.", "empty");
+                else c.DhcpRouter = Address(ini, "DHCP server", "router", "none", p);
             }
 
             // ---- Web
@@ -508,7 +567,7 @@ namespace LpsBasic
                 bool printable = true;
                 foreach (char ch in wp) if (ch < 32 || ch > 126) printable = false;
                 if (wp.Length > 0 && (wp.Length < 8 || wp.Length > 63 || !printable))
-                    Add(p, ini, "Web", "password", "must be 8 to 63 characters (letters, digits and symbols, no accented letters).");
+                    Add(p, ini, "Web", "password", "must be 8 to 63 characters (letters, digits and symbols, no accented letters).", "length");
             }
 
             // ---- Logging
@@ -519,32 +578,34 @@ namespace LpsBasic
             // ---- combinations that cannot work
             if (!c.BuiltinFtpServer && c.SourceFolder.Length == 0)
                 Add(p, ini, "Source", "location", "is required with ftp_server = external (the folder where the other FTP server stores the photos).",
-                    ini.Line("Services", "ftp_server"));
+                    ini.Line("Services", "ftp_server"), "location-needed");
             if (c.BuiltinFtpServer && c.RemoteSource)
-                Add(p, ini, "Source", "location", "= " + c.SourceFolder + " needs ftp_server = external: the photos are downloaded from that FTP server, the camera does not upload to this PC.");
+                Add(p, ini, "Source", "location", "= " + c.SourceFolder + " needs ftp_server = external: the photos are downloaded from that FTP server, the camera does not upload to this PC.", "remote-needs-external");
+            else if (c.BuiltinFtpServer && c.SourceFolder.Length > 0 && !(c.SourceFolder.StartsWith("\\\\") || (c.SourceFolder.Length >= 3 && c.SourceFolder[1] == ':' && (c.SourceFolder[2] == '\\' || c.SourceFolder[2] == '/'))))
+                Add(p, ini, "Source", "location", "= '" + c.SourceFolder + "': write the full path of the folder, for example D:\\Photos, or leave the setting empty.", "invalid");
+            else if (c.BuiltinFtpServer && c.SourceFolder.Length > 0 && !Directory.Exists(c.SourceFolder))
+                Add(p, ini, "Source", "location", "= '" + c.SourceFolder + "': this folder does not exist on this PC; create it first, or leave the setting empty.", "not-found");
             if (c.BuiltinDhcpServer && c.ServerAddress.Length == 0)
-                Add(p, ini, "Services", "dhcp_server", "= builtin needs [Network] server_address (the fixed address of this PC on the access point's network).");
+                Add(p, ini, "Services", "dhcp_server", "= builtin needs [Network] server_address (the fixed address of this PC on the access point's network).", "dhcp-needs-address");
             if (c.BuiltinFtpServer && c.FtpPort >= c.FtpPassiveFirst && c.FtpPort <= c.FtpPassiveLast)
-                Add(p, ini, "FTP server", "port", "= " + c.FtpPort + " is inside passive_ports " + c.FtpPassiveFirst + "-" + c.FtpPassiveLast + ".");
+                Add(p, ini, "FTP server", "port", "= " + c.FtpPort + " is inside passive_ports " + c.FtpPassiveFirst + "-" + c.FtpPassiveLast + ".", "ftp-port-passive");
             if (c.DhcpPoolStart.Length > 0 && c.DhcpPoolEnd.Length > 0 &&
                 Ip4Compare(c.DhcpPoolStart, c.DhcpPoolEnd) > 0)
-                Add(p, ini, "DHCP server", "pool_start", "= " + c.DhcpPoolStart + " is after pool_end = " + c.DhcpPoolEnd + ".");
+                Add(p, ini, "DHCP server", "pool_start", "= " + c.DhcpPoolStart + " is after pool_end = " + c.DhcpPoolEnd + ".", "pool-order");
             foreach (string k in new string[] { "pool_start", "pool_end" })
             {
                 string v = k == "pool_start" ? c.DhcpPoolStart : c.DhcpPoolEnd;
                 if (v.Length > 0 && v == c.ServerAddress)
-                    Add(p, ini, "DHCP server", k, "= " + v + " is the address of this PC (server_address); choose other addresses.");
+                    Add(p, ini, "DHCP server", k, "= " + v + " is the address of this PC (server_address); choose other addresses.", "pool-is-server");
             }
             // without a password the settings page simply stays off (shown on the start screen): not an error
             if (c.WebEditor && c.BuiltinFtpServer && (c.WebPort == c.FtpPort || (c.WebPort >= c.FtpPassiveFirst && c.WebPort <= c.FtpPassiveLast)))
-                Add(p, ini, "Web", "port", "= " + c.WebPort + " is already used by the FTP server ([FTP server] port / passive_ports).");
+                Add(p, ini, "Web", "port", "= " + c.WebPort + " is already used by the FTP server ([FTP server] port / passive_ports).", "web-port-ftp");
             if (c.StartImage.Length > 0 && !File.Exists(c.StartImage))
-                Add(p, ini, "Display", "start_image", "= '" + c.StartImage + "': file not found.");
+                Add(p, ini, "Display", "start_image", "= '" + c.StartImage + "': file not found.", "not-found");
 
-            p.AddRange(ini.Problems());
-            p.Sort(delegate(KeyValuePair<int, string> a, KeyValuePair<int, string> b) { return a.Key.CompareTo(b.Key); });
-            foreach (KeyValuePair<int, string> e in p)
-                errors.Add((e.Key > 0 ? "Line " + e.Key + ": " : "") + e.Value);
+            p.AddRange(ini.ProblemDetails());
+            IniFile.StableSort(p);
             return c;
         }
 
@@ -577,7 +638,7 @@ namespace LpsBasic
         }
 
         /// <summary>A value as it must be written so that it reads back the same (quotes keep outer spaces).</summary>
-        private static string Quoted(string value)
+        public static string Quoted(string value)
         {
             if (value != value.Trim() || (value.Length >= 2 && value[0] == '"' && value[value.Length - 1] == '"'))
                 return "\"" + value + "\"";
@@ -600,19 +661,19 @@ namespace LpsBasic
         }
 
         /// <summary>location = ftp://host[:port][/path]: another FTP server (for example a NAS) that receives the photos.</summary>
-        private static void ParseRemote(string url, Config c, IniFile ini, List<KeyValuePair<int, string>> p)
+        private static void ParseRemote(string url, Config c, IniFile ini, List<Problem> p)
         {
             Match m = Regex.Match(url, "^([a-z][a-z0-9+.-]*)://([^/]*)(/.*)?$", RegexOptions.IgnoreCase);
             string scheme = m.Groups[1].Value.ToLowerInvariant(), hostPort = m.Groups[2].Value;
             string path = m.Groups[3].Success ? m.Groups[3].Value : "/";
             if (scheme != "ftp")
             {
-                Add(p, ini, "Source", "location", "= '" + url + "': only ftp:// addresses are supported (plain FTP, as used by cameras and NAS FTP services), or a folder of this PC.");
+                Add(p, ini, "Source", "location", "= '" + url + "': only ftp:// addresses are supported (plain FTP, as used by cameras and NAS FTP services), or a folder of this PC.", "invalid");
                 return;
             }
             if (hostPort.IndexOf('@') >= 0)
             {
-                Add(p, ini, "Source", "location", "= '" + url + "': write the user and the password in remote_user and remote_password, not in the address (ftp://192.168.1.10/folder).");
+                Add(p, ini, "Source", "location", "= '" + url + "': write the user and the password in remote_user and remote_password, not in the address (ftp://192.168.1.10/folder).", "invalid");
                 return;
             }
             string host = hostPort;
@@ -624,13 +685,13 @@ namespace LpsBasic
                 string pt = hostPort.Substring(colon + 1);
                 if (!Regex.IsMatch(pt, "^[0-9]{1,5}$") || !int.TryParse(pt, out port) || port < 1 || port > 65535)
                 {
-                    Add(p, ini, "Source", "location", "= '" + url + "': the port after ':' must be a number 1-65535.");
+                    Add(p, ini, "Source", "location", "= '" + url + "': the port after ':' must be a number 1-65535.", "invalid");
                     return;
                 }
             }
             if (!Regex.IsMatch(host, "^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$"))
             {
-                Add(p, ini, "Source", "location", "= '" + url + "': write the FTP server's address, for example ftp://192.168.1.10/photos.");
+                Add(p, ini, "Source", "location", "= '" + url + "': write the FTP server's address, for example ftp://192.168.1.10/photos.", "invalid");
                 return;
             }
             if (Regex.IsMatch(host, "^[0-9.]+$"))
@@ -638,7 +699,7 @@ namespace LpsBasic
                 System.Net.IPAddress ip;
                 if (!Regex.IsMatch(host, "^[0-9]{1,3}(\\.[0-9]{1,3}){3}$") || !System.Net.IPAddress.TryParse(host, out ip))
                 {
-                    Add(p, ini, "Source", "location", "= '" + url + "': '" + host + "' is not a valid IPv4 address.");
+                    Add(p, ini, "Source", "location", "= '" + url + "': '" + host + "' is not a valid IPv4 address.", "invalid");
                     return;
                 }
                 host = ip.ToString();
@@ -657,16 +718,17 @@ namespace LpsBasic
             return 0;
         }
 
-        private static void Add(List<KeyValuePair<int, string>> p, IniFile ini, string section, string key, string text)
+        private static void Add(List<Problem> p, IniFile ini, string section, string key, string text, string code)
         {
-            Add(p, ini, section, key, text, 0);
+            Add(p, ini, section, key, text, 0, code);
         }
 
-        private static void Add(List<KeyValuePair<int, string>> p, IniFile ini, string section, string key, string text, int fallbackLine)
+        /// <summary>A blocking problem of [section] key; code: see Problem.</summary>
+        private static void Add(List<Problem> p, IniFile ini, string section, string key, string text, int fallbackLine, string code)
         {
             int line = ini.Line(section, key);
             if (line == 0) line = fallbackLine;
-            p.Add(new KeyValuePair<int, string>(line, "[" + section + "] " + key + " " + text));
+            p.Add(new Problem(line, section, key, code, "[" + section + "] " + key + " " + text));
         }
 
         public static bool TryTransition(string text, out TransitionType t)
@@ -686,19 +748,19 @@ namespace LpsBasic
             return false;
         }
 
-        private static bool Service(IniFile ini, string key, List<KeyValuePair<int, string>> p)
+        private static bool Service(IniFile ini, string key, List<Problem> p)
         {
             string v = ini.Get("Services", key);
             if (v == null) return false;
             v = v.Trim().ToLowerInvariant();
             if (v == "external" || v == "") return false;
             if (v == "builtin") return true;
-            Add(p, ini, "Services", key, "= '" + v + "' must be 'external' or 'builtin'.");
+            Add(p, ini, "Services", key, "= '" + v + "' must be 'external' or 'builtin'.", "choice");
             return false;
         }
 
         /// <summary>Reads a dotted IPv4 address; "" when empty.</summary>
-        private static string Address(IniFile ini, string section, string key, string def, List<KeyValuePair<int, string>> p)
+        private static string Address(IniFile ini, string section, string key, string def, List<Problem> p)
         {
             string v = ini.Get(section, key);
             if (v == null) return def;
@@ -708,11 +770,11 @@ namespace LpsBasic
             if (System.Net.IPAddress.TryParse(v, out ip) && ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork &&
                 v.Split('.').Length == 4)
                 return ip.ToString();
-            Add(p, ini, section, key, "= '" + v + "' is not an IPv4 address like 192.168.50.1.");
+            Add(p, ini, section, key, "= '" + v + "' is not an IPv4 address like 192.168.50.1.", "ipv4");
             return def;
         }
 
-        private static bool Bool(IniFile ini, string section, string key, bool def, List<KeyValuePair<int, string>> p)
+        private static bool Bool(IniFile ini, string section, string key, bool def, List<Problem> p)
         {
             string v = ini.Get(section, key);
             if (v == null) return def;
@@ -721,55 +783,55 @@ namespace LpsBasic
                 case "true": case "yes": case "on": case "1": return true;
                 case "false": case "no": case "off": case "0": return false;
             }
-            Add(p, ini, section, key, "= '" + v + "' must be true or false.");
+            Add(p, ini, section, key, "= '" + v + "' must be true or false.", "bool");
             return def;
         }
 
-        private static int Int(IniFile ini, string section, string key, int def, int min, int max, List<KeyValuePair<int, string>> p)
+        private static int Int(IniFile ini, string section, string key, int def, int min, int max, List<Problem> p)
         {
             string v = ini.Get(section, key);
             if (v == null) return def;
             int n;
             if (!int.TryParse(v.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out n))
             {
-                Add(p, ini, section, key, "= '" + v + "' is not a whole number.");
+                Add(p, ini, section, key, "= '" + v + "' is not a whole number.", "number");
                 return def;
             }
             if (n < min || n > max)
             {
-                Add(p, ini, section, key, "= " + n + " must be between " + min + " and " + max + ".");
+                Add(p, ini, section, key, "= " + n + " must be between " + min + " and " + max + ".", "range");
                 return Math.Max(min, Math.Min(max, n));
             }
             return n;
         }
 
-        private static double Dbl(IniFile ini, string section, string key, double def, double min, double max, List<KeyValuePair<int, string>> p)
+        private static double Dbl(IniFile ini, string section, string key, double def, double min, double max, List<Problem> p)
         {
             string v = ini.Get(section, key);
             if (v == null) return def;
             double n;
             if (!double.TryParse(v.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out n))
             {
-                Add(p, ini, section, key, "= '" + v + "' is not a number.");
+                Add(p, ini, section, key, "= '" + v + "' is not a number.", "number");
                 return def;
             }
             if (n < min || n > max)
             {
                 Add(p, ini, section, key, "= " + v.Trim() + " must be between " + min.ToString(CultureInfo.InvariantCulture) + " and " +
-                    max.ToString(CultureInfo.InvariantCulture) + ".");
+                    max.ToString(CultureInfo.InvariantCulture) + ".", "range");
                 return Math.Max(min, Math.Min(max, n));
             }
             return n;
         }
 
-        private static T Choice<T>(IniFile ini, string section, string key, T def, List<KeyValuePair<int, string>> p, string[] names, T[] values)
+        private static T Choice<T>(IniFile ini, string section, string key, T def, List<Problem> p, string[] names, T[] values)
         {
             string v = ini.Get(section, key);
             if (v == null) return def;
             string n = v.Trim().ToLowerInvariant();
             for (int i = 0; i < names.Length; i++)
                 if (names[i] == n) return values[i];
-            Add(p, ini, section, key, "= '" + v + "' is not valid (" + string.Join(", ", names) + ").");
+            Add(p, ini, section, key, "= '" + v + "' is not valid (" + string.Join(", ", names) + ").", "choice");
             return def;
         }
     }

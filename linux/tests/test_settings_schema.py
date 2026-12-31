@@ -18,6 +18,9 @@ from lpsbasic import webedit
 from lpsbasic.default_ini import default_ini, set_value
 
 PLATFORMS = ("pi", "linux", "windows")
+# the parser of these platforms is config.py; on Windows it is windows/src/Config.cs, kept in agreement with the same
+# schema by windows/tests/Tests.cs (SchemaAgreement)
+PARSER_PLATFORMS = ("pi", "linux")
 TYPES = {"bool", "int", "number", "choice", "multichoice", "ipv4", "host", "port", "text", "password", "path", "color", "url"}
 # lines of the default file that the form does not show on that platform: settings of the Pi's own Wi-Fi, which only
 # the Raspberry Pi has (on Linux and Windows only "external" is possible)
@@ -144,8 +147,19 @@ class SchemaFormatTest(unittest.TestCase):
         self.assertIsNotNone(S.setting(S.for_platform("windows"), "Display", "always_on_top"))
         self.assertIsNone(S.setting(pi, "Display", "always_on_top"))
         self.assertNotIn("ap-dhcp-together", [r["id"] for r in linux["rules"]])
-        for sch in (pi, linux):
+        for sch in (pi, linux, S.for_platform("windows")):
             self.assertNotIn("platforms", json.dumps(sch))
+            self.assertNotIn("overrides", json.dumps(sch))
+        # Windows: its own built-in DHCP server (Setup B), its own texts
+        win = S.for_platform("windows")
+        self.assertEqual(S.setting(win, "Services", "dhcp_server")[1]["default"], "external")
+        self.assertEqual(S.setting(pi, "Services", "dhcp_server")[1]["default"], "builtin")
+        self.assertIn("DHCP server", names(win))
+        self.assertNotIn("AccessPoint", names(win))
+        self.assertIn("heic", [o["value"] for o in S.setting(win, "Source", "extensions")[1]["options"]])
+        self.assertNotIn("heic", [o["value"] for o in S.setting(pi, "Source", "extensions")[1]["options"]])
+        self.assertIn("Setup B", json.dumps([s for s in win["sections"] if s["name"] == "Services"][0]["notes"]))
+        self.assertIn("dhcp-needs-address", [r["id"] for r in win["rules"]])
 
     def test_hints(self):
         pi = S.for_platform("pi")
@@ -161,7 +175,7 @@ class SchemaFormatTest(unittest.TestCase):
 
 class AgreementTest(unittest.TestCase):
     def test_defaults_of_the_schema_are_the_default_file(self):
-        for platform in PLATFORMS:
+        for platform in PARSER_PLATFORMS:
             schema = S.for_platform(platform)
             text = base(platform)
             values = S.values(text, schema)
@@ -179,7 +193,7 @@ class AgreementTest(unittest.TestCase):
                 self.assertEqual(values[ident], value)
 
     def test_the_parser_knows_every_setting(self):
-        for platform in PLATFORMS:
+        for platform in PARSER_PLATFORMS:
             schema = S.for_platform(platform)
             text = base(platform)
             for sec, x in S.settings(schema):
@@ -213,7 +227,7 @@ class AgreementTest(unittest.TestCase):
             yield "x" * (x["max_len"] + 1)
 
     def test_wrong_values_are_errors_on_their_setting(self):
-        for platform in PLATFORMS:
+        for platform in PARSER_PLATFORMS:
             schema = S.for_platform(platform)
             for sec, x in S.settings(schema):
                 ident = sec + "." + x["key"]
@@ -225,7 +239,7 @@ class AgreementTest(unittest.TestCase):
                     self.assertTrue(found, "%s: %s = %r gives no error on that setting" % (platform, ident, bad))
 
     def test_good_values_are_not_errors(self):
-        for platform in PLATFORMS:
+        for platform in PARSER_PLATFORMS:
             schema = S.for_platform(platform)
             for sec, x in S.settings(schema):
                 ident = sec + "." + x["key"]

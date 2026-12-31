@@ -13,10 +13,10 @@
           "key": "ftp_server", "section": "Services", "type": "choice", "default": "builtin", "level": "basic", "widget": "radio",
           "options": [
             { "value": "builtin", "label": "Builtin - Internal LPS-Basic FTP server" },
-            { "value": "external", "label": "External - FTP server already on the network" }
+            { "value": "external", "label": "External - Another FTP server" }
           ],
           "label": "Photo storage FTP server",
-          "help": "Builtin: the camera sends the photos to this device.\nExternal: the camera sends them to another FTP server, for example a NAS; the newest photo is taken from there."
+          "help": "Builtin: the camera sends the photos to this device.\nExternal: the camera sends them to another FTP server: on the network (for example a NAS) or another FTP program on this device.\nThe newest photo is taken from there."
         },
         {
           "key": "location", "type": "text", "default": "", "level": "basic", "allow_empty": true, "widget": "ftp_location", "mode_field": "Services.ftp_server",
@@ -25,12 +25,16 @@
           "label": "Photo folder",
           "help": "Builtin: the folder where the received photos are stored (empty = Pictures/LPS-Basic). External FTP server of another program on this device: its folder (required). Another device that receives the photos, such as a NAS: ftp:// with its address and folder; the newest photo is downloaded from there.",
           "parts": {
-            "builtin": { "label": "Folder for the photos on this device (could be empty)", "help": "" },
+            "builtin": { "label": "Folder path for the photos on this device (could be empty)", "help": "The folder must already exist." },
+            "network": { "label": "FTP server on the network (for example a NAS)" },
             "host": { "label": "External FTP Server name / IP Address", "placeholder": "for example 192.168.1.10 or nas.local" },
-            "folder": { "label": "Folder path (could be empty)", "placeholder": "for example photos/camera1" },
-            "local": { "label": "Folder of the FTP server on this device", "help": "The folder where another FTP program on this device stores the photos." }
+            "folder": { "label": "FTP folder (could be empty)", "placeholder": "for example photos/camera1" },
+            "local": { "choice": "Folder of an FTP program", "label": "Folder of the other FTP program", "placeholder": "Photos folder path",
+                       "help": "The full path of the folder where the other FTP program stores the received photos." }
           },
-          "examples": ["", "/srv/ftp/photos", "ftp://192.168.1.10/photos"]
+          "examples": ["", "/srv/ftp/photos", "ftp://192.168.1.10/photos"],
+          "overrides": { "windows": { "examples": ["", "D:\\FTP\\photos", "ftp://192.168.1.10/photos"],
+            "help": "Builtin: the folder where the received photos are stored (empty = Pictures\\LPS-Basic). External FTP server of another program on this PC: its folder, for example D:\\FTP\\photos or \\\\NAS\\photos (required). Another device that receives the photos, such as a NAS: ftp:// with its address and folder; the newest photo is downloaded from there." } }
         },
         {
           "key": "remote_user", "type": "text", "default": "", "level": "basic", "allow_empty": true,
@@ -54,7 +58,10 @@
           "key": "extensions", "type": "multichoice", "default": "jpg, jpeg", "level": "advanced", "min_count": 1,
           "options": [ { "value": "jpg", "label": "jpg" }, { "value": "jpeg", "label": "jpeg" } ],
           "label": "File types",
-          "help": "The types of the photos shown. JPEG only in this version: set the camera to JPEG."
+          "help": "The types of the photos shown. JPEG only in this version: set the camera to JPEG.",
+          "overrides": { "windows": {
+            "options": [ { "value": "jpg", "label": "jpg" }, { "value": "jpeg", "label": "jpeg" }, { "value": "heic", "label": "heic" }, { "value": "heif", "label": "heif" }, { "value": "hif", "label": "hif" } ],
+            "help": "The types of the photos shown.\nheic, heif and hif (HEIC/HEIF photos) need the HEIF Image Extensions of Windows." } }
         },
         {
           "key": "poll_interval_seconds", "type": "number", "min": 0.5, "max": 60, "unit": "seconds", "default": "2", "level": "advanced",
@@ -88,7 +95,8 @@
           "empty_means": "the host name of this device",
           "label": "Name of this device",
           "help": "To tell several devices apart: shown on the start screen and on this page.",
-          "examples": ["Hall projector", "Stage left"]
+          "examples": ["Hall projector", "Stage left"],
+          "overrides": { "windows": { "empty_means": "the name of this PC" } }
         },
         {
           "key": "fullscreen", "type": "bool", "default": "true", "level": "basic",
@@ -122,7 +130,8 @@
             { "value": "180", "label": "180 degrees" }, { "value": "270", "label": "270 degrees clockwise" }
           ],
           "label": "Turn the whole picture",
-          "help": "For a screen or projector that is physically turned."
+          "help": "For a screen or projector that is physically turned.",
+          "overrides": { "windows": { "help": "For a screen or projector that is physically turned, when Windows is not set to turn the display.\nIf Windows already turns the display, leave 0." } }
         },
         {
           "key": "match_screen_orientation", "type": "bool", "default": "false", "level": "basic",
@@ -143,7 +152,8 @@
           "pattern_help": "primary, or the number of the screen from 1 to 16",
           "label": "Screen",
           "help": "Note: some systems list the screens starting from 0; there the secondary screen is number 1.",
-          "examples": ["primary", "2"]
+          "examples": ["primary", "2"],
+          "overrides": { "windows": { "help": "Screen numbers in Windows order: 1 = the first screen, 2 = the second." } }
         },
         {
           "key": "background_color", "type": "color", "default": "#000000", "level": "advanced",
@@ -171,7 +181,8 @@
           "empty_means": "the text start screen",
           "label": "Start picture",
           "help": "A picture (jpg, png) shown until the first photo arrives: its full path on this device.",
-          "examples": ["", "/home/lps/Pictures/welcome.jpg"]
+          "examples": ["", "/home/lps/Pictures/welcome.jpg"],
+          "overrides": { "windows": { "examples": ["", "C:\\Users\\Public\\Pictures\\welcome.jpg"] } }
         },
         {
           "key": "show_status_text", "type": "bool", "default": "true", "level": "advanced",
@@ -226,6 +237,14 @@
       "name": "Services",
       "label": "Network services",
       "help": "Who provides the network for the cameras: Live Photo Show Basic itself (built-in) or another device (external).",
+      "overrides": { "windows": {
+        "help": "Who provides the network for the cameras: Live Photo Show Basic itself (built-in) or another device (external). The Wi-Fi is always made by another device: a router or an access point.",
+        "notes": [
+          { "when": { "field": "Services.dhcp_server", "is": "external" },
+            "text": "Setup A: a Wi-Fi router makes the network and gives the addresses. Connect this PC to the router, preferably with a cable.\nThe router may give this PC another address after a restart: reserve its address in the router." },
+          { "when": { "field": "Services.dhcp_server", "is": "builtin" },
+            "text": "Setup B: an access point with its own DHCP server off, connected to this PC with a cable; this PC gives the addresses.\nIt needs a fixed address of this PC (Address of this device, below): setup-network.ps1 sets it.\nThis PC gives no addresses where a router already gives them: never use this setup on a network with a router." }
+        ] } },
       "notes": [
         { "when": { "all": [ { "field": "Services.ap_wifi", "is": "builtin" }, { "field": "Services.dhcp_server", "is": "builtin" } ] },
           "text": "Setup: the Pi makes the Wi-Fi network for the cameras and gives the addresses. No router needed." },
@@ -245,19 +264,26 @@
           "help": "Built-in: the Pi makes the Wi-Fi network the cameras join (see Wi-Fi network for the cameras below).\nExternal: another device makes it, for example a more powerful access point."
         },
         {
-          "key": "dhcp_server", "type": "choice", "default": "builtin", "level": "basic", "platforms": ["pi"],
+          "key": "dhcp_server", "type": "choice", "default": "builtin", "level": "basic", "platforms": ["pi", "windows"],
           "options": [
             { "value": "builtin", "label": "Built-in: the Pi gives the addresses" },
             { "value": "external", "label": "External: a router gives the addresses" }
           ],
           "label": "Addresses for the cameras (DHCP)",
-          "help": "Built-in: the Pi gives the addresses to the cameras and phones.\nWith an external access point: connect it to the Ethernet port of the Pi and switch off its own DHCP server. The Pi does not give addresses where a router already gives them.\nExternal: a router gives the addresses (only with an external Wi-Fi)."
+          "help": "Built-in: the Pi gives the addresses to the cameras and phones.\nWith an external access point: connect it to the Ethernet port of the Pi and switch off its own DHCP server. The Pi does not give addresses where a router already gives them.\nExternal: a router gives the addresses (only with an external Wi-Fi).",
+          "overrides": { "windows": { "default": "external",
+            "options": [
+              { "value": "external", "label": "External: the router gives the addresses" },
+              { "value": "builtin", "label": "Built-in: this PC gives the addresses" }
+            ],
+            "help": "External: the router (or another device) gives the addresses to the cameras and to this PC.\nBuilt-in: only on a network without any other DHCP server, for example an access point with its own DHCP server off. It needs a fixed address of this PC (Address of this device)." } }
         },
         {
           "key": "startup_timeout_seconds", "type": "int", "min": 0, "max": 3600, "unit": "seconds", "default": "60", "level": "advanced",
           "slider": [0, 300], "slider_step": 5,
           "label": "Report start problems after",
-          "help": "If a needed service or the photo folder is still not working after this time, before the first photo, the start screen lists the problems. 0 = never."
+          "help": "If a needed service or the photo folder is still not working after this time, before the first photo, the start screen lists the problems. 0 = never.",
+          "overrides": { "windows": { "help": "If a needed service or the photo folder is still not working after this time, before the first photo, a window lists the problems. 0 = never." } }
         }
       ]
     },
@@ -418,7 +444,9 @@
           "empty_means": "Pi's own Wi-Fi or addresses: 192.168.50.1; otherwise every network (the start screen shows the addresses)",
           "label": "Address of this device",
           "help": "The FTP server address for the camera.",
-          "examples": ["192.168.50.1"]
+          "examples": ["192.168.50.1"],
+          "overrides": { "windows": { "empty_means": "every network of this PC (the start screen shows the addresses)",
+            "help": "The FTP server address for the camera.\nRequired when this PC gives the addresses: a fixed address set on its network adapter (setup-network.ps1 sets 192.168.50.1)." } }
         }
       ]
     },
@@ -467,7 +495,8 @@
       "name": "DHCP server",
       "label": "Addresses for the cameras (DHCP server)",
       "help": "The addresses the Pi gives to the cameras and phones: on its own Wi-Fi network, or through its Ethernet port to an external access point.",
-      "platforms": ["pi"],
+      "overrides": { "windows": { "help": "The addresses this PC gives to the cameras and phones, on the network of the access point connected to it." } },
+      "platforms": ["pi", "windows"],
       "settings": [
         {
           "key": "pool_start", "type": "ipv4", "default": "", "level": "advanced", "allow_empty": true,
@@ -515,13 +544,15 @@
         {
           "key": "editor", "type": "bool", "default": "true", "level": "advanced",
           "label": "Settings page on",
-          "help": "Off: this page stops after Save; the settings can then be changed only in the file (on the SD card, or over SSH)."
+          "help": "Off: this page stops after Save; the settings can then be changed only in the file (on the SD card, or over SSH).",
+          "overrides": { "windows": { "help": "Off: this page stops after Save; the settings can then be changed only in the file lps-basic.ini on this PC." } }
         },
         {
           "key": "password", "type": "password", "default": "", "level": "advanced", "allow_empty": true, "min_len": 8, "max_len": 63,
           "empty_means": "the Wi-Fi password of the Pi",
           "label": "Page password",
           "help": "Asked by the browser (any user name), 8 to 63 characters. After a change the browser asks for the new one.",
+          "overrides": { "windows": { "empty_means": "this page is off" } },
           "active_when": { "field": "Web.editor", "is": "true" }
         },
         {
@@ -600,7 +631,7 @@
       "id": "location-needed", "level": "error",
       "fields": ["Source.location", "Services.ftp_server"],
       "message": "[Source] location is required with ftp_server = external.",
-      "form_message": "With an external FTP server write its name or IP address."
+      "form_message": "With another FTP server write its name or IP address, or the folder of the FTP program on this device."
     },
     {
       "id": "remote-needs-external", "level": "error",
@@ -609,7 +640,7 @@
       "form_message": "An FTP server on the network receives the photos: set the photo storage FTP server to External."
     },
     {
-      "id": "dhcp-needs-address", "level": "error", "platforms": ["pi"],
+      "id": "dhcp-needs-address", "level": "error", "platforms": ["pi", "windows"],
       "fields": ["Services.dhcp_server", "Network.server_address"],
       "message": "dhcp_server = builtin needs [Network] server_address.",
       "form_message": "The built-in address server needs the address of this device."
@@ -627,13 +658,13 @@
       "form_message": "The FTP port cannot be one of the passive ports."
     },
     {
-      "id": "pool-order", "level": "error", "platforms": ["pi"],
+      "id": "pool-order", "level": "error", "platforms": ["pi", "windows"],
       "fields": ["DHCP server.pool_start", "DHCP server.pool_end"],
       "message": "pool_start is after pool_end.",
       "form_message": "The first address is after the last one."
     },
     {
-      "id": "pool-is-server", "level": "error", "platforms": ["pi"],
+      "id": "pool-is-server", "level": "error", "platforms": ["pi", "windows"],
       "fields": ["DHCP server.pool_start", "DHCP server.pool_end", "Network.server_address"],
       "message": "an address of the pool is the address of this device.",
       "form_message": "The addresses given to the devices cannot include the address of this device."
@@ -645,7 +676,7 @@
       "form_message": "The addresses given must be in the network of this device (the same first three numbers)."
     },
     {
-      "id": "web-port-ftp", "level": "error", "platforms": ["pi"],
+      "id": "web-port-ftp", "level": "error", "platforms": ["pi", "windows"],
       "fields": ["Web.port", "FTP server.port", "FTP server.passive_ports"],
       "message": "the page port is used by the FTP server.",
       "form_message": "The page port is already used by the FTP server (its port or passive ports)."

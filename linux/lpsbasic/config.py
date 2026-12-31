@@ -407,6 +407,12 @@ def check(text, platform):
     if c.builtin_ftp_server and c.remote_source:
         ck.add("Source", "location", "= %s needs ftp_server = external: the photos are downloaded from that FTP server, "
                                    "the camera does not upload to this device." % c.source_folder, code="remote-needs-external")
+    elif c.builtin_ftp_server and c.source_folder and not (c.source_folder.startswith("/") or os.path.isabs(c.source_folder)):
+        ck.add("Source", "location", "= '%s': write the full path of the folder, for example /home/pi/Pictures/photos, "
+                                   "or leave the setting empty." % c.source_folder, code="invalid")
+    elif c.builtin_ftp_server and c.source_folder and not os.path.isdir(c.source_folder):
+        ck.add("Source", "location", "= '%s': this folder does not exist on this device; create it first, or leave the "
+                                   "setting empty." % c.source_folder, code="not-found")
     if c.builtin_dhcp_server and not c.server_address:
         ck.add("Services", "dhcp_server", "= builtin needs [Network] server_address.", code="dhcp-needs-address")
     if c.builtin_ftp_server and c.ftp_passive_first <= c.ftp_port <= c.ftp_passive_last:

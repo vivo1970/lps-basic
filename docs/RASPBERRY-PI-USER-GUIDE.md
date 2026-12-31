@@ -146,9 +146,12 @@ to change it:
     boxes, a number with a slider, a colour picker for the background, a password with **Show**. The settings used
     less often are folded under **More settings**. A setting that is not used with the other choices is grey and
     cannot be changed, with the reason ("Used only when ...").
-  - **Photo storage FTP server** first: **Builtin** (the camera sends the photos to the Pi) or **External** (an FTP
-    server already on the network, such as a NAS: write its name or IP address, the folder, the user and the
-    password).
+  - **Photo storage FTP server** first: **Builtin** (the camera sends the photos to the Pi; the folder must already
+    exist, empty = Pictures/LPS-Basic) or **External - Another FTP server**, with two choices:
+    - **FTP server on the network**, such as a NAS: write its name or IP address, the **FTP folder** (for
+      `ftp://192.168.1.10/photos`: `192.168.1.10` and `photos`), the user and the password;
+    - **Folder of an FTP program on the Raspberry Pi** (or on this computer): write the folder where it stores the
+      photos.
   - **Checked while you type**, with the same rules as the program. A wrong value is shown in red under its field,
     with what you can write ("Write a port number from 1 to 65535"). Two settings that cannot go together are shown
     on both, with one explanation (for example: the page port is one of the ports of the FTP server).

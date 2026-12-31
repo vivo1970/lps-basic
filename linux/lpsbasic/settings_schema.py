@@ -29,8 +29,14 @@ def _here(item, platform):
     return platform in item.get("platforms", [platform])
 
 
+def _resolve(item, platform):
+    """The attributes of one platform written over the common ones ("overrides": {"windows": {...}})."""
+    item.update(item.pop("overrides", {}).get(platform, {}))
+
+
 def for_platform(platform):
-    """The schema of one platform: settings and rules of other platforms removed, "defaults" resolved to "default"."""
+    """The schema of one platform: settings and rules of other platforms removed, "defaults" resolved to "default",
+    the "overrides" of that platform applied (texts, options and defaults that differ, for example on Windows)."""
     key = "platform:" + platform
     if key not in _cache:
         full = copy.deepcopy(load())
@@ -38,10 +44,12 @@ def for_platform(platform):
         for sec in full["sections"]:
             if not _here(sec, platform):
                 continue
+            _resolve(sec, platform)
             settings = []
             for x in sec["settings"]:
                 if not _here(x, platform):
                     continue
+                _resolve(x, platform)
                 if platform in x.get("defaults", {}):
                     x["default"] = x["defaults"][platform]
                 x.pop("defaults", None)

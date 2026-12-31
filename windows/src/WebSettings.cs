@@ -11,11 +11,13 @@ using System.Threading;
 namespace LpsBasic
 {
     /// <summary>
-    /// Settings page in the browser of a phone or computer on the same network (same page and rules as
-    /// linux/lpsbasic/webedit.py): shows lps-basic.ini in a text editor, checks it with Config.Parse and never saves a
-    /// file with errors. Password: [Web] password (HTTP Basic authentication, any user name). "Save & Restart" starts
-    /// the program again, so that it uses the new settings and shows the start screen. "Delete photos" deletes the
-    /// photos stored by the program (Photos.cs) after a confirmation in the page.
+    /// Settings page in the browser of a phone or computer on the same network (the same form, schema and API as
+    /// linux/lpsbasic/webedit.py; docs/SETTINGS-DESIGN.md): the form settings-form.html builds itself from the schema
+    /// (SettingsSchema), every value is checked while typing with Config.Check, a file with errors is never saved.
+    /// Expert mode shows the whole lps-basic.ini, checked the same way. Password: [Web] password (HTTP Basic
+    /// authentication, any user name). Save writes the file and starts the program again (start screen, new
+    /// settings); Restart starts it again without changes. "Delete photos" deletes the photos stored by the program
+    /// (Photos.cs) after a confirmation in the page.
     /// If [Web] port is used by another program, the next free port is used (Port tells which).
     /// </summary>
     public sealed class WebSettings
@@ -210,7 +212,10 @@ namespace LpsBasic
                 case 401: return "Unauthorized";
                 case 403: return "Forbidden";
                 case 404: return "Not Found";
+                case 409: return "Conflict";
+                case 413: return "Payload Too Large";
                 case 422: return "Unprocessable Entity";
+                case 500: return "Internal Server Error";
                 case 503: return "Service Unavailable";
                 default: return "Error";
             }
@@ -220,6 +225,66 @@ namespace LpsBasic
         {
             Send(ns, code, "application/json; charset=utf-8", Utf8.GetBytes(json), null, "no-store");
         }
+
+        private static void Json(NetworkStream ns, int code, object obj)
+        {
+            Json(ns, code, SettingsSchema.Json().Serialize(obj));
+        }
+
+        private static Dictionary<string, object> Obj(params object[] kv)
+        {
+            Dictionary<string, object> d = new Dictionary<string, object>();
+            for (int i = 0; i + 1 < kv.Length; i += 2) d[(string)kv[i]] = kv[i + 1];
+            return d;
+        }
+
+        private static Dictionary<string, object> Merge(Dictionary<string, object> a, Dictionary<string, object> b)
+        {
+            foreach (KeyValuePair<string, object> kv in b) a[kv.Key] = kv.Value;
+            return a;
+        }
+
+        /// <summary>The settings file as it is on disk ("" when it cannot be read).</summary>
+        private string ReadText()
+        {
+            try
+            {
+                string text = File.ReadAllText(configPath, Encoding.UTF8);
+                return text.Length > 0 && text[0] == '﻿' ? text.Substring(1) : text;
+            }
+            catch (Exception) { return ""; }
+        }
+
+        private static Dictionary<string, object> Schema() { return SettingsSchema.ForPlatform(SettingsSchema.Platform); }
+
+        /// <summary>{revision, values, errors, warnings} of the file on disk (or of text).</summary>
+        private Dictionary<string, object> Values(string text)
+        {
+            if (text == null) text = ReadText();
+            return Merge(Obj("revision", SettingsSchema.Revision(text), "values", SettingsSchema.Values(text, Schema())), SettingsSchema.Check(text));
+        }
+
+        private static string Normal(string text)
+        {
+            return text.Replace("\r\n", "\n").Replace("\r", "\n").TrimEnd('\n');
+        }
+
+        /// <summary>/api/info: which device this is, and what the page offers here.</summary>
+        public Dictionary<string, object> Info()
+        {
+            return Obj(
+                "product", "lps-basic", "name", AppInfo.Name, "version", AppInfo.Version, "platform", SettingsSchema.Platform,
+                "device_name", cfg.EffectiveDeviceName, "path", configPath,
+                "logo", "/logo.png", "website", AppInfo.Website, "contact", AppInfo.Contact,
+                "features", new List<object> { "export", "import", "photos", "space", "restart" },
+                "restart_note", "Live Photo Show Basic starts again with the saved settings: the screen shows the start screen until the next photo arrives.",
+                "here", "on this PC",
+                "saved_note", "Saved. Live Photo Show Basic starts again with the new settings in a few seconds (start screen on the screen).",
+                "defaults_note", "The page password is kept.",
+                "wifi_adapters", null);
+        }
+
+        private readonly object saveLock = new object();
 
         private void Handle(NetworkStream ns, Request r, string from)
         {
@@ -234,96 +299,216 @@ namespace LpsBasic
             }
             if (!Authorized(ns, r, from)) return;
 
-            if (r.Method == "GET" && (r.Path == "/" || r.Path == "/index.html"))
+            if (r.Method == "GET") HandleGet(ns, r);
+            else if (r.Method == "POST") HandlePost(ns, r, from);
+            else Json(ns, 404, "{\"error\":\"not found\"}");
+        }
+
+        private void HandleGet(NetworkStream ns, Request r)
+        {
+            if (r.Path == "/" || r.Path == "/index.html")
             {
                 Dictionary<string, string> csp = new Dictionary<string, string>();
-                csp["Content-Security-Policy"] = "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'";
-                Send(ns, 200, "text/html; charset=utf-8", Utf8.GetBytes(Page()), csp, "no-store");
+                csp["Content-Security-Policy"] = "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; " +
+                                                 "img-src 'self' data:; frame-ancestors 'none'";
+                byte[] page = Resource("LpsBasic.settings-form.html") ?? Utf8.GetBytes("<h1>Page missing</h1>");
+                Send(ns, 200, "text/html; charset=utf-8", page, csp, "no-store");
             }
-            else if (r.Method == "GET" && r.Path == "/api/settings")
+            else if (r.Path == "/api/info") Json(ns, 200, Info());
+            else if (r.Path == "/api/schema") Json(ns, 200, Schema());
+            else if (r.Path == "/api/values") Json(ns, 200, Values(null));
+            else if (r.Path == "/api/text")
+            {
+                string text = ReadText();
+                Json(ns, 200, Obj("text", text, "revision", SettingsSchema.Revision(text)));
+            }
+            else if (r.Path == "/api/settings")
             {
                 string text;
                 List<string> errors = new List<string>();
                 try { text = File.ReadAllText(configPath, Encoding.UTF8); Config.Parse(text, errors); }
                 catch (Exception ex) { text = ""; errors.Add("The file cannot be read: " + ex.Message); }
-                Json(ns, 200, "{\"text\":" + Js(text) + ",\"errors\":" + Js(errors) + ",\"path\":" + Js(configPath) + "}");
+                Json(ns, 200, Obj("text", text, "errors", errors, "path", configPath));
             }
-            else if (r.Method == "GET" && r.Path == "/api/defaults")
-                Json(ns, 200, "{\"text\":" + Js(Defaults()) + "}");
-            else if (r.Method == "GET" && r.Path == "/api/photos")
+            else if (r.Path == "/api/defaults")
+            {
+                string text = Defaults();
+                Json(ns, 200, Obj("text", text, "values", SettingsSchema.Values(text, Schema())));
+            }
+            else if (r.Path == "/api/photos")
             {
                 Photos.Result p = Photos.Count(cfg, RemoteCache);
-                Json(ns, 200, "{\"folders\":" + Js(p.Folders) + ",\"count\":" + p.Count + ",\"bytes\":" + p.Bytes + ",\"note\":" + Js(p.Note) + "}");
+                Json(ns, 200, Obj("folders", p.Folders, "count", p.Count, "bytes", p.Bytes, "note", p.Note));
             }
-            else if (r.Method == "GET" && r.Path == "/api/space")
+            else if (r.Path == "/api/space")
             {
                 Photos.Space s = Photos.FreeSpace(cfg, RemoteCache);
-                Json(ns, 200, "{\"folder\":" + Js(s.Folder) + ",\"free\":" + s.Free + ",\"total\":" + s.Total +
-                    ",\"warn\":" + (cfg.LowSpaceWarningMb * 1048576L) + ",\"error\":" + Js(s.Error) + "}");
+                Json(ns, 200, Obj("folder", s.Folder, "free", s.Free, "total", s.Total, "warn", cfg.LowSpaceWarningMb * 1048576L, "error", s.Error));
             }
-            else if (r.Method == "GET" && r.Path == "/api/download")
+            else if (r.Path == "/api/download")
             {
                 byte[] data;
                 try { data = File.ReadAllBytes(configPath); }
-                catch (Exception ex) { Json(ns, 500, "{\"error\":" + Js("cannot read the settings file: " + ex.Message) + "}"); return; }
+                catch (Exception ex) { Json(ns, 500, Obj("error", "cannot read the settings file: " + ex.Message)); return; }
                 Dictionary<string, string> extra = new Dictionary<string, string>();
                 extra["Content-Disposition"] = "attachment; filename=\"" + ExportFileName(cfg.EffectiveDeviceName, DateTime.Now) + "\"";
                 Send(ns, 200, "application/octet-stream", data, extra, "no-store");
             }
-            else if (r.Method == "GET" && r.Path == "/api/exports")
+            else if (r.Path == "/api/exports")
             {
-                StringBuilder sb = new StringBuilder("{\"folder\":" + Js(ExportFolder(configPath)) + ",\"files\":[");
-                bool first = true;
+                List<object> files = new List<object>();
                 foreach (FileInfo f in Exports(configPath))
-                {
-                    if (!first) sb.Append(',');
-                    first = false;
-                    sb.Append("{\"name\":").Append(Js(f.Name)).Append(",\"size\":").Append(f.Length)
-                      .Append(",\"time\":").Append(Js(f.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss"))).Append('}');
-                }
-                Json(ns, 200, sb.Append("]}").ToString());
+                    files.Add(Obj("name", f.Name, "size", f.Length, "time", f.LastWriteTime.ToString("yyyy-MM-dd HH:mm:ss")));
+                Json(ns, 200, Obj("folder", ExportFolder(configPath), "files", files));
             }
-            else if (r.Method == "GET" && r.Path.StartsWith("/api/exports/"))
+            else if (r.Path.StartsWith("/api/exports/"))
             {
                 string text = ReadExport(configPath, Uri.UnescapeDataString(r.Path.Substring("/api/exports/".Length)));
-                if (text == null) { Json(ns, 404, "{\"error\":\"no such copy\"}"); return; }
-                Json(ns, 200, "{\"text\":" + Js(text) + "}");
+                if (text == null) { Json(ns, 404, Obj("error", "no such copy")); return; }
+                Json(ns, 200, Obj("text", text));
             }
-            else if (r.Method == "POST" && (r.Path == "/api/check" || r.Path == "/api/save" || r.Path == "/api/delete-photos" || r.Path == "/api/export"))
+            else Json(ns, 404, Obj("error", "not found"));
+        }
+
+        /// <summary>Every POST needs the header of the page: another web site open in the same browser cannot send it
+        /// (protection against cross-site requests).</summary>
+        private static bool PageHeader(NetworkStream ns, Request r)
+        {
+            string v;
+            if ((r.Headers.TryGetValue("X-Requested-With", out v) && v == "lps-basic") || (r.Headers.TryGetValue("X-LPS", out v) && v == "1")) return true;
+            Json(ns, 403, Obj("error", "Refused: not sent by the settings page."));
+            return false;
+        }
+
+        /// <summary>The JSON object of a POST, or null (an answer was sent).</summary>
+        private static Dictionary<string, object> Body(NetworkStream ns, Request r)
+        {
+            try
             {
-                string xr;
-                if (!r.Headers.TryGetValue("X-Requested-With", out xr) || xr != "lps-basic") { Json(ns, 403, "{\"error\":\"missing request header\"}"); return; }
-                if (r.Path == "/api/export")
-                {
-                    string name;
-                    try { name = ExportCopy(configPath, cfg.EffectiveDeviceName, DateTime.Now); }
-                    catch (Exception ex) { Json(ns, 500, "{\"error\":" + Js("cannot save the copy: " + ex.Message) + "}"); return; }
-                    Log.Info("Settings page: copy of the settings saved as {0}, asked from {1}", name, from);
-                    Json(ns, 200, "{\"name\":" + Js(name) + ",\"folder\":" + Js(ExportFolder(configPath)) + "}");
-                    return;
-                }
-                if (r.Path == "/api/delete-photos")
-                {
-                    Photos.Result p = Photos.Delete(cfg, RemoteCache);
-                    Log.Info("Settings page: {0} photo(s) deleted ({1}) in {2}, asked from {3}; {4} could not be deleted",
-                        p.Count, Photos.SizeText(p.Bytes), string.Join(", ", p.Folders.ToArray()), from, p.Failed);
-                    Json(ns, 200, "{\"folders\":" + Js(p.Folders) + ",\"deleted\":" + p.Count + ",\"bytes\":" + p.Bytes +
-                        ",\"failed\":" + p.Failed + ",\"note\":" + Js(p.Note) + "}");
-                    return;
-                }
-                string text = BodyText(r.Body);
-                if (text == null) { Json(ns, 400, "{\"error\":\"bad request\"}"); return; }
-                List<string> errors = new List<string>();
-                Config.Parse(text, errors);
-                if (r.Path == "/api/check") { Json(ns, 200, "{\"errors\":" + Js(errors) + "}"); return; }
-                if (errors.Count > 0) { Json(ns, 422, "{\"errors\":" + Js(errors) + "}"); return; }
-                try { Save(configPath, text); }
-                catch (Exception ex) { Json(ns, 500, "{\"error\":" + Js("cannot save: " + ex.Message) + "}"); return; }
-                Log.Info("Settings saved from {0}: starting again.", from);
-                Json(ns, 200, "{\"ok\":true}");
-                restart();
+                string s = new UTF8Encoding(false, true).GetString(r.Body);
+                Dictionary<string, object> d = SettingsSchema.Json().DeserializeObject(s) as Dictionary<string, object>;
+                if (d != null) return d;
             }
-            else Json(ns, 404, "{\"error\":\"not found\"}");
+            catch (Exception) { }
+            Json(ns, 400, Obj("error", "bad request"));
+            return null;
+        }
+
+        private void HandlePost(NetworkStream ns, Request r, string from)
+        {
+            bool settings = r.Path == "/api/validate" || r.Path == "/api/save" || r.Path == "/api/save-text" || r.Path == "/api/check";
+            bool action = r.Path == "/api/restart" || r.Path == "/api/export" || r.Path == "/api/delete-photos";
+            if (!settings && !action) { Json(ns, 404, Obj("error", "not found")); return; }
+            if (!PageHeader(ns, r)) return;
+            if (settings)
+            {
+                Dictionary<string, object> body = Body(ns, r);
+                if (body == null) return;
+                if (body.ContainsKey("changes") && (r.Path == "/api/validate" || r.Path == "/api/save")) { Form(ns, r, body, from); return; }
+                object t;
+                if (!body.TryGetValue("text", out t) || !(t is string)) { Json(ns, 400, Obj("error", "bad request")); return; }
+                WholeText(ns, r, (string)t, body, from);
+                return;
+            }
+            if (r.Path == "/api/restart")
+            {
+                // Restart: the program starts again with the saved settings (start screen)
+                Log.Info("Settings page: restart asked from {0}.", from);
+                Json(ns, 200, Obj("ok", true));
+                restart();
+                return;
+            }
+            if (r.Path == "/api/export")
+            {
+                string name;
+                try { lock (saveLock) name = ExportCopy(configPath, cfg.EffectiveDeviceName, DateTime.Now); }
+                catch (Exception ex) { Json(ns, 500, Obj("error", "cannot save the copy: " + ex.Message)); return; }
+                Log.Info("Settings page: copy of the settings saved as {0}, asked from {1}", name, from);
+                Json(ns, 200, Obj("name", name, "folder", ExportFolder(configPath)));
+                return;
+            }
+            Photos.Result p = Photos.Delete(cfg, RemoteCache);
+            Log.Info("Settings page: {0} photo(s) deleted ({1}) in {2}, asked from {3}; {4} could not be deleted",
+                p.Count, Photos.SizeText(p.Bytes), string.Join(", ", p.Folders.ToArray()), from, p.Failed);
+            Json(ns, 200, Obj("folders", p.Folders, "deleted", p.Count, "bytes", p.Bytes, "failed", p.Failed, "note", p.Note));
+        }
+
+        /// <summary>/api/validate and /api/save: the changes of the form written into the current file and checked.</summary>
+        private void Form(NetworkStream ns, Request r, Dictionary<string, object> body, string from)
+        {
+            string current = ReadText(), text;
+            try { text = SettingsSchema.Apply(current, body["changes"], Schema()); }
+            catch (SettingsSchema.ChangeError ex) { Json(ns, 400, Obj("error", ex.Message)); return; }
+            Dictionary<string, object> rep = SettingsSchema.Check(text);
+            if (r.Path == "/api/validate") { Json(ns, 200, rep); return; }
+            bool changed;
+            lock (saveLock)
+            {
+                string onDisk = ReadText();
+                object rev;
+                if (!body.TryGetValue("revision", out rev) || !(rev is string) || (string)rev != SettingsSchema.Revision(onDisk))
+                {
+                    Dictionary<string, object> out409 = Values(onDisk);
+                    out409["message"] = "The settings were changed meanwhile (on another phone or computer, or in the file): " +
+                                        "they are shown again. Make your changes again, then Save.";
+                    Json(ns, 409, out409);
+                    return;
+                }
+                if (((List<object>)rep["errors"]).Count > 0) { Json(ns, 422, rep); return; }
+                changed = Normal(text) != Normal(onDisk);
+                if (changed)
+                {
+                    try { Save(configPath, text); }
+                    catch (Exception ex) { Json(ns, 500, Obj("error", "cannot save: " + ex.Message)); return; }
+                }
+            }
+            List<string> names = new List<string>(SettingsSchema.Dict(body["changes"]).Keys);
+            names.Sort(StringComparer.Ordinal);
+            if (changed) Log.Info("Settings saved from {0} (form: {1}): starting again.", from, string.Join(", ", names.ToArray()));
+            Dictionary<string, object> answer = Values(null);
+            if (!changed) answer["unchanged"] = true;
+            Json(ns, 200, answer);
+            if (changed) restart();
+        }
+
+        /// <summary>Expert mode: /api/check, /api/save-text (and /api/save with a text) of the whole file. A revision,
+        /// when given, must be the one of the file on disk. A text without changes is not written (no restart).</summary>
+        private void WholeText(NetworkStream ns, Request r, string text, Dictionary<string, object> body, string from)
+        {
+            Dictionary<string, object> rep = SettingsSchema.Check(text);
+            if (r.Path == "/api/check")
+            {
+                // with the values of the file: Import shows a file in the form when the form can show its problems
+                rep["values"] = SettingsSchema.Values(text, Schema());
+                Json(ns, 200, rep);
+                return;
+            }
+            string saved;
+            lock (saveLock)
+            {
+                string onDisk = ReadText();
+                object rev;
+                if (body.TryGetValue("revision", out rev) && (!(rev is string) || (string)rev != SettingsSchema.Revision(onDisk)))
+                {
+                    Json(ns, 409, Obj("message", "The settings file was changed meanwhile (on another phone or computer, or in the file): it is " +
+                                                 "shown again. Make your changes again, then Save.",
+                                      "revision", SettingsSchema.Revision(onDisk), "text", onDisk));
+                    return;
+                }
+                if (((List<object>)rep["errors"]).Count > 0) { Json(ns, 422, rep); return; }
+                if (Normal(text) == Normal(onDisk))
+                {
+                    // nothing changed: not written (a write would start the program again)
+                    Json(ns, 200, Merge(Obj("ok", true, "unchanged", true, "revision", SettingsSchema.Revision(onDisk)), rep));
+                    return;
+                }
+                try { Save(configPath, text); }
+                catch (Exception ex) { Json(ns, 500, Obj("error", "cannot save: " + ex.Message)); return; }
+                saved = ReadText();
+            }
+            Log.Info("Settings saved from {0} (whole file): starting again.", from);
+            Json(ns, 200, Merge(Obj("ok", true, "revision", SettingsSchema.Revision(saved)), rep));
+            restart();
         }
 
         private bool Authorized(NetworkStream ns, Request r, string from)
@@ -489,16 +674,6 @@ namespace LpsBasic
             return sb.ToString();
         }
 
-        private string Page()
-        {
-            byte[] data = Resource("LpsBasic.settings.html");
-            string page = data == null ? "<h1>Page missing</h1>" : Utf8.GetString(data);
-            return page.Replace("{{TITLE}}", Html(AppInfo.Name + " " + AppInfo.Version)).Replace("{{PATH}}", Html(configPath))
-                .Replace("{{KEPT}}", "The page password is kept.").Replace("{{SAVE_NOTE}}", "")
-                .Replace("{{WEBSITE}}", Html(AppInfo.Website)).Replace("{{CONTACT}}", Html(AppInfo.Contact))
-                .Replace("{{DEVICE}}", Html(cfg.EffectiveDeviceName)).Replace("{{HERE}}", "on this PC");
-        }
-
         private static byte[] Resource(string name)
         {
             using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream(name))
@@ -511,11 +686,6 @@ namespace LpsBasic
         }
 
         // ------------------------------------------------------------------ small JSON and HTML helpers
-
-        private static string Html(string s)
-        {
-            return s.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\"", "&quot;");
-        }
 
         public static string Js(string s)
         {
@@ -538,71 +708,5 @@ namespace LpsBasic
             return sb.Append('"').ToString();
         }
 
-        private static string Js(List<string> list)
-        {
-            List<string> parts = new List<string>();
-            foreach (string s in list) parts.Add(Js(s));
-            return "[" + string.Join(",", parts.ToArray()) + "]";
-        }
-
-        /// <summary>The "text" string of the JSON body {"text": "..."} sent by the page, or null.</summary>
-        public static string BodyText(byte[] body)
-        {
-            string s;
-            try { s = new UTF8Encoding(false, true).GetString(body); }
-            catch (ArgumentException) { return null; }
-            int i = 0;
-            Func<bool> ws = delegate { while (i < s.Length && char.IsWhiteSpace(s[i])) i++; return i < s.Length; };
-            if (!ws() || s[i++] != '{') return null;
-            string result = null;
-            while (true)
-            {
-                if (!ws()) return null;
-                if (s[i] == '}') return result;
-                string key = ReadString(s, ref i);
-                if (key == null || !ws() || s[i++] != ':' || !ws()) return null;
-                string value = ReadString(s, ref i);
-                if (value == null) return null;
-                if (key == "text") result = value;
-                if (!ws()) return null;
-                if (s[i] == ',') { i++; continue; }
-                if (s[i] == '}') return result;
-                return null;
-            }
-        }
-
-        private static string ReadString(string s, ref int i)
-        {
-            if (i >= s.Length || s[i] != '"') return null;
-            i++;
-            StringBuilder sb = new StringBuilder();
-            while (i < s.Length)
-            {
-                char ch = s[i++];
-                if (ch == '"') return sb.ToString();
-                if (ch != '\\') { sb.Append(ch); continue; }
-                if (i >= s.Length) return null;
-                char e = s[i++];
-                switch (e)
-                {
-                    case '"': sb.Append('"'); break;
-                    case '\\': sb.Append('\\'); break;
-                    case '/': sb.Append('/'); break;
-                    case 'b': sb.Append('\b'); break;
-                    case 'f': sb.Append('\f'); break;
-                    case 'n': sb.Append('\n'); break;
-                    case 'r': sb.Append('\r'); break;
-                    case 't': sb.Append('\t'); break;
-                    case 'u':
-                        int code;
-                        if (i + 4 > s.Length || !int.TryParse(s.Substring(i, 4), System.Globalization.NumberStyles.HexNumber, null, out code)) return null;
-                        sb.Append((char)code);
-                        i += 4;
-                        break;
-                    default: return null;
-                }
-            }
-            return null;
-        }
     }
 }

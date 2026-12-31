@@ -347,16 +347,34 @@ function colour(s, v, set) {
   return el("div", {}, input, el("div", { class: "cp" }, sv, swatch, hue));
 }
 
-// [Source] location with the choice of the FTP server: the folder of this device (built-in FTP server), or the
-// name / IP address and the folder of the external FTP server (ftp://name/folder in the file)
-const kept = {};      // the value of the other choice, kept while switching
+// [Source] location with the choice of the FTP server: the folder of this device (built-in FTP server); with an
+// external one, two choices: an FTP server on the network (name / IP address and FTP folder, ftp://name/folder in
+// the file) or the folder of another FTP program on this device
+const kept = {};      // the values of the other choices, kept while switching (local, remote, localFtp, localView)
+const isFtp = x => /^ftp:\/\//i.test((x || "").trim());
+const localFtpView = v => v.trim() ? !isFtp(v) : !!kept.localView;
 function ftpLocation(s, v, set) {
   const P = s.parts, external = (values[s.mode_field] || "").trim().toLowerCase() === "external";
+  const here = info.here || "on this device";
   const part = (label, input, help) => [el("label", { class: "part", for: input.id }, label), help ? el("div", { class: "help" }, lines(help)) : null, input];
   if (!external) return el("div", {}, ...part(P.builtin.label, textInput(s, v, set, { id: "f-" + s.id }), P.builtin.help));
-  if (v.trim() && !/^ftp:\/\//i.test(v.trim())) {          // the folder of another FTP program on this device
-    const other = el("button", { type: "button", onclick: () => { kept.local = values[s.id]; set(""); rerender(s.id); } }, "Use an FTP server on the network instead");
-    return el("div", {}, ...part(P.local.label, textInput(s, v, set, { id: "f-" + s.id }), P.local.help), el("div", { style: "margin-top:6px" }, other));
+  const local = localFtpView(v);
+  const choose = toLocal => {
+    if (toLocal === local) return;
+    const now = values[s.id] || "";
+    if (toLocal) kept.remote = now; else kept.localFtp = now;
+    kept.localView = toLocal;
+    set((toLocal ? kept.localFtp : kept.remote) || ""); rerender(s.id);
+  };
+  const box = el("div", { class: "radios", role: "radiogroup", style: "margin-bottom:10px" });
+  for (const [label, isLocal] of [[P.network.label, false], [P.local.choice + " " + here, true]]) {
+    const r = el("input", { type: "radio", name: "r-" + s.id + "-where", onchange: () => choose(isLocal) });
+    r.checked = isLocal === local;
+    box.append(el("label", {}, r, el("span", {}, label)));
+  }
+  if (local) {
+    const input = textInput(s, v, set, { id: "f-" + s.id, placeholder: P.local.placeholder + " " + here });
+    return el("div", {}, box, ...part(P.local.label, input, P.local.help));
   }
   const m = /^ftp:\/\/([^/]*)\/?(.*)$/i.exec(v.trim()) || [null, "", ""];
   const host = textInput(s, m[1], () => compose(), { id: "f-" + s.id, placeholder: P.host.placeholder, autocomplete: "off" });
@@ -365,20 +383,21 @@ function ftpLocation(s, v, set) {
     const h = host.value.trim().replace(/^ftp:\/\//i, "").replace(/\/+$/, ""), f = folder.value.trim().replace(/^\/+/, "");
     set(h || f ? "ftp://" + h + (f ? "/" + f : "") : "");
   }
-  return el("div", {}, ...part(P.host.label, host), ...part(P.folder.label, folder));
+  return el("div", {}, box, ...part(P.host.label, host), ...part(P.folder.label, folder));
 }
 // the choice of the FTP server changed: the location of that choice (kept, or the loaded one, or empty)
 function modeChanged(s) {
   for (const t of settings().filter(x => x.mode_field === s.id)) {
-    const v = values[t.id] || "", remote = /^ftp:\/\//i.test(v.trim());
+    const v = values[t.id] || "", l = loaded[t.id] || "";
+    const loadedExternal = (loaded[s.id] || "").trim().toLowerCase() === "external";
     if ((values[s.id] || "").toLowerCase() === "external") {
-      if (!remote) kept.local = v;
-      const l = loaded[t.id] || "";
-      values[t.id] = kept.remote !== undefined ? kept.remote : /^ftp:\/\//i.test(l.trim()) ? l : "";
+      if (!isFtp(v)) kept.local = v;                       // the folder of the built-in FTP server
+      const fromFile = loadedExternal && localFtpView(l) === !!kept.localView ? l : "";
+      if (kept.localView) values[t.id] = kept.localFtp !== undefined ? kept.localFtp : fromFile;
+      else values[t.id] = kept.remote !== undefined ? kept.remote : isFtp(l) ? l : "";
     } else {
-      if (remote || v === "") kept.remote = v;
-      const l = loaded[t.id] || "";
-      values[t.id] = kept.local !== undefined ? kept.local : /^ftp:\/\//i.test(l.trim()) ? "" : l;
+      if (localFtpView(v)) kept.localFtp = v; else kept.remote = v;
+      values[t.id] = kept.local !== undefined ? kept.local : loadedExternal ? "" : l;
     }
     rerender(t.id);
   }

@@ -96,7 +96,8 @@ One JSON file per product (`settings-schema.json`), embedded in each program. It
 | `url` | `schemes` | text field |
 
 **Common attributes:** `default` (or `defaults` per platform: `{"pi": ..., "windows": ...}`), `platforms` (where the
-setting exists), `level` (`basic` or `advanced`: advanced settings are folded), `label`, `help`, `examples`, `unit`,
+setting exists), `overrides` (attributes that differ on one platform, written over the common ones:
+`{"windows": {"help": ..., "options": [...], "default": ...}}`; also on a section, for example its `notes`), `level` (`basic` or `advanced`: advanced settings are folded), `label`, `help`, `examples`, `unit`,
 `applies` (`now`, `restart`: what happens after Save), `active_when` (see below). Texts may contain line breaks
 (`\n`); the form also starts a new line after every sentence (a full stop followed by a capital, a digit or a
 bracket), so that each explanation reads one sentence per line.
@@ -196,7 +197,7 @@ Kept as today: `/api/download`, `/api/export`, `/api/exports`, `/api/photos`, `/
 
 ### 6. One form page
 
-A single page (`settings.html` with its script), shared by all editions and generated from `/api/schema`:
+A single page (`settings-form.html` with its script), shared by all editions and generated from `/api/schema`:
 
 - sections; the `advanced` settings folded under "More settings";
 - the control of each type, with the explanation and the examples below it;
@@ -251,7 +252,7 @@ a hash in its build, updated by a script.
 | 1 | Schema format, structured errors, agreement tests - **Live Photo Show Send** (2 sections, 9 settings) |
 | 2 | Kotlin HTTP server and API in Live Photo Show Send; the form page; WebView in the app; network access with password; address and QR code on the main screen |
 | 3 | Raspberry Pi / Linux: schema of Live Photo Show Basic, structured errors in `config.py`, the new API in `webedit.py`, the form page - **done** (`settings-schema.json`, `settings_schema.py`, `settings-form.html`, `tests/test_settings_schema.py`). The shared conformance cases come with step 4, when a second parser of Live Photo Show Basic joins |
-| 4 | Windows: the same in `Config.cs` and `WebSettings.cs` |
+| 4 | Windows: structured problems in `Config.cs` (`Config.Check`, `Problem`), the schema in C# (`SettingsSchema.cs`, the same code as `settings_schema.py`), the new API and the form page in `WebSettings.cs` (the form and the schema are embedded by `build.ps1`), Restart; Windows texts, its built-in DHCP server (Setup B) and its rules through `overrides` and `platforms` - **done**. The agreement tests of the schema run against each parser: `linux/tests/test_settings_schema.py` (Raspberry Pi, Linux) and `windows/tests/SchemaTests.cs` (Windows) |
 | 5 | Android (Basic): the server of step 2, the form in the app and on the network |
 | 6 | Discovery and the Devices list (many phones) |
 

@@ -135,6 +135,20 @@ class ValuesTest(unittest.TestCase):
         finally:
             os.remove(name)
 
+    def test_builtin_folder_must_exist(self):
+        _, errors = check(MIN + "[Source]\nlocation = /no/such/folder\n")
+        self.assertEqual(len(errors), 1)
+        self.assertIn("location = '/no/such/folder': this folder does not exist on this device", errors[0])
+        with tempfile.TemporaryDirectory() as d:
+            _, errors = check(MIN + "[Source]\nlocation = %s\n" % d)
+            self.assertEqual(errors, [])
+        _, errors = check(MIN + "[Source]\nlocation = x\n")
+        self.assertEqual(len(errors), 1)
+        self.assertIn("location = 'x': write the full path of the folder", errors[0])
+        # the folder of another FTP program may appear later (a share, a USB disk): not checked
+        _, errors = check("[Services]\nftp_server = external\n[Source]\nlocation = /no/such/folder\n")
+        self.assertEqual(errors, [])
+
 
 class PlatformTest(unittest.TestCase):
     def test_heic_is_refused(self):

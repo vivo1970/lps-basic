@@ -10,12 +10,14 @@ if (!(Test-Path $csc)) { throw "csc.exe not found: $csc" }
 $wpf = "$fw\WPF"
 $refs = @(
     "$wpf\PresentationCore.dll", "$wpf\PresentationFramework.dll", "$wpf\WindowsBase.dll",
-    "$fw\System.Xaml.dll", "$fw\System.Windows.Forms.dll", "$fw\System.Drawing.dll"
+    "$fw\System.Xaml.dll", "$fw\System.Windows.Forms.dll", "$fw\System.Drawing.dll", "$fw\System.Web.Extensions.dll"
 ) | ForEach-Object { "/r:$_" }
 $src = @(Get-ChildItem "$root\src\*.cs" | ForEach-Object { $_.FullName })
-# the settings page in the browser is the same as on the Raspberry Pi (one copy, in linux\lpsbasic)
+# the settings page in the browser is the same as on the Raspberry Pi (one copy of the form and of the schema, in
+# linux\lpsbasic)
 $web = "$root\..\linux\lpsbasic"
-$res = @("/resource:$root\lps-basic.default.ini,LpsBasic.default.ini", "/resource:$web\settings.html,LpsBasic.settings.html",
+$res = @("/resource:$root\lps-basic.default.ini,LpsBasic.default.ini",
+         "/resource:$web\settings-form.html,LpsBasic.settings-form.html", "/resource:$web\settings-schema.json,LpsBasic.settings-schema.json",
          "/resource:$web\favicon.ico,LpsBasic.favicon.ico", "/resource:$web\icon-180.png,LpsBasic.icon-180.png",
          "/resource:$web\logo.png,LpsBasic.logo.png")
 $dist = "$root\dist"

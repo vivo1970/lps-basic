@@ -217,15 +217,39 @@ already have a DHCP server.
 The settings can also be changed from a phone, tablet or another computer on the same network: scan the QR code of
 the start screen, or open the address shown there (for example `http://192.168.1.20`). The browser asks for a user
 name and a password: any user name, and the password shown on the start screen (`[Web] password`, created at the
-first start; change it there if you like). The page shows the whole `lps-basic.ini`:
+first start; change it there if you like). On the PC itself, open `http://localhost` (or with the port shown on the
+start screen). The page is a **form**, the same as on the Raspberry Pi:
 
-- **Check** lists the errors with their line numbers; tap an error to jump to its line.
-- **Save & Restart** checks the file first: a file with errors is **never saved**. After saving, Live Photo Show
-  Basic starts again with the new settings and shows the start screen (the previous file is kept as
-  `lps-basic.ini.previous`). Pressed without changes, it simply restarts the program.
-- **Defaults** loads the default settings into the editor (the page password is kept); nothing changes until
-  Save & Restart.
-- **Undo changes** throws away what you typed and shows the saved file again.
+- Every setting has a short explanation and the right field: a switch, a choice of buttons or a list, check boxes, a
+  number with a slider, a colour picker for the background, a password with **Show**. The settings used less often
+  are folded under **More settings**. A setting that is not used with the other choices is grey and cannot be
+  changed, with the reason ("Used only when ...").
+- **Photo storage FTP server** first: **Builtin** (the camera sends the photos to this PC; the folder must already
+  exist, empty = Pictures\LPS-Basic) or **External - Another FTP server**, with two choices:
+  - **FTP server on the network**, such as a NAS: write its name or IP address, the **FTP folder** (for
+    `ftp://192.168.1.10/photos`: `192.168.1.10` and `photos`), the user and the password;
+  - **Folder of an FTP program on this PC** (another program, or a shared folder): write the folder where it stores
+    the photos (for example `D:\FTP\photos` or `\\NAS\photos`).
+- **Network services** shows which setup the settings describe: Setup A (the router gives the addresses) or Setup B
+  (this PC gives the addresses, with an access point whose own DHCP server is off; the **Addresses for the cameras
+  (DHCP server)** card has its settings). See [Setup A](#setup-a---wi-fi-router-with-dhcp-default) and
+  [Setup B](#setup-b---access-point-without-dhcp-built-in-dhcp).
+- **Checked while you type**, with the same rules as the program. A wrong value is shown in red under its field,
+  with what you can write ("Write a port number from 1 to 65535"). Two settings that cannot go together are shown on
+  both, with one explanation (for example: the built-in DHCP server needs the address of this PC). All the problems
+  are also listed at the top. **Save** stays off until every error is corrected: a wrong setting is **never saved**.
+- **Save** saves only what you changed (the comments of the file stay). Live Photo Show Basic then starts again with
+  the new settings and shows the start screen (the previous file is kept as `lps-basic.ini.previous`). Without
+  changes nothing is saved and the program does not restart. If someone else saved the settings meanwhile (another
+  phone or computer), the page says so and shows the new settings, instead of overwriting them.
+- **Undo** throws away what you changed and shows the saved settings again.
+- **Defaults** loads the default settings (the page password is kept). Nothing changes until you press Save.
+- **Expert mode** shows the whole file, with the explanations as comments, as in earlier versions. **Check** lists
+  the errors with their line numbers (tap one to jump to its line); **Save** saves only a file without errors.
+  **Form** goes back to the form.
+- **Restart** (bottom right) starts Live Photo Show Basic again with the saved settings, after a confirmation: useful
+  if something seems stuck. The screen shows the start screen until the next photo arrives. Changes not saved yet
+  are not used.
 - **Delete photos** deletes the photos stored by Live Photo Show Basic, to free space: it shows how many photos and
   how much space, and asks for confirmation. Only the program's own folders are touched: the folder of the built-in
   FTP server (`[Source] location`, empty = `Pictures\LPS-Basic`) or, with `location = ftp://...`, the cache of the
@@ -233,17 +257,20 @@ first start; change it there if you like). The page shows the whole `lps-basic.i
   `extensions`), also in sub-folders; other files are kept. With `ftp_server = external` and a folder of another FTP
   program, nothing is deleted. Deleted photos cannot be recovered (they do not go to the Recycle Bin); the photo on
   the screen stays until the next one arrives.
-- **Export** saves a copy of the saved settings file: **Download to this phone or computer** (the browser's
-  downloads, for example `lps-basic-Studio-PC-20261228-113000.ini`), or **Save a copy on** the device, in the folder
-  `lps-basic-exports` next to `lps-basic.ini` (the newest 20 copies are kept). The file holds the passwords of the
-  settings: keep it safe.
-- **Import** loads a settings file into the editor: one chosen on this phone or computer, or one of the copies saved
-  on the device. It is checked at once; nothing changes until Save & Restart. If the imported file has another
-  `[Web] password`, the browser asks for that one after saving.
-- The bar under the title shows the **free space** where the photos are stored. Below `[Web] low_space_warning_mb`
-  (default 2048 = 2 GB, about 100 - 200 photos; 0 = off) it turns red and a warning appears over the page, with a
+- **Export** saves the saved settings to a text file: **Save to this phone or computer** suggests the name
+  `LPS-Basic_Settings_20261231_153000.ini` (date and time) and, where the browser allows it (Chrome or Edge on a
+  computer, also on this PC), asks where to save it; otherwise the file goes to the browser's downloads. **Save a
+  copy on** the device puts it in the folder `lps-basic-exports` next to `lps-basic.ini` (the newest 20 copies are
+  kept). The file holds the passwords of the settings: keep it safe.
+- **Import** reads a settings file: one chosen on this phone or computer, or one of the copies saved on the device.
+  It is checked at once and its settings are shown in the form, with any errors on their fields (a file with
+  problems the form cannot show, such as a misspelt name, opens in expert mode). Nothing changes until Save. If the
+  imported file has another `[Web] password`, the browser asks for that one after saving.
+- The line under the title shows the **free space** where the photos are stored. Below "Low space warning below"
+  (in GB on the page; `[Web] low_space_warning_mb` in the file, default 2048 MB = 2 GB, about 100 - 200 photos; 0 = off) it turns red and a warning appears over the page, with a
   shortcut to Delete photos. The warning is shown only on this page, never on the display that the guests see.
-- The title shows `[Display] device_name` (empty = the name of the PC / of the Pi), to tell several devices apart.
+- The title shows the name of the device (`[Display] device_name`, empty = the name of the PC) and the version, to
+  tell several devices apart.
 
 The page uses port 80; if another program uses it (for example IIS), the next free port is used and the start
 screen shows the address with that port. `[Web] editor = false` switches the page off. If the PC has several

@@ -11,7 +11,7 @@ using System.Windows.Media.Imaging;
 
 namespace LpsBasic.Tests
 {
-    public static class TestMain
+    public static partial class TestMain
     {
         private static int checks, failures;
 
@@ -38,6 +38,7 @@ namespace LpsBasic.Tests
             Run("FTP connection limit", FtpLimitTests);
             Run("Photos from another FTP server", RemoteSourceTests);
             Run("QR code", QrTests);
+            Run("Settings schema and parser agree", SchemaTests);
             Run("Settings page in the browser", WebTests);
             Run("Settings file upgrade", UpgradeTests);
             Run("Settings file location", ConfigPathTests);
@@ -796,6 +797,14 @@ namespace LpsBasic.Tests
             Check(Has(e, "is the address of this PC"), "DHCP pool containing the server address");
             e = Errors(ok + "[Display]\nstart_image = C:\\does\\not\\exist.png\n");
             Check(Has(e, "file not found"), "missing start image");
+            e = Errors(ok + "[Source]\nlocation = C:\\does\\not\\exist\n");
+            Check(e.Count == 1 && Has(e, "this folder does not exist on this PC"), "missing folder of the built-in FTP server");
+            e = Errors(ok + "[Source]\nlocation = " + Path.GetTempPath() + "\n");
+            Check(e.Count == 0, "existing folder of the built-in FTP server accepted");
+            e = Errors(ok + "[Source]\nlocation = x\n");
+            Check(e.Count == 1 && Has(e, "write the full path of the folder"), "relative folder of the built-in FTP server refused");
+            e = Errors("[Services]\nftp_server = external\n[Source]\nlocation = C:\\does\\not\\exist\n");
+            Check(e.Count == 0, "folder of another FTP program not checked (it may appear later)");
             e = Errors(ok + "startup_timeout_seconds = 5\n");
             Check(Has(e, "between 0 and 3600") == false && e.Count == 0, "startup timeout 5 s accepted");
 
@@ -938,8 +947,6 @@ namespace LpsBasic.Tests
             string pw = WebSettings.NewPassword();
             Check(pw.Length == 10 && Config.Parse(Config.SetValue(WebSettings.DefaultText(), "Web", "password", pw), e = new List<string>()).WebPassword == pw && e.Count == 0,
                 "first start: default file with a generated page password");
-            Check(WebSettings.BodyText(Encoding.UTF8.GetBytes("{\"text\": \"a\\n\\\"b\\u00e8\"}")) == "a\n\"b\u00e8", "JSON body read");
-            Check(WebSettings.BodyText(Encoding.UTF8.GetBytes("{\"text\": 5}")) == null, "bad JSON body refused");
 
             string dir = Path.Combine(Path.GetTempPath(), "lps-web-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);
@@ -966,17 +973,44 @@ namespace LpsBasic.Tests
                 string text;
                 Check(Http(port, "GET", "/", null, null, false, out text) == 401, "page needs the password");
                 Check(Http(port, "GET", "/", "wrong-pass", null, false, out text) == 401, "wrong password refused");
-                Check(Http(port, "GET", "/", "secret123", null, false, out text) == 200 && text.Contains(">Save &amp; Restart</button>") && text.Contains("id=\"delete\"") && text.Contains("<a href=\"https://www.andreavivoda.com/\"") && text.Contains(">info@andreavivoda.com</a>") && !text.Contains("id=\"restart\"") && !text.Contains("{{"), "page served");
+                Check(Http(port, "GET", "/", "secret123", null, false, out text) == 200 && text.Contains("/api/schema") && text.Contains("id=\"expert\"") && !text.Contains("{{"), "form page served");
                 Check(Http(port, "GET", "/favicon.ico", null, null, false, out text) == 200, "icon without password");
                 Check(Http(port, "GET", "/logo.png", null, null, false, out text) == 200 && text.Contains("PNG"), "logo of the page header without password");
+                Check(Http(port, "GET", "/api/info", "secret123", null, false, out text) == 200 && text.Contains("\"platform\":\"windows\"") && text.Contains("\"restart\"") &&
+                    text.Contains("\"website\":\"https://www.andreavivoda.com/\"") && text.Contains("\"here\":\"on this PC\""), "info: " + text);
+                Check(Http(port, "GET", "/api/schema", "secret123", null, false, out text) == 200 && text.Contains("\"platform\":\"windows\"") && text.Contains("\"dhcp_server\"") &&
+                    !text.Contains("\"AccessPoint\"") && !text.Contains("\"overrides\"") && !text.Contains("\"platforms\""), "schema of Windows");
                 Check(Http(port, "GET", "/api/settings", "secret123", null, false, out text) == 200 && text.Contains("ftp_server = builtin"), "settings loaded");
-                Check(Http(port, "POST", "/api/check", "secret123", "{\"text\":\"[Display]\\ntipe = 1\\n\"}", true, out text) == 200 && text.Contains("unknown setting"), "check lists errors");
-                Check(Http(port, "POST", "/api/save", "secret123", "{\"text\":\"[Display]\\ntipe = 1\\n\"}", true, out text) == 422 && File.ReadAllText(path) == good, "file with errors not saved");
-                Check(Http(port, "POST", "/api/save", "secret123", "{\"text\":\"[Services]\\nftp_server = builtin\\n[Web]\\npassword = secret123\\n[FTP server]\\nport = 2121\\n\"}", false, out text) == 403, "save needs the page's header");
-                Check(Http(port, "POST", "/api/save", "secret123", "{\"text\":\"[Services]\\nftp_server = builtin\\n[Web]\\npassword = secret123\\n[FTP server]\\nport = 2121\\n\"}", true, out text) == 200 &&
-                    File.ReadAllText(path).Contains("port = 2121\r\n") && File.Exists(path + ".previous") && Soon(() => restarts == 1), "saved (CRLF, previous kept), program restarts");
-                Check(Http(port, "GET", "/api/defaults", "secret123", null, false, out text) == 200 && text.Contains("password = secret123"), "defaults keep the page password");
-                Check(Http(port, "POST", "/api/restart", "secret123", null, true, out text) == 404 && restarts == 1, "no Restart any more (Save & Restart)");
+                Check(Http(port, "GET", "/api/values", "secret123", null, false, out text) == 200 && text.Contains("\"Services.ftp_server\":\"builtin\"") &&
+                    text.Contains("\"Transition.duration_ms\":\"800\"") && text.Contains("\"errors\":[]"), "values with the defaults of missing lines");
+                string revision = System.Text.RegularExpressions.Regex.Match(text, "\"revision\":\"([0-9a-f]{24})\"").Groups[1].Value;
+                Check(revision == SettingsSchema.Revision(good), "revision of the file");
+                Check(Http(port, "POST", "/api/validate", "secret123", "{\"changes\":{\"FTP server.port\":\"0\"}}", true, out text) == 200 &&
+                    text.Contains("\"field\":\"FTP server.port\"") && text.Contains("\"code\":\"range\"") && text.Contains("Write a port number"), "validate: problem on its field with a hint: " + text);
+                Check(Http(port, "POST", "/api/validate", "secret123", "{\"changes\":{\"FTP server.nonsense\":\"1\"}}", true, out text) == 400, "unknown setting refused");
+                Check(Http(port, "POST", "/api/validate", "secret123", "{\"changes\":{\"FTP server.user\":\"a\\nb\"}}", true, out text) == 400, "value on two lines refused");
+                Check(Http(port, "POST", "/api/validate", "secret123", "{\"changes\": [1", true, out text) == 400, "bad JSON refused");
+                Check(Http(port, "POST", "/api/save", "secret123", "{\"revision\":\"" + revision + "\",\"changes\":{\"FTP server.port\":\"0\"}}", true, out text) == 422 &&
+                    File.ReadAllText(path) == good, "form: a value with an error is not saved");
+                Check(Http(port, "POST", "/api/save", "secret123", "{\"revision\":\"old\",\"changes\":{\"FTP server.port\":\"2121\"}}", true, out text) == 409 &&
+                    text.Contains("changed meanwhile") && File.ReadAllText(path) == good, "form: changed meanwhile, not saved");
+                Check(Http(port, "POST", "/api/save", "secret123", "{\"revision\":\"" + revision + "\",\"changes\":{\"FTP server.port\":\"2121\"}}", false, out text) == 403, "save needs the page's header");
+                Check(Http(port, "POST", "/api/save", "secret123", "{\"revision\":\"" + revision + "\",\"changes\":{\"Services.ftp_server\":\"builtin\"}}", true, out text) == 200 &&
+                    text.Contains("\"unchanged\":true") && File.ReadAllText(path) == good && restarts == 0, "form: nothing changed, nothing written, no restart");
+                Check(Http(port, "POST", "/api/save", "secret123", "{\"revision\":\"" + revision + "\",\"changes\":{\"FTP server.port\":\"2121\"}}", true, out text) == 200 &&
+                    File.ReadAllText(path).Contains("[FTP server]\r\nport = 2121\r\n") && File.Exists(path + ".previous") && Soon(() => restarts == 1), "form: saved (CRLF, previous kept), program restarts");
+                Check(Http(port, "POST", "/api/check", "secret123", "{\"text\":\"[Display]\\ntipe = 1\\n\"}", true, out text) == 200 && text.Contains("unknown setting") &&
+                    text.Contains("\"values\":{"), "check lists errors, with the values (Import)");
+                Check(Http(port, "POST", "/api/save-text", "secret123", "{\"text\":\"[Display]\\ntipe = 1\\n\"}", true, out text) == 422 && File.ReadAllText(path).Contains("port = 2121"), "file with errors not saved");
+                string now = File.ReadAllText(path);
+                Check(Http(port, "POST", "/api/save-text", "secret123", "{\"revision\":\"" + SettingsSchema.Revision(now) + "\",\"text\":" + WebSettings.Js(now.Replace("\r\n", "\n")) + "}", true, out text) == 200 &&
+                    text.Contains("\"unchanged\":true") && restarts == 1, "expert: the same text is not written, no restart");
+                Check(Http(port, "POST", "/api/save-text", "secret123", "{\"revision\":\"old\",\"text\":\"[Services]\\nftp_server = builtin\\n\"}", true, out text) == 409, "expert: changed meanwhile");
+                Check(Http(port, "POST", "/api/save-text", "secret123", "{\"text\":\"[Services]\\nftp_server = builtin\\n[Web]\\npassword = secret123\\n[FTP server]\\nport = 2122\\n\"}", true, out text) == 200 &&
+                    File.ReadAllText(path).Contains("port = 2122\r\n") && Soon(() => restarts == 2), "expert: saved, program restarts");
+                Check(Http(port, "GET", "/api/defaults", "secret123", null, false, out text) == 200 && text.Contains("password = secret123") && text.Contains("\"values\":{"), "defaults keep the page password");
+                Check(Http(port, "POST", "/api/restart", "secret123", null, false, out text) == 403 && restarts == 2, "Restart needs the page's header");
+                Check(Http(port, "POST", "/api/restart", "secret123", null, true, out text) == 200 && Soon(() => restarts == 3), "Restart starts the program again");
 
                 // Delete photos: only photo files of the program's folder, also in sub-folders
                 string photos = Path.Combine(dir, "photos");
@@ -1006,10 +1040,10 @@ namespace LpsBasic.Tests
                     text.Contains("other FTP program") && File.Exists(Path.Combine(photos, "x.jpg")), "folder of another FTP program not touched");
                 c.BuiltinFtpServer = true;
 
-                // device name in the page, free space, Export / Import
+                // device name, free space, Export / Import
                 c.DeviceName = "Studio <PC>";
-                Check(Http(port, "GET", "/", "secret123", null, false, out text) == 200 && text.Contains("<b>Studio &lt;PC&gt;</b>") &&
-                    text.Contains("id=\"export\"") && text.Contains("id=\"import\"") && text.Contains("on this PC"), "device name (escaped) and Export / Import in the page");
+                Check(Http(port, "GET", "/api/info", "secret123", null, false, out text) == 200 && text.Contains("\"device_name\":\"Studio \\u003cPC\\u003e\"") &&
+                    text.Contains("\"export\"") && text.Contains("\"import\""), "device name (escaped) and Export / Import: " + text);
                 Check(Http(port, "GET", "/api/space", "secret123", null, false, out text) == 200 && text.Contains("\"warn\":2147483648") &&
                     !text.Contains("\"free\":-1") && text.Contains("\"error\":\"\""), "free space: " + text);
                 Check(Http(port, "GET", "/api/download", "secret123", null, false, out text) == 200 && text == File.ReadAllText(path) &&
@@ -1022,7 +1056,7 @@ namespace LpsBasic.Tests
                     "the copy is next to the settings file");
                 string copyName = Path.GetFileName(copies[0]);
                 Check(Http(port, "GET", "/api/exports", "secret123", null, false, out text) == 200 && text.Contains("\"name\":" + WebSettings.Js(copyName)), "copies listed: " + text);
-                Check(Http(port, "GET", "/api/exports/" + copyName, "secret123", null, false, out text) == 200 && text.Contains("port = 2121"), "copy read for Import");
+                Check(Http(port, "GET", "/api/exports/" + copyName, "secret123", null, false, out text) == 200 && text.Contains("port = 2122"), "copy read for Import");
                 Check(Http(port, "GET", "/api/exports/lps-basic-x%2F..%2F..%2Flps-basic.ini", "secret123", null, false, out text) == 404 &&
                     Http(port, "GET", "/api/exports/lps-basic.ini", "secret123", null, false, out text) == 404, "only copies of the export folder can be read");
             }

@@ -16,7 +16,9 @@ All notable changes to Live Photo Show Basic are documented in this file.
   (comments kept); a save by someone else meanwhile is detected instead of overwritten. Expert mode shows the whole
   file as before (Check, Save, errors that jump to their line). Defaults, Delete photos and the free space stay.
 - Settings form for photographers: "Photo storage FTP server" first, as a choice Builtin / External, with the name or
-  IP address and the folder of the external FTP server as two fields (written as `ftp://name/folder`); sliders next
+  IP address and the FTP folder of the external FTP server as two fields (written as `ftp://name/folder`); with
+  "External - Another FTP server", a choice between "FTP server on the network" and "Folder of an FTP program on
+  this PC / computer / Raspberry Pi" (another FTP program on the same device: its folder is read directly); sliders next
   to the numbers (window size, transition, start problems, address time, low space, file check, largest photo);
   a colour picker for the background (saturation and brightness square, hue bar); menus for the screen
   (Primary / Secondary) and the gateway (Self / None / Other, with its address); explanations on separate lines;
@@ -39,6 +41,11 @@ All notable changes to Live Photo Show Basic are documented in this file.
   with a Check again button after plugging an adapter in. Channel and Wi-Fi adapter are lists (Auto first and the
   channels of the chosen band; auto, wlan0, wlan1 with what they are now, or Write your own). With only one Wi-Fi
   adapter, which makes the network for the cameras, the block of the other adapter cannot be changed. The guide explains the three setups and what works with the internal Wi-Fi only.
+- **Windows: the settings page is the same form** as on the Raspberry Pi (embedded in the program with the schema),
+  with Windows texts, its built-in DHCP server (Setup A / Setup B shown by the choice, the DHCP card and its rules),
+  HEIC types, Export / Import, Restart, expert mode. `Config.cs` gives each problem with its section, key, line and
+  code (`Config.Check`); `SettingsSchema.cs` reads the schema like `settings_schema.py`, and `windows/tests/SchemaTests.cs`
+  keeps the schema and the Windows parser in agreement. Schema attribute `overrides` for what differs on one platform.
 - Settings schema `linux/lpsbasic/settings-schema.json` (every setting: type, range, default per platform,
   explanation, examples; 17 rules between settings) and the API `/api/info`, `/api/schema`, `/api/values`,
   `/api/validate`, `/api/save`, `/api/text`, `/api/save-text`. `config.check` gives each problem with its section,
@@ -47,12 +54,20 @@ All notable changes to Live Photo Show Basic are documented in this file.
 
 ### Changed
 
+- With the built-in FTP server, `[Source] location` must be a folder that already exists (before, any path was
+  accepted and created at start). Empty is still the LPS-Basic folder inside the Pictures folder.
 - The settings page has Save instead of "Save & Restart", and a separate **Restart** button (bottom right): the
   program starts again with the saved settings, the Wi-Fi network stays on (`/api/restart`). Save in expert mode
   without changes writes nothing (before, it restarted the program and the Wi-Fi network). POST requests of the
   page are accepted with the header `X-LPS: 1` too.
-- `[DHCP server] router` defaults to `none` (was `self`): phones on the camera network keep using their mobile data
-  for the Internet. An empty `router` is now an error (it gave a broken DHCP option).
+- `[DHCP server] router` defaults to `none` (was `self`), on the Raspberry Pi and Windows: phones on the camera network
+  keep using their mobile data for the Internet. An empty `router` is now an error.
+- Windows: Save without changes writes nothing and does not restart the program (before, "Save & Restart" always
+  restarted it).
+
+### Removed
+
+- `linux/lpsbasic/settings.html`, the text-editor page of 0.3.3 (expert mode of the form replaces it).
 - `[Transition] duration_ms` up to 10000 (was 5000), on all editions.
 - Raspberry Pi texts: the two Wi-Fi blocks are "Wi-Fi network for the cameras (made by the Pi)", made by the USB
   adapter (external) when plugged in, otherwise by the internal Wi-Fi, and "Other Wi-Fi adapter of the Pi".
