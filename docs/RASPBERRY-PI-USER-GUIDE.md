@@ -43,11 +43,11 @@ What you need:
 
 1. Wait one or two minutes after switching on. Log in: on the Pi with a keyboard, or from your computer with
    `ssh <user>@lps.local`. On Windows use PowerShell; type the password you chose.
-2. Download and extract the program (replace `0.3.3` with the newest version on the Releases page):
+2. Download and extract the program (replace `0.3.4` with the newest version on the Releases page):
    ```bash
-   wget https://github.com/vivo1970/lps-basic/releases/download/v0.3.3/LPS-Basic-0.3.3-linux.tar.gz
-   tar xzf LPS-Basic-0.3.3-linux.tar.gz
-   cd LPS-Basic-0.3.3-linux
+   wget https://github.com/vivo1970/lps-basic/releases/download/v0.3.4/LPS-Basic-0.3.4-linux.tar.gz
+   tar xzf LPS-Basic-0.3.4-linux.tar.gz
+   cd LPS-Basic-0.3.4-linux
    ```
    Or install the newest development version from the source:
    `sudo apt install -y git && git clone https://github.com/vivo1970/lps-basic.git && cd lps-basic/linux/setup`.
@@ -72,7 +72,7 @@ any more.
 After switching on, the screen shows the logo at the top, then (with an empty line between the lines):
 
 ```
-Live Photo Show Basic 0.3.3   -   <device name>
+Live Photo Show Basic 0.3.4   -   <device name>
 
 Waiting for the first photo in /home/<user>/Pictures/LPS-Basic
 

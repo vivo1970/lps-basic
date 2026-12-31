@@ -4,6 +4,10 @@ All notable changes to Live Photo Show Basic are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-31
+
+Windows and Raspberry Pi / Linux. The Android app stays at 0.3.3 (its settings form comes later).
+
 ### Added
 
 - Design of the settings through a web form for all editions and Live Photo Show Send (`docs/SETTINGS-DESIGN.md`):

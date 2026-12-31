@@ -7,7 +7,7 @@
 | Name | **Live Photo Show** |
 | Acronym | **LPS**: used in folder and file names (`LPS-Basic.exe`, `lps-basic.ini`, `Pictures\LPS-Basic`) and where the full name does not fit (the label under the Android icon) |
 | Edition | **Basic** (free, open source) |
-| Release | **0.3.3** |
+| Release | **0.3.4** (Windows, Raspberry Pi / Linux; Android: 0.3.3) |
 
 <img src="assets/LPS%20logo%20quadro%20256.png" width="96" alt="Live Photo Show Basic logo">
 

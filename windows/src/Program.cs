@@ -8,8 +8,8 @@ using System.Windows.Threading;
 
 [assembly: AssemblyTitle("Live Photo Show Basic")]
 [assembly: AssemblyProduct("Live Photo Show Basic")]
-[assembly: AssemblyVersion("0.3.3.0")]
-[assembly: AssemblyFileVersion("0.3.3.0")]
+[assembly: AssemblyVersion("0.3.4.0")]
+[assembly: AssemblyFileVersion("0.3.4.0")]
 
 namespace LpsBasic
 {
