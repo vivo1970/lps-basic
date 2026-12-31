@@ -4,7 +4,9 @@ All notable changes to Live Photo Show Basic are documented in this file.
 
 ## [Unreleased]
 
-Android.
+## [0.3.4] - 2026-12-31
+
+All editions: the settings page is a form on Android, Windows and the Raspberry Pi / Linux.
 
 ### Added
 
@@ -20,17 +22,6 @@ Android.
 - The form on Android: "Photo storage FTP server" first (External - Camera Port or another FTP app, the default;
   Builtin; or another FTP server such as a NAS), the hotspot name and password for the Wi-Fi QR code, the screen
   orientation, HEIC / HEIF in the photo types.
-
-### Changed
-
-- Android: the plain text editor of the settings is used only when the settings page cannot start.
-
-## [0.3.4] - 2026-12-31
-
-Windows and Raspberry Pi / Linux. The Android app stays at 0.3.3 (its settings form comes later).
-
-### Added
-
 - Design of the settings through a web form for all editions and Live Photo Show Send (`docs/SETTINGS-DESIGN.md`):
   settings schema, problems attached to their setting, the same HTTP API and form page everywhere, expert mode kept.
 - **Raspberry Pi / Linux: the settings page is a form.** Each setting with an explanation and the right field
@@ -79,6 +70,7 @@ Windows and Raspberry Pi / Linux. The Android app stays at 0.3.3 (its settings f
 
 ### Changed
 
+- Android: the plain text editor of the settings is used only when the settings page cannot start.
 - With the built-in FTP server, `[Source] location` must be a folder that already exists (before, any path was
   accepted and created at start). Empty is still the LPS-Basic folder inside the Pictures folder.
 - The settings page has Save instead of "Save & Restart", and a separate **Restart** button (bottom right): the
