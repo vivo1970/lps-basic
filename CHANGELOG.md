@@ -20,6 +20,9 @@ All notable changes to Live Photo Show Basic are documented in this file.
 - **Windows on a notebook: the same battery warnings** (on battery: the page at 30%, the blinking box at 15%), with
   the time left from Windows. A PC without a battery shows nothing.
 
+- **The settings page shows the name of the device being set up as its title** (every edition, and Live Photo
+  Show Send), large at the top, with the program and its version below; it follows a new name after Save.
+
 ### Fixed
 
 - A test of the settings page port failed at random when the system gave a port just below 50000: the FTP passive
