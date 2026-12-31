@@ -17,6 +17,14 @@ All notable changes to Live Photo Show Basic are documented in this file.
   every three minutes (always at 5% or below). New section `[Battery]`: `page_warning`, `screen_warning` (percent,
   0 = never); `/api/battery` on the settings page.
 
+- **Windows on a notebook: the same battery warnings** (on battery: the page at 30%, the blinking box at 15%), with
+  the time left from Windows. A PC without a battery shows nothing.
+
+### Fixed
+
+- A test of the settings page port failed at random when the system gave a port just below 50000: the FTP passive
+  ports 50000 - 50100 left no free candidate. The test now keeps them apart.
+
 ### Changed
 
 - **One starting page password on every device: `livephotoshow`.** The settings page answers on the network from

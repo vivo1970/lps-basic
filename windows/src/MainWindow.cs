@@ -65,6 +65,17 @@ namespace LpsBasic
         private string sourceStatus = "";
         private TransitionType lastRandom = TransitionType.Cut;
         private bool started;
+        // a notebook on battery: a blinking box over the photos or the start screen ([Battery] screen_warning)
+        private readonly Border batteryBox = new Border();
+        private readonly TextBlock batteryTitle = new TextBlock();
+        private readonly TextBlock batteryText = new TextBlock();
+        private readonly BatteryAlertSchedule batterySchedule = new BatteryAlertSchedule();
+        private readonly Stopwatch batteryClock = Stopwatch.StartNew();
+        private readonly SolidColorBrush batteryBack = new SolidColorBrush(Color.FromRgb(198, 40, 40));
+        private DispatcherTimer batteryTimer;
+        private BatteryReading battery;
+        private long batteryReadAt = -100000;
+        private string batteryShown = "";
 
         public MainWindow(Config cfg, List<string> warnings, string configPath)
         {
@@ -166,6 +177,24 @@ namespace LpsBasic
             startPanel.Visibility = cfg.ShowStatusText ? Visibility.Visible : Visibility.Collapsed;
             Panel.SetZIndex(startPanel, 100);
             stage.Children.Add(startPanel);
+
+            batteryTitle.Foreground = Brushes.White;
+            batteryTitle.FontWeight = FontWeights.Bold;
+            batteryTitle.TextWrapping = TextWrapping.Wrap;
+            batteryText.Foreground = Brushes.White;
+            batteryText.TextWrapping = TextWrapping.Wrap;
+            StackPanel batteryPanel = new StackPanel();
+            batteryPanel.Children.Add(batteryTitle);
+            batteryPanel.Children.Add(batteryText);
+            batteryBox.Child = batteryPanel;
+            batteryBox.Background = batteryBack;
+            batteryBox.BorderBrush = new SolidColorBrush(Color.FromRgb(255, 82, 82));
+            batteryBox.HorizontalAlignment = HorizontalAlignment.Center;
+            batteryBox.VerticalAlignment = VerticalAlignment.Bottom;
+            batteryBox.Visibility = Visibility.Collapsed;
+            batteryBox.IsHitTestVisible = false;
+            Panel.SetZIndex(batteryBox, 200);                // above the photos and the start screen
+            stage.Children.Add(batteryBox);
 
             outer.Children.Add(stage);
             Content = outer;
@@ -277,6 +306,11 @@ namespace LpsBasic
                 else if (cfg.Fullscreen) statusTimer.Stop();
             };
             statusTimer.Start();
+
+            batteryTimer = new DispatcherTimer();
+            batteryTimer.Interval = TimeSpan.FromMilliseconds(BatteryAlertSchedule.BlinkMs);
+            batteryTimer.Tick += delegate { UpdateBatteryBox(); };
+            batteryTimer.Start();
 
             // Problems that do not solve themselves within startup_timeout_seconds (before the first photo) open the
             // problem window. Each problem period is timed from when it started; "Keep waiting" restarts the time.
@@ -529,6 +563,43 @@ namespace LpsBasic
             }
             Log.Info("Stage {0}x{1} px (layout {2:F0}x{3:F0}, scale {4:F2})",
                 canvasInfo.Width, canvasInfo.Height, stage.Width, stage.Height, dpi.DpiScaleX);
+        }
+
+        /// <summary>The low battery box: read every 10 s, blinking while it shows (BatteryAlertSchedule).</summary>
+        private void UpdateBatteryBox()
+        {
+            long now = batteryClock.ElapsedMilliseconds;
+            if (now - batteryReadAt >= 10000) { batteryReadAt = now; battery = BatteryWatch.Read(); }
+            BatteryReading r = battery;
+            bool low = BatteryAdvice.ScreenLow(r, cfg);
+            if (r == null || !batterySchedule.Visible(low, r.Level, now))
+            {
+                if (batteryBox.Visibility != Visibility.Collapsed) { batteryBox.Visibility = Visibility.Collapsed; batteryShown = ""; }
+                return;
+            }
+            string title = "Low battery: " + r.Level + "%";
+            List<string> lines = new List<string> { BatteryAdvice.State(r, r.MinutesLeft) };
+            foreach (string a in BatteryAdvice.Advice(r)) lines.Add("\u2022 " + a);
+            string body = string.Join("\n", lines.ToArray());
+            string key = title + "\n" + body + "\n" + stage.Width + "x" + stage.Height;
+            if (key != batteryShown && stage.Width > 0 && stage.Height > 0)
+            {
+                batteryShown = key;
+                // large enough to read from a few steps away, in proportion to the screen
+                double s = Math.Min(stage.Width, stage.Height);
+                batteryTitle.Text = title;
+                batteryText.Text = body;
+                batteryTitle.FontSize = Math.Max(20, s * 0.06);
+                batteryText.FontSize = Math.Max(13, s * 0.033);
+                batteryText.LineHeight = batteryText.FontSize * 1.25;
+                batteryBox.Padding = new Thickness(s * 0.03);
+                batteryBox.CornerRadius = new CornerRadius(s * 0.02);
+                batteryBox.BorderThickness = new Thickness(Math.Max(3, s * 0.006));
+                batteryBox.Width = stage.Width * (stage.Width > stage.Height ? 0.8 : 0.94);
+                batteryBox.Margin = new Thickness(0, 0, 0, stage.Height * 0.03);
+            }
+            batteryBack.Color = BatteryAlertSchedule.BlinkOn(now) ? Color.FromRgb(198, 40, 40) : Color.FromRgb(26, 26, 26);
+            batteryBox.Visibility = Visibility.Visible;
         }
 
         /// <summary>Starts or stops the movement of the start screen (stopped while photos are shown: no work).</summary>
@@ -847,6 +918,7 @@ namespace LpsBasic
         {
             SetMotion(false);
             if (statusTimer != null) statusTimer.Stop();
+            if (batteryTimer != null) batteryTimer.Stop();
             if (startupTimer != null) startupTimer.Stop();
             if (services != null) { services.Stop(); services = null; }
             if (remote != null) { remote.Stop(); remote = null; }

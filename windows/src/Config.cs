@@ -377,6 +377,10 @@ namespace LpsBasic
         }
         public int LowSpaceWarningMb = 2048;   // the settings page warns below this free space; 0 = never
 
+        // [Battery] (a notebook): warnings while it runs on battery, in percent (0 = never)
+        public int BatteryPageWarning = 30;
+        public int BatteryScreenWarning = 15;
+
         // [Logging]
         public bool LogFile = true;
         public int LogLevel = 2;               // 0 error, 1 warn, 2 info
@@ -581,6 +585,8 @@ namespace LpsBasic
             c.WebEditor = Bool(ini, "Web", "editor", c.WebEditor, p);
             c.WebPort = Int(ini, "Web", "port", c.WebPort, 1, 65535, p);
             c.LowSpaceWarningMb = Int(ini, "Web", "low_space_warning_mb", c.LowSpaceWarningMb, 0, 10000000, p);
+            c.BatteryPageWarning = Int(ini, "Battery", "page_warning", c.BatteryPageWarning, 0, 100, p);
+            c.BatteryScreenWarning = Int(ini, "Battery", "screen_warning", c.BatteryScreenWarning, 0, 100, p);
             string wp = ini.Get("Web", "password");
             if (wp != null)
             {

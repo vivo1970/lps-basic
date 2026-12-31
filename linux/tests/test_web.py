@@ -245,13 +245,22 @@ class WebPortTest(unittest.TestCase):
         self.path = os.path.join(self.dir, "lps-basic.ini")
         with open(self.path, "w", newline="\n") as f:
             f.write(default_ini("pi", "secret123", "DE"))
-        self.busy = socket.socket()
-        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):    # Windows: as a real program holding the port
-            self.busy.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-        self.busy.bind(("", 0))
+        # a port held by "another program": any free port the system gives, but not so close to 65535 that the next
+        # ports run out
+        while True:
+            self.busy = socket.socket()
+            if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):    # Windows: as a real program holding the port
+                self.busy.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            self.busy.bind(("", 0))
+            if self.busy.getsockname()[1] + webedit.PORT_TRIES < 65535:
+                break
+            self.busy.close()
         self.busy.listen(1)
         self.cfg = C.Config()
         self.cfg.web_port = self.busy.getsockname()[1]
+        # the system gives ports from 32768 (Linux) or 49152 (Windows) up: the FTP passive ports 50000 - 50100, which
+        # the page never takes, could leave no candidate at all; here they are far below
+        self.cfg.ftp_passive_first, self.cfg.ftp_passive_last = 20000, 20100
         self.old_status = webedit.STATUS_FILE
         webedit.STATUS_FILE = os.path.join(self.dir, "status.json")
 

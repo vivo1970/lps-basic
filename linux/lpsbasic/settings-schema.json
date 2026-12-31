@@ -633,7 +633,9 @@
       "name": "Battery",
       "label": "Battery of this phone",
       "help": "While the phone charges all is well. While the battery runs down, two warnings leave time to connect the charger.",
-      "platforms": ["android"],
+      "platforms": ["android", "windows"],
+      "overrides": { "windows": { "label": "Battery of this notebook",
+        "help": "Only on a notebook (a PC without a battery shows nothing). On its charger all is well. On battery, two warnings leave time to connect the charger." } },
       "settings": [
         {
           "key": "page_warning", "type": "int", "min": 0, "max": 100, "unit": "%", "default": "30", "level": "advanced",

@@ -163,7 +163,10 @@ class SchemaFormatTest(unittest.TestCase):
         # Android: Camera Port by default, its hotspot, no window or network settings of a computer
         android = S.for_platform("android")
         self.assertEqual(names(android), ["Source", "Display", "Transition", "FTP server", "Hotspot", "Web", "Battery", "Validation"])
-        self.assertNotIn("Battery", names(win) + names(pi))        # only phones run on a battery
+        # the battery: phones and notebooks (Windows), not the Raspberry Pi
+        self.assertNotIn("Battery", names(pi))
+        self.assertEqual([x["label"] for x in win["sections"] if x["name"] == "Battery"], ["Battery of this notebook"])
+        self.assertEqual([x["label"] for x in android["sections"] if x["name"] == "Battery"], ["Battery of this phone"])
         self.assertEqual(S.setting(android, "Services", "ftp_server")[1]["default"], "external")
         self.assertEqual(S.setting(android, "FTP server", "port")[1]["default"], "2121")
         self.assertEqual(S.setting(android, "Web", "port")[1]["min"], 1024)

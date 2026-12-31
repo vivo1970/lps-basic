@@ -285,6 +285,14 @@ namespace LpsBasic
             return text.Replace("\r\n", "\n").Replace("\r", "\n").TrimEnd('\n');
         }
 
+        /// <summary>What the page offers here: the battery only on a notebook.</summary>
+        private static List<object> Features()
+        {
+            List<object> f = new List<object> { "export", "import", "photos", "space", "devices", "restart" };
+            if (BatteryWatch.Present()) f.Insert(4, "battery");
+            return f;
+        }
+
         /// <summary>/api/info: which device this is, and what the page offers here.</summary>
         public Dictionary<string, object> Info()
         {
@@ -292,7 +300,7 @@ namespace LpsBasic
                 "product", "lps-basic", "name", AppInfo.Name, "version", AppInfo.Version, "platform", SettingsSchema.Platform,
                 "device_name", cfg.EffectiveDeviceName, "path", configPath,
                 "logo", "/logo.png", "website", AppInfo.Website, "contact", AppInfo.Contact,
-                "features", new List<object> { "export", "import", "photos", "space", "devices", "restart" },
+                "features", Features(),
                 "restart_note", "Live Photo Show Basic starts again with the saved settings: the screen shows the start screen until the next photo arrives.",
                 "here", "on this PC",
                 "saved_note", "Saved. Live Photo Show Basic starts again with the new settings in a few seconds (start screen on the screen).",
@@ -356,6 +364,11 @@ namespace LpsBasic
             {
                 Photos.Result p = Photos.Count(cfg, RemoteCache);
                 Json(ns, 200, Obj("folders", p.Folders, "count", p.Count, "bytes", p.Bytes, "note", p.Note));
+            }
+            else if (r.Path == "/api/battery")
+            {
+                BatteryReading b = BatteryWatch.Read();
+                Json(ns, 200, BatteryAdvice.Report(b, b != null ? b.MinutesLeft : -1, cfg));
             }
             else if (r.Path == "/api/space")
             {

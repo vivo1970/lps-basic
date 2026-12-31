@@ -193,7 +193,7 @@ QR scan already do), then the parser checks the **whole** text before anything i
 
 Kept as today: `/api/download`, `/api/export`, `/api/exports`, `/api/photos`, `/api/space`, `/api/delete-photos`.
 
-Android only: `GET /api/battery` (feature `battery`): `level`, `plugged`, `charging`, `full`, `hot`, `discharging`,
+Android and Windows notebooks: `GET /api/battery` (feature `battery`, listed only where there is a battery): `level`, `plugged`, `charging`, `full`, `hot`, `discharging`,
 `minutes_left` (null until it can be estimated: at least 2% down over 5 minutes), the levels `page_warning` and
 `screen_warning` of `[Battery]`, `low` / `screen_low`, and the texts `state` and `advice` (the same as the blinking box
 on the screen, `Battery.kt`). The form shows the line at the top and a message once while `low`.

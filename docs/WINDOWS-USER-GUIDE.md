@@ -274,6 +274,11 @@ start screen). The page is a **form**, the same as on the Raspberry Pi:
 - The line under the title shows the **free space** where the photos are stored. Below "Low space warning below"
   (in GB on the page; `[Web] low_space_warning_mb` in the file, default 2048 MB = 2 GB, about 100 - 200 photos; 0 = off) it turns red and a warning appears over the page, with a
   shortcut to Delete photos. The warning is shown only on this page, never on the display that the guests see.
+- **Battery** (only on a notebook): on its charger all is well. On battery, the page warns at 30% (a red line at
+  the top and a message once), and at 15% the display also shows a **blinking box** over the photos or the start
+  screen, with the battery level, the time left and what to do (connect the charger, lower the brightness). The box
+  shows for a minute every three minutes, all the time at 5% or below, and disappears on the charger. Both levels
+  are in "Battery of this notebook" (`[Battery] page_warning`, `screen_warning`; 0 = never).
 - The title shows the name of the device (`[Display] device_name`, empty = the name of the PC) and the version, to
   tell several devices apart.
 

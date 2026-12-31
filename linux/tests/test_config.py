@@ -237,6 +237,13 @@ class PlatformTest(unittest.TestCase):
         cfg, errors = check("[Services]\nftp_server = builtin\n", "pi")
         self.assertEqual((errors, cfg.web_login_password()), ([], "livephotoshow"))
 
+    def test_battery_names_known(self):
+        """[Battery] of an Android or Windows file reads without errors here (used only there)."""
+        _, errors = check(MIN + "[Battery]\npage_warning = 40\nscreen_warning = 10\n")
+        self.assertEqual(errors, [])
+        _, errors = check(MIN + "[Battery]\npage_warning = 140\n")
+        self.assertIn("[Battery] page_warning = 140 must be between 0 and 100", errors[0])
+
     def test_ftp_max_connections(self):
         cfg, errors = check(MIN)
         self.assertEqual((errors, cfg.ftp_max_connections), ([], 8))

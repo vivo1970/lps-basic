@@ -396,6 +396,9 @@ def check(text, platform):
     c.web_editor = ck.bool("Web", "editor", c.web_editor)
     c.web_port = ck.int("Web", "port", c.web_port, 1, 65535)
     c.low_space_warning_mb = ck.int("Web", "low_space_warning_mb", c.low_space_warning_mb, 0, 10000000)
+    # [Battery]: used by Android and Windows (notebooks); known here so that their files read without errors
+    ck.int("Battery", "page_warning", 30, 0, 100)
+    ck.int("Battery", "screen_warning", 15, 0, 100)
     wp = ini.get("Web", "password")
     if wp is not None:
         c.web_password = wp
