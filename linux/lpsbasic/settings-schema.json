@@ -2,7 +2,7 @@
   "product": "lps-basic",
   "schema_version": 1,
   "file": "lps-basic.ini",
-  "platforms": ["pi", "linux", "windows"],
+  "platforms": ["pi", "linux", "windows", "android"],
   "sections": [
     {
       "name": "Source",
@@ -16,7 +16,9 @@
             { "value": "external", "label": "External - Another FTP server" }
           ],
           "label": "Photo storage FTP server",
-          "help": "Builtin: the camera sends the photos to this device.\nExternal: the camera sends them to another FTP server: on the network (for example a NAS) or another FTP program on this device.\nThe newest photo is taken from there."
+          "help": "Builtin: the camera sends the photos to this device.\nExternal: the camera sends them to another FTP server: on the network (for example a NAS) or another FTP program on this device.\nThe newest photo is taken from there.",
+          "overrides": { "android": { "default": "external",
+            "help": "Builtin: the camera sends the photos to this app (see FTP server below).\nExternal: another FTP server receives them: an FTP app on this phone, for example Camera Port, or another device on the network, for example a NAS.\nThe newest photo is taken from there." } }
         },
         {
           "key": "location", "type": "text", "default": "", "level": "basic", "allow_empty": true, "widget": "ftp_location", "mode_field": "Services.ftp_server",
@@ -34,7 +36,21 @@
           },
           "examples": ["", "/srv/ftp/photos", "ftp://192.168.1.10/photos"],
           "overrides": { "windows": { "examples": ["", "D:\\FTP\\photos", "ftp://192.168.1.10/photos"],
-            "help": "Builtin: the folder where the received photos are stored (empty = Pictures\\LPS-Basic). External FTP server of another program on this PC: its folder, for example D:\\FTP\\photos or \\\\NAS\\photos (required). Another device that receives the photos, such as a NAS: ftp:// with its address and folder; the newest photo is downloaded from there." } }
+            "help": "Builtin: the folder where the received photos are stored (empty = Pictures\\LPS-Basic). External FTP server of another program on this PC: its folder, for example D:\\FTP\\photos or \\\\NAS\\photos (required). Another device that receives the photos, such as a NAS: ftp:// with its address and folder; the newest photo is downloaded from there." },
+            "android": {
+              "empty_means": "DCIM/CameraPort, the folder of Camera Port",
+              "pattern_help": "a folder of this phone such as DCIM/CameraPort, or ftp:// with the address and folder of another FTP server",
+              "help": "Builtin: leave empty; the received photos are stored in the app's own folder.\nAn FTP app on this phone (for example Camera Port): the folder where it stores the photos (empty = DCIM/CameraPort).\nAnother device that receives the photos, such as a NAS: ftp:// with its address and folder; the newest photo is downloaded from there.",
+              "examples": ["", "DCIM/CameraPort", "ftp://192.168.1.10/photos"],
+              "local_first": true,
+              "parts": {
+                "builtin": { "note": "The photos received by the built-in FTP server are stored in the app's own folder (Android/data/com.andreavivoda.lps.basic/files/Received).\nThey are removed if the app is uninstalled." },
+                "network": { "label": "FTP server on the network (for example a NAS)" },
+                "host": { "label": "External FTP Server name / IP Address", "placeholder": "for example 192.168.1.10 or nas.local" },
+                "folder": { "label": "FTP folder (could be empty)", "placeholder": "for example photos/camera1" },
+                "local": { "choice": "Folder of an FTP app", "label": "Folder of the other FTP app", "empty_means": "DCIM/CameraPort, the folder of Camera Port",
+                           "help": "The folder where the other FTP app stores the photos, as the Android Gallery sees it, for example DCIM/CameraPort." }
+              } } }
         },
         {
           "key": "remote_user", "type": "text", "default": "", "level": "basic", "allow_empty": true,
@@ -61,7 +77,10 @@
           "help": "The types of the photos shown. JPEG only in this version: set the camera to JPEG.",
           "overrides": { "windows": {
             "options": [ { "value": "jpg", "label": "jpg" }, { "value": "jpeg", "label": "jpeg" }, { "value": "heic", "label": "heic" }, { "value": "heif", "label": "heif" }, { "value": "hif", "label": "hif" } ],
-            "help": "The types of the photos shown.\nheic, heif and hif (HEIC/HEIF photos) need the HEIF Image Extensions of Windows." } }
+            "help": "The types of the photos shown.\nheic, heif and hif (HEIC/HEIF photos) need the HEIF Image Extensions of Windows." },
+            "android": {
+            "options": [ { "value": "jpg", "label": "jpg" }, { "value": "jpeg", "label": "jpeg" }, { "value": "heic", "label": "heic" }, { "value": "heif", "label": "heif" }, { "value": "hif", "label": "hif" } ],
+            "help": "The types of the photos shown.\nheic, heif and hif: HEIC/HEIF photos." } }
         },
         {
           "key": "poll_interval_seconds", "type": "number", "min": 0.5, "max": 60, "unit": "seconds", "default": "2", "level": "advanced",
@@ -74,7 +93,7 @@
           "help": "On: the newest photo already in the folder is shown at start. Off: only photos that arrive afterwards."
         },
         {
-          "key": "latest_by", "type": "choice", "default": "either", "level": "advanced",
+          "key": "latest_by", "type": "choice", "default": "either", "level": "advanced", "platforms": ["pi", "linux", "windows"],
           "options": [
             { "value": "either", "label": "Created or modified, the later one" },
             { "value": "created", "label": "Created" },
@@ -96,35 +115,45 @@
           "label": "Name of this device",
           "help": "To tell several devices apart: shown on the start screen and on this page.",
           "examples": ["Hall projector", "Stage left"],
-          "overrides": { "windows": { "empty_means": "the name of this PC" } }
+          "overrides": { "windows": { "empty_means": "the name of this PC" }, "android": { "empty_means": "the name of the phone (Settings > About phone)" } }
         },
         {
-          "key": "fullscreen", "type": "bool", "default": "true", "level": "basic",
+          "key": "screen_orientation", "type": "choice", "default": "auto", "level": "basic", "platforms": ["android"],
+          "options": [
+            { "value": "auto", "label": "Auto (turns with the phone)" }, { "value": "landscape", "label": "Landscape" },
+            { "value": "portrait", "label": "Portrait" }, { "value": "landscape_reverse", "label": "Landscape, upside down" },
+            { "value": "portrait_reverse", "label": "Portrait, upside down" }
+          ],
+          "label": "Screen orientation",
+          "help": "Auto: the screen turns with the phone.\nThe others keep the screen in that position."
+        },
+        {
+          "key": "fullscreen", "type": "bool", "default": "true", "level": "basic", "platforms": ["pi", "linux", "windows"],
           "label": "Full screen",
           "help": "On: full screen.\nOff: a normal window (for example for tests)."
         },
         {
-          "key": "hide_cursor", "type": "bool", "default": "true", "level": "basic",
+          "key": "hide_cursor", "type": "bool", "default": "true", "level": "basic", "platforms": ["pi", "linux", "windows"],
           "label": "Hide the mouse pointer",
           "help": "",
           "active_when": { "field": "Display.fullscreen", "is": "true" }
         },
         {
-          "key": "window_width", "type": "int", "min": 720, "max": 7680, "unit": "pixels", "default": "1280", "level": "basic",
+          "key": "window_width", "type": "int", "min": 720, "max": 7680, "unit": "pixels", "default": "1280", "level": "basic", "platforms": ["pi", "linux", "windows"],
           "slider": [720, 1920],
           "label": "Window width",
           "help": "At least 720.",
           "active_when": { "field": "Display.fullscreen", "is": "false" }
         },
         {
-          "key": "window_height", "type": "int", "min": 720, "max": 4320, "unit": "pixels", "default": "720", "level": "basic",
+          "key": "window_height", "type": "int", "min": 720, "max": 4320, "unit": "pixels", "default": "720", "level": "basic", "platforms": ["pi", "linux", "windows"],
           "slider": [720, 1080],
           "label": "Window height",
           "help": "At least 720.",
           "active_when": { "field": "Display.fullscreen", "is": "false" }
         },
         {
-          "key": "screen_rotation", "type": "choice", "default": "0", "level": "basic",
+          "key": "screen_rotation", "type": "choice", "default": "0", "level": "basic", "platforms": ["pi", "linux", "windows"],
           "options": [
             { "value": "0", "label": "0 (none)" }, { "value": "90", "label": "90 degrees clockwise" },
             { "value": "180", "label": "180 degrees" }, { "value": "270", "label": "270 degrees clockwise" }
@@ -146,7 +175,7 @@
           "active_when": { "field": "Display.match_screen_orientation", "is": "true" }
         },
         {
-          "key": "monitor", "type": "text", "default": "primary", "level": "advanced", "widget": "select",
+          "key": "monitor", "type": "text", "default": "primary", "level": "advanced", "widget": "select", "platforms": ["pi", "linux", "windows"],
           "options": [ { "value": "primary", "label": "Primary" }, { "value": "2", "label": "Secondary" } ],
           "other_label": "Screen number %s",
           "pattern_help": "primary, or the number of the screen from 1 to 16",
@@ -174,10 +203,11 @@
         {
           "key": "keep_awake", "type": "bool", "default": "true", "level": "advanced",
           "label": "Keep the screen on",
-          "help": "The screen stays on while Live Photo Show Basic runs."
+          "help": "The screen stays on while Live Photo Show Basic runs.",
+          "overrides": { "android": { "help": "The screen stays on while Live Photo Show Basic is on the screen." } }
         },
         {
-          "key": "start_image", "type": "path", "kind": "file", "default": "", "level": "advanced", "allow_empty": true,
+          "key": "start_image", "type": "path", "kind": "file", "default": "", "level": "advanced", "allow_empty": true, "platforms": ["pi", "linux", "windows"],
           "empty_means": "the text start screen",
           "label": "Start picture",
           "help": "A picture (jpg, png) shown until the first photo arrives: its full path on this device.",
@@ -279,7 +309,7 @@
             "help": "External: the router (or another device) gives the addresses to the cameras and to this PC.\nBuilt-in: only on a network without any other DHCP server, for example an access point with its own DHCP server off. It needs a fixed address of this PC (Address of this device)." } }
         },
         {
-          "key": "startup_timeout_seconds", "type": "int", "min": 0, "max": 3600, "unit": "seconds", "default": "60", "level": "advanced",
+          "key": "startup_timeout_seconds", "type": "int", "min": 0, "max": 3600, "unit": "seconds", "default": "60", "level": "advanced", "platforms": ["pi", "linux", "windows"],
           "slider": [0, 300], "slider_step": 5,
           "label": "Report start problems after",
           "help": "If a needed service or the photo folder is still not working after this time, before the first photo, the start screen lists the problems. 0 = never.",
@@ -440,7 +470,7 @@
       "help": "The address of this device on the camera's network.",
       "settings": [
         {
-          "key": "server_address", "type": "ipv4", "default": "", "level": "advanced", "allow_empty": true,
+          "key": "server_address", "type": "ipv4", "default": "", "level": "advanced", "allow_empty": true, "platforms": ["pi", "linux", "windows"],
           "empty_means": "Pi's own Wi-Fi or addresses: 192.168.50.1; otherwise every network (the start screen shows the addresses)",
           "label": "Address of this device",
           "help": "The FTP server address for the camera.",
@@ -454,6 +484,7 @@
       "name": "FTP server",
       "label": "FTP server",
       "help": "The built-in FTP server: write the same values in the camera's FTP profile (plain FTP, passive mode).",
+      "overrides": { "android": { "help": "The built-in FTP server of this app: write the same values in the camera's FTP profile, with the phone's address shown on the start screen (plain FTP, passive mode).\nIt runs while the app is on the screen." } },
       "settings": [
         {
           "key": "user", "type": "text", "default": "camera", "level": "basic", "pattern_help": "one word without spaces",
@@ -473,6 +504,8 @@
           "label": "Port",
           "help": "The port in the camera's FTP profile.",
           "examples": ["21", "2121"],
+          "overrides": { "android": { "type": "int", "min": 1024, "max": 65535, "default": "2121", "examples": ["2121"],
+            "help": "The port in the camera's FTP profile.\nAndroid apps cannot use ports below 1024." } },
           "active_when": { "field": "Services.ftp_server", "is": "builtin" }
         },
         {
@@ -537,22 +570,46 @@
       ]
     },
     {
+      "name": "Hotspot",
+      "label": "Hotspot of this phone",
+      "help": "Only for the Wi-Fi QR code on the start screen: the name and password of this phone's hotspot, as set in the phone's settings (Android does not let apps read them).\nA camera or a phone with Live Photo Show Send joins the hotspot by scanning the code.",
+      "platforms": ["android"],
+      "settings": [
+        {
+          "key": "ssid", "type": "text", "default": "", "level": "basic", "allow_empty": true, "max_len": 32,
+          "empty_means": "no Wi-Fi QR code",
+          "label": "Hotspot name",
+          "help": "As in the phone's settings (Samsung: Settings > Connections > Mobile Hotspot and Tethering > Mobile Hotspot)."
+        },
+        {
+          "key": "password", "type": "password", "default": "", "level": "basic", "allow_empty": true, "min_len": 8, "max_len": 63,
+          "empty_means": "open hotspot",
+          "label": "Hotspot password",
+          "help": "As in the phone's settings."
+        }
+      ]
+    },
+    {
       "name": "Web",
       "label": "This settings page",
       "help": "The settings page in the browser of a phone or computer.",
+      "overrides": { "android": { "help": "The settings page: in this app (long-press the screen), and in the browser of a computer or another phone on the same network when a page password is set." } },
       "settings": [
         {
           "key": "editor", "type": "bool", "default": "true", "level": "advanced",
           "label": "Settings page on",
           "help": "Off: this page stops after Save; the settings can then be changed only in the file (on the SD card, or over SSH).",
-          "overrides": { "windows": { "help": "Off: this page stops after Save; the settings can then be changed only in the file lps-basic.ini on this PC." } }
+          "overrides": { "windows": { "help": "Off: this page stops after Save; the settings can then be changed only in the file lps-basic.ini on this PC." },
+            "android": { "help": "Off: the page does not answer from the network; in this app it always opens." } }
         },
         {
           "key": "password", "type": "password", "default": "", "level": "advanced", "allow_empty": true, "min_len": 8, "max_len": 63,
           "empty_means": "the Wi-Fi password of the Pi",
           "label": "Page password",
           "help": "Asked by the browser (any user name), 8 to 63 characters. After a change the browser asks for the new one.",
-          "overrides": { "windows": { "empty_means": "this page is off" } },
+          "overrides": { "windows": { "empty_means": "this page is off" },
+            "android": { "empty_means": "only in this app, not from the network",
+              "help": "Asked by the browser of a computer or another phone (any user name), 8 to 63 characters.\nWithout it the page opens only in this app." } },
           "active_when": { "field": "Web.editor", "is": "true" }
         },
         {
@@ -560,6 +617,8 @@
           "label": "Page port",
           "help": "80 = no number needed in the address. If another program uses it, the next free port is used and the start screen shows it.",
           "examples": ["80", "8080"],
+          "overrides": { "android": { "type": "int", "min": 1024, "max": 65535, "default": "8081", "examples": ["8081"],
+            "help": "Android apps cannot use ports below 1024 (8080 is the page of Live Photo Show Send). If another app uses it, the next free port is used and the start screen shows it." } },
           "active_when": { "field": "Web.editor", "is": "true" }
         },
         {
@@ -592,6 +651,7 @@
     {
       "name": "Logging",
       "label": "Log",
+      "platforms": ["pi", "linux", "windows"],
       "help": "The log file, for finding problems.",
       "settings": [
         {
@@ -628,13 +688,13 @@
       "form_message": "This channel is not in the chosen band: auto, or 36, 40, 44, 48 at 5 GHz, or 1 to 13 at 2.4 GHz."
     },
     {
-      "id": "location-needed", "level": "error",
+      "id": "location-needed", "level": "error", "platforms": ["pi", "linux", "windows"],
       "fields": ["Source.location", "Services.ftp_server"],
       "message": "[Source] location is required with ftp_server = external.",
       "form_message": "With another FTP server write its name or IP address, or the folder of the FTP program on this device."
     },
     {
-      "id": "remote-needs-external", "level": "error",
+      "id": "remote-needs-external", "level": "error", "platforms": ["pi", "linux", "windows"],
       "fields": ["Source.location", "Services.ftp_server"],
       "message": "a photo folder ftp://... needs ftp_server = external.",
       "form_message": "An FTP server on the network receives the photos: set the photo storage FTP server to External."
@@ -676,7 +736,7 @@
       "form_message": "The addresses given must be in the network of this device (the same first three numbers)."
     },
     {
-      "id": "web-port-ftp", "level": "error", "platforms": ["pi", "windows"],
+      "id": "web-port-ftp", "level": "error", "platforms": ["pi", "windows", "android"],
       "fields": ["Web.port", "FTP server.port", "FTP server.passive_ports"],
       "message": "the page port is used by the FTP server.",
       "form_message": "The page port is already used by the FTP server (its port or passive ports)."
@@ -710,6 +770,18 @@
       "fields": ["Second Wi-Fi.address", "Second Wi-Fi.fallback_address", "Network.server_address"],
       "message": "the address of the second Wi-Fi is in the network of the cameras.",
       "form_message": "The address on the second Wi-Fi must be in another network than the address of this device (other first three numbers)."
+    },
+    {
+      "id": "builtin-location-empty", "level": "error", "platforms": ["android"],
+      "fields": ["Source.location", "Services.ftp_server"],
+      "message": "[Source] location must be empty with ftp_server = builtin.",
+      "form_message": "With the built-in FTP server the photos are stored in the app's own folder: leave the photo folder empty."
+    },
+    {
+      "id": "hotspot-needs-ssid", "level": "error", "platforms": ["android"],
+      "fields": ["Hotspot.password", "Hotspot.ssid"],
+      "message": "[Hotspot] password is set but ssid is empty.",
+      "form_message": "With a hotspot password write the hotspot's name too."
     }
   ]
 }

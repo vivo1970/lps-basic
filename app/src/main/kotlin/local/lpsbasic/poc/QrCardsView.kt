@@ -126,7 +126,11 @@ class QrCardsView(context: Context) : View(context) {
         fonts()
         stroke.strokeWidth = max(2f, side / 60)
         for (p in placed) {
-            val color = if (p.card.kind == StartQr.WIFI) Color.rgb(47, 128, 237) else Color.rgb(39, 174, 96)
+            val color = when (p.card.kind) {
+                StartQr.WIFI -> Color.rgb(47, 128, 237)
+                StartQr.SETTINGS -> Color.rgb(242, 153, 74)
+                else -> Color.rgb(39, 174, 96)
+            }
             val x = ox + p.x
             val headH = titlePaint.fontSpacing + pad / 2
             fill.color = color

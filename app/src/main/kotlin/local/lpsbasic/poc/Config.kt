@@ -7,6 +7,26 @@ enum class Transition { CUT, FADE, SLIDE_LEFT, SLIDE_RIGHT, SLIDE_UP, SLIDE_DOWN
 enum class ScreenOrientation { AUTO, LANDSCAPE, PORTRAIT, LANDSCAPE_REVERSE, PORTRAIT_REVERSE }
 
 /**
+ * A problem of the settings file, attached to its setting when it has one (docs/SETTINGS-DESIGN.md), as on the
+ * Raspberry Pi and Windows. Every problem is an error: the app does not play until the file is corrected.
+ * [code] is a short stable word (bool, number, range, choice, invalid, empty, spaces, length, long, pi-only, syntax,
+ * duplicate, unknown) or the id of a rule of settings-schema.json; [text] is "[Section] key ..." (without the line).
+ */
+class Problem(val line: Int, val section: String?, val key: String?, val code: String, val text: String) {
+    val level: String get() = "error"
+
+    /** The text without "[Section] key ", as shown next to the setting in the form. */
+    val message: String
+        get() {
+            val prefix = "[$section] $key "
+            return if (section != null && key != null && text.startsWith(prefix)) text.substring(prefix.length) else text
+        }
+
+    /** As on the start screen and in expert mode: "Line 12: [FTP server] port = 0 must be between 1024 and 65535." */
+    val fullText: String get() = (if (line > 0) "Line $line: " else "") + text
+}
+
+/**
  * Minimal INI reader: [sections], key = value, full-line comments with ; or #.
  * Remembers line numbers and reports malformed lines, settings outside a section and repeated settings.
  */
@@ -18,7 +38,7 @@ class IniFile private constructor() {
     private val sectionNames = HashMap<String, String>()
     private val used = HashSet<String>()
     private val known = LinkedHashMap<String, MutableList<String>>()             // everything the program asks for
-    private val problems = ArrayList<Pair<Int, String>>()
+    private val problems = ArrayList<Problem>()
     private val renamed = HashMap<String, String>()                              // id -> the old name it was written with
 
     fun get(section: String, key: String): String? {
@@ -34,23 +54,32 @@ class IniFile private constructor() {
 
     fun line(section: String, key: String): Int = keyLines[section.lowercase(Locale.ROOT) + "." + key.lowercase(Locale.ROOT)] ?: 0
 
-    /** Structural problems plus unknown sections and settings, with line numbers. */
-    fun problems(): List<Pair<Int, String>> {
+    /** Structural problems plus unknown sections and settings, with line numbers (codes syntax, duplicate, unknown). */
+    fun problemDetails(): List<Problem> {
         val result = ArrayList(problems)
         for ((s, line) in sectionLines) {
             if (known.containsKey(s)) continue
-            result.add(line to "unknown section [${sectionNames[s]}]" + suggest(sectionNames[s]!!, known.keys.map { sectionNames[it] ?: it }, "[", "]") + ".")
+            result.add(Problem(line, sectionNames[s], null, "unknown", "unknown section [${sectionNames[s]}]" +
+                suggest(sectionNames[s]!!, known.keys.map { sectionNames[it] ?: it }, "[", "]") + "."))
         }
         for ((s, keys) in data) {
             val knownKeys = known[s] ?: continue
             for (k in keys.keys) {
                 val id = "$s.$k"
                 if (id in used) continue
-                result.add(keyLines[id]!! to "unknown setting '${keyNames[id]}' in [${sectionNames[s]}]" + suggest(keyNames[id]!!, knownKeys, "", "") + ".")
+                result.add(Problem(keyLines[id]!!, sectionNames[s], keyNames[id], "unknown",
+                    "unknown setting '${keyNames[id]}' in [${sectionNames[s]}]" + suggest(keyNames[id]!!, knownKeys, "", "") + "."))
             }
         }
-        return result.sortedBy { it.first }
+        return result.sortedBy { it.line }
     }
+
+    /** The same problems as lines: (line, text). */
+    fun problems(): List<Pair<Int, String>> = problemDetails().map { it.line to it.text }
+
+    /** Every setting of the file as written: (section, key, value), in file order. */
+    fun entries(): List<Triple<String, String, String>> =
+        data.flatMap { (s, keys) -> keys.map { (k, v) -> Triple(sectionNames[s] ?: s, keyNames["$s.$k"] ?: k, v) } }
 
     companion object {
         private const val INVALID = "\u0000invalid"
@@ -69,20 +98,20 @@ class IniFile private constructor() {
                 if (line.isEmpty() || line[0] == ';' || line[0] == '#') continue
                 if (line[0] == '[') {
                     if (line.last() != ']') {
-                        ini.problems.add(no to "'$line' is not a valid section name (expected [Name]).")
+                        ini.problems.add(Problem(no, null, null, "syntax", "'$line' is not a valid section name (expected [Name])."))
                         section = INVALID
                         continue
                     }
                     val name = line.substring(1, line.length - 1).trim()
                     val s = name.lowercase(Locale.ROOT)
-                    if (ini.sectionLines.containsKey(s)) ini.problems.add(no to "section [$name] appears again (first on line ${ini.sectionLines[s]}); keep one.")
+                    if (ini.sectionLines.containsKey(s)) ini.problems.add(Problem(no, name, null, "duplicate", "section [$name] appears again (first on line ${ini.sectionLines[s]}); keep one."))
                     else { ini.sectionLines[s] = no; ini.sectionNames[s] = name }
                     section = s
                     continue
                 }
                 val eq = line.indexOf('=')
                 if (eq <= 0) {
-                    ini.problems.add(no to "'${if (line.length > 40) line.substring(0, 40) + "..." else line}' is not a setting (expected name = value).")
+                    ini.problems.add(Problem(no, null, null, "syntax", "'${if (line.length > 40) line.substring(0, 40) + "..." else line}' is not a setting (expected name = value)."))
                     continue
                 }
                 var key = line.substring(0, eq).trim()
@@ -92,16 +121,16 @@ class IniFile private constructor() {
                 }
                 var value = line.substring(eq + 1).trim()
                 if (value.length >= 2 && value.first() == '"' && value.last() == '"') value = value.substring(1, value.length - 1)
-                if (section == null) { ini.problems.add(no to "'$key' is before the first [section]."); continue }
+                if (section == null) { ini.problems.add(Problem(no, null, null, "syntax", "'$key' is before the first [section].")); continue }
                 if (section == INVALID) continue
                 val k = key.lowercase(Locale.ROOT)
                 val sec = ini.data.getOrPut(section) { LinkedHashMap() }
                 val id = "$section.$k"
                 if (sec.containsKey(k)) {
                     val first = oldKey ?: ini.renamed[id]
-                    ini.problems.add(no to if (first != null)
+                    ini.problems.add(Problem(no, ini.sectionNames[section], key, "duplicate", if (first != null)
                         "[${ini.sectionNames[section]}] $key and its old name $first are both set (lines ${ini.keyLines[id]} and $no); keep only $key."
-                    else "[${ini.sectionNames[section]}] $key appears again (first on line ${ini.keyLines[id]}); keep one.")
+                    else "[${ini.sectionNames[section]}] $key appears again (first on line ${ini.keyLines[id]}); keep one."))
                     continue
                 }
                 oldKey?.let { ini.renamed[id] = it }
@@ -194,6 +223,15 @@ class Config {
     var hotspotSsid = ""
     var hotspotPassword = ""
 
+    // [Web]: the settings page; in the app always, from the network only with a page password
+    var webEditor = true
+    var webPassword = ""
+    var webPort = 8081                      // 8080 is the page of Live Photo Show Send, maybe on the same phone
+    var lowSpaceWarningMb = 2048
+
+    /** The settings page answers to computers and phones on the network. */
+    val webOnNetwork: Boolean get() = webEditor && webPassword.isNotEmpty()
+
     val sourceMode: SourceMode
         get() = when {
             builtinFtpServer -> SourceMode.BUILTIN_FTP
@@ -215,24 +253,31 @@ class Config {
         const val CAMERA_PORT_FOLDER = "DCIM/CameraPort"
         const val MAX_DEVICE_NAME = 40
 
-        /** Parses the text; every entry added to [errors] is a blocking error, in file order. */
+        /** Parses the text; every entry added to [errors] is a blocking error ("Line n: ..."), in file order. */
         fun parse(text: String, errors: MutableList<String>): Config {
+            val (c, problems) = check(text)
+            for (p in problems) errors.add(p.fullText)
+            return c
+        }
+
+        /** The settings and every problem of the text, each with its setting and code (in file order). */
+        fun check(text: String): Pair<Config, List<Problem>> {
             val ini = IniFile.parse(text)
             val c = Config()
-            val p = ArrayList<Pair<Int, String>>()
-            fun add(s: String, k: String, msg: String) { p.add(ini.line(s, k) to "[$s] $k $msg") }
+            val p = ArrayList<Problem>()
+            fun add(s: String, k: String, msg: String, code: String = "invalid") { p.add(Problem(ini.line(s, k), s, k, code, "[$s] $k $msg")) }
 
             ini.get("Source", "location")?.trim()?.let { c.folder = it }
             val schemed = Regex("^[a-z][a-z0-9+.-]*://", RegexOption.IGNORE_CASE).containsMatchIn(c.folder)
             if (schemed) parseRemote(c.folder, c, ini, p)
             ini.get("Source", "remote_user")?.let {
-                if (it.trim().contains(' ')) add("Source", "remote_user", "must be one word without spaces.") else c.remoteUser = it.trim()
+                if (it.trim().contains(' ')) add("Source", "remote_user", "must be one word without spaces.", "spaces") else c.remoteUser = it.trim()
             }
             ini.get("Source", "remote_password")?.let { c.remotePassword = it }
             c.includeSubfolders = bool(ini, "Source", "include_subfolders", c.includeSubfolders, p)
             ini.get("Source", "extensions")?.let { raw ->
                 val list = raw.split(',', ';', ' ').map { it.trim().trimStart('.').lowercase(Locale.ROOT) }.filter { it.isNotEmpty() }.distinct()
-                if (list.isNotEmpty()) c.extensions = list else add("Source", "extensions", "is empty (example: jpg, jpeg, heic).")
+                if (list.isNotEmpty()) c.extensions = list else add("Source", "extensions", "is empty (example: jpg, jpeg, heic).", "empty")
             }
             c.pollIntervalSeconds = dbl(ini, "Source", "poll_interval_seconds", c.pollIntervalSeconds, 0.5, 60.0, p)
             c.showExistingAtStart = bool(ini, "Source", "show_existing_at_start", c.showExistingAtStart, p)
@@ -262,13 +307,13 @@ class Config {
             ini.get("Display", "device_name")?.let { v ->
                 c.deviceName = v.trim()
                 if (c.deviceName.length > MAX_DEVICE_NAME || c.deviceName.any { it.isISOControl() })
-                    err(ini, p, "Display", "device_name", "must be at most $MAX_DEVICE_NAME characters (letters, digits, spaces and symbols).")
+                    add("Display", "device_name", "must be at most $MAX_DEVICE_NAME characters (letters, digits, spaces and symbols).", "long")
             }
 
             ini.get("Transition", "type")?.let { raw ->
                 val t = parseTransition(raw)
                 if (t != null) c.transition = t
-                else add("Transition", "type", "= '$raw' is not valid (CUT, FADE, SLIDE_LEFT, SLIDE_RIGHT, SLIDE_UP, SLIDE_DOWN, RANDOM).")
+                else add("Transition", "type", "= '$raw' is not valid (CUT, FADE, SLIDE_LEFT, SLIDE_RIGHT, SLIDE_UP, SLIDE_DOWN, RANDOM).", "choice")
             }
             c.transitionMs = int(ini, "Transition", "duration_ms", c.transitionMs, 0, 10000, p)
             ini.get("Transition", "random_set")?.let { raw ->
@@ -276,22 +321,22 @@ class Config {
                 for (part in raw.split(',', ';', ' ').filter { it.isNotBlank() }) {
                     val t = parseTransition(part)
                     if (t != null && t != Transition.RANDOM) { if (t !in set) set.add(t) }
-                    else add("Transition", "random_set", "contains '$part' (allowed: CUT, FADE, SLIDE_LEFT, SLIDE_RIGHT, SLIDE_UP, SLIDE_DOWN).")
+                    else add("Transition", "random_set", "contains '$part' (allowed: CUT, FADE, SLIDE_LEFT, SLIDE_RIGHT, SLIDE_UP, SLIDE_DOWN).", "choice")
                 }
-                if (set.isNotEmpty()) c.randomSet = set else if (raw.isBlank()) add("Transition", "random_set", "is empty.")
+                if (set.isNotEmpty()) c.randomSet = set else if (raw.isBlank()) add("Transition", "random_set", "is empty.", "empty")
             }
 
             c.builtinApWifi = service(ini, "ap_wifi", false, p)
             c.builtinFtpServer = service(ini, "ftp_server", c.builtinFtpServer, p)
             c.builtinDhcpServer = service(ini, "dhcp_server", false, p)
             ini.get("Services", "ntp_server") // removed from Live Photo Show Basic: ignored silently in older files
-            if (c.builtinApWifi) add("Services", "ap_wifi", "= builtin is not available on Android: use the phone's hotspot (write external).")
-            if (c.builtinDhcpServer) add("Services", "dhcp_server", "= builtin is not available on Android: the hotspot gives the addresses (write external).")
+            if (c.builtinApWifi) add("Services", "ap_wifi", "= builtin is not available on Android: use the phone's hotspot (write external).", "pi-only")
+            if (c.builtinDhcpServer) add("Services", "dhcp_server", "= builtin is not available on Android: the hotspot gives the addresses (write external).", "pi-only")
 
             c.ftpPort = int(ini, "FTP server", "port", c.ftpPort, 1024, 65535, p)
             ini.get("FTP server", "user")?.let {
                 if (it.trim().isNotEmpty() && !it.trim().contains(' ')) c.ftpUser = it.trim()
-                else add("FTP server", "user", "must be one word without spaces.")
+                else add("FTP server", "user", "must be one word without spaces.", if (it.trim().isEmpty()) "empty" else "spaces")
             }
             ini.get("FTP server", "password")?.let { c.ftpPassword = it }
             ini.get("FTP server", "passive_ports")?.let { raw ->
@@ -305,26 +350,35 @@ class Config {
 
             ini.get("Hotspot", "ssid")?.let { v ->
                 c.hotspotSsid = v.trim()
-                if (c.hotspotSsid.toByteArray(Charsets.UTF_8).size > 32) add("Hotspot", "ssid", "must be at most 32 characters (as on the phone).")
+                if (c.hotspotSsid.toByteArray(Charsets.UTF_8).size > 32) add("Hotspot", "ssid", "must be at most 32 characters (as on the phone).", "length")
             }
             ini.get("Hotspot", "password")?.let { v ->
                 c.hotspotPassword = v
-                if (v.isNotEmpty() && (v.length < 8 || v.length > 63)) add("Hotspot", "password", "must be 8 to 63 characters (empty = open hotspot), as on the phone.")
+                if (v.isNotEmpty() && (v.length < 8 || v.length > 63)) add("Hotspot", "password", "must be 8 to 63 characters (empty = open hotspot), as on the phone.", "length")
             }
-            if (c.hotspotPassword.isNotEmpty() && c.hotspotSsid.isEmpty())
-                add("Hotspot", "password", "is set but ssid is empty: write the hotspot's name too.")
 
-            // ---- combinations that cannot work
+            c.webEditor = bool(ini, "Web", "editor", c.webEditor, p)
+            ini.get("Web", "password")?.let { v ->
+                c.webPassword = v
+                if (v.isNotEmpty() && (v.length < 8 || v.length > 63)) add("Web", "password", "must be 8 to 63 characters (empty = the page only in this app).", "length")
+            }
+            c.webPort = int(ini, "Web", "port", c.webPort, 1024, 65535, p)
+            c.lowSpaceWarningMb = int(ini, "Web", "low_space_warning_mb", c.lowSpaceWarningMb, 0, 10000000, p)
+
+            // ---- combinations that cannot work (rules of settings-schema.json)
+            if (c.hotspotPassword.isNotEmpty() && c.hotspotSsid.isEmpty())
+                add("Hotspot", "password", "is set but ssid is empty: write the hotspot's name too.", "hotspot-needs-ssid")
             if (c.builtinFtpServer && c.folder.isNotEmpty())
                 add("Source", "location", "= ${c.folder}: leave it empty with ftp_server = builtin (the photos received by the FTP server " +
-                    "of this app are stored in its own folder). For Camera Port or an ftp:// address write ftp_server = external.")
+                    "of this app are stored in its own folder). For Camera Port or an ftp:// address write ftp_server = external.", "builtin-location-empty")
             if (!c.builtinFtpServer && c.folder.isEmpty()) c.folder = CAMERA_PORT_FOLDER   // empty: Camera Port's folder
             if (c.builtinFtpServer && c.ftpPort >= c.ftpPassiveFirst && c.ftpPort <= c.ftpPassiveLast)
-                add("FTP server", "port", "= ${c.ftpPort} is inside passive_ports ${c.ftpPassiveFirst}-${c.ftpPassiveLast}.")
+                add("FTP server", "port", "= ${c.ftpPort} is inside passive_ports ${c.ftpPassiveFirst}-${c.ftpPassiveLast}.", "ftp-port-passive")
+            if (c.builtinFtpServer && c.webEditor && (c.webPort == c.ftpPort || c.webPort in c.ftpPassiveFirst..c.ftpPassiveLast))
+                add("Web", "port", "= ${c.webPort} is already used by the FTP server ([FTP server] port / passive_ports).", "web-port-ftp")
 
-            p.addAll(ini.problems())
-            for ((line, msg) in p.sortedBy { it.first }) errors.add((if (line > 0) "Line $line: " else "") + msg)
-            return c
+            p.addAll(ini.problemDetails())
+            return c to p.sortedBy { it.line }
         }
 
         fun parseTransition(text: String): Transition? =
@@ -339,22 +393,22 @@ class Config {
                 else -> null
             }
 
-        private fun err(ini: IniFile, p: MutableList<Pair<Int, String>>, s: String, k: String, msg: String) {
-            p.add(ini.line(s, k) to "[$s] $k $msg")
+        private fun err(ini: IniFile, p: MutableList<Problem>, s: String, k: String, msg: String, code: String) {
+            p.add(Problem(ini.line(s, k), s, k, code, "[$s] $k $msg"))
         }
 
-        private fun service(ini: IniFile, key: String, def: Boolean, p: MutableList<Pair<Int, String>>): Boolean {
+        private fun service(ini: IniFile, key: String, def: Boolean, p: MutableList<Problem>): Boolean {
             val v = ini.get("Services", key)?.trim()?.lowercase(Locale.ROOT) ?: return def
             return when (v) {
                 "", "external" -> false
                 "builtin" -> true
-                else -> { err(ini, p, "Services", key, "= '$v' must be 'external' or 'builtin'."); def }
+                else -> { err(ini, p, "Services", key, "= '$v' must be 'external' or 'builtin'.", "choice"); def }
             }
         }
 
         /** location = ftp://host[:port][/path]: another FTP server (for example a NAS) that receives the photos. */
-        private fun parseRemote(url: String, c: Config, ini: IniFile, p: MutableList<Pair<Int, String>>) {
-            fun bad(msg: String) = err(ini, p, "Source", "location", "= '$url': $msg")
+        private fun parseRemote(url: String, c: Config, ini: IniFile, p: MutableList<Problem>) {
+            fun bad(msg: String) = err(ini, p, "Source", "location", "= '$url': $msg", "invalid")
             val m = Regex("^([a-z][a-z0-9+.-]*)://([^/]*)(/.*)?$", RegexOption.IGNORE_CASE).matchEntire(url)
                 ?: return bad("write the FTP server's address, for example ftp://192.168.1.10/photos.")
             val scheme = m.groupValues[1].lowercase(Locale.ROOT)
@@ -385,27 +439,27 @@ class Config {
             c.remotePath = "/" + path.split('/').filter { it.isNotEmpty() }.joinToString("/")
         }
 
-        private fun bool(ini: IniFile, s: String, k: String, def: Boolean, p: MutableList<Pair<Int, String>>): Boolean {
+        private fun bool(ini: IniFile, s: String, k: String, def: Boolean, p: MutableList<Problem>): Boolean {
             val v = ini.get(s, k) ?: return def
             return when (v.trim().lowercase(Locale.ROOT)) {
                 "true", "yes", "on", "1" -> true
                 "false", "no", "off", "0" -> false
-                else -> { err(ini, p, s, k, "= '$v' must be true or false."); def }
+                else -> { err(ini, p, s, k, "= '$v' must be true or false.", "bool"); def }
             }
         }
 
-        private fun int(ini: IniFile, s: String, k: String, def: Int, min: Int, max: Int, p: MutableList<Pair<Int, String>>): Int {
+        private fun int(ini: IniFile, s: String, k: String, def: Int, min: Int, max: Int, p: MutableList<Problem>): Int {
             val v = ini.get(s, k) ?: return def
-            val n = v.trim().toIntOrNull() ?: run { err(ini, p, s, k, "= '$v' is not a whole number."); return def }
-            if (n < min || n > max) { err(ini, p, s, k, "= $n must be between $min and $max."); return n.coerceIn(min, max) }
+            val n = v.trim().toIntOrNull() ?: run { err(ini, p, s, k, "= '$v' is not a whole number.", "number"); return def }
+            if (n < min || n > max) { err(ini, p, s, k, "= $n must be between $min and $max.", "range"); return n.coerceIn(min, max) }
             return n
         }
 
-        private fun dbl(ini: IniFile, s: String, k: String, def: Double, min: Double, max: Double, p: MutableList<Pair<Int, String>>): Double {
+        private fun dbl(ini: IniFile, s: String, k: String, def: Double, min: Double, max: Double, p: MutableList<Problem>): Double {
             val v = ini.get(s, k) ?: return def
-            val n = v.trim().replace(',', '.').toDoubleOrNull() ?: run { err(ini, p, s, k, "= '$v' is not a number."); return def }
+            val n = v.trim().replace(',', '.').toDoubleOrNull() ?: run { err(ini, p, s, k, "= '$v' is not a number.", "number"); return def }
             if (n < min || n > max) {
-                err(ini, p, s, k, "= ${v.trim()} must be between ${fmt(min)} and ${fmt(max)}.")
+                err(ini, p, s, k, "= ${v.trim()} must be between ${fmt(min)} and ${fmt(max)}.", "range")
                 return n.coerceIn(min, max)
             }
             return n
@@ -413,10 +467,10 @@ class Config {
 
         private fun fmt(d: Double) = if (d == Math.floor(d)) d.toLong().toString() else d.toString()
 
-        private fun <T> choice(ini: IniFile, s: String, k: String, def: T, p: MutableList<Pair<Int, String>>, map: Map<String, T>): T {
+        private fun <T> choice(ini: IniFile, s: String, k: String, def: T, p: MutableList<Problem>, map: Map<String, T>): T {
             val v = ini.get(s, k) ?: return def
             return map[v.trim().lowercase(Locale.ROOT)]
-                ?: run { err(ini, p, s, k, "= '$v' is not valid (${map.keys.joinToString(", ")})."); def }
+                ?: run { err(ini, p, s, k, "= '$v' is not valid (${map.keys.joinToString(", ")}).", "choice"); def }
         }
     }
 }
@@ -424,8 +478,8 @@ class Config {
 /** Text written to lps-basic.ini on first run. */
 const val DEFAULT_INI = """; Live Photo Show Basic for Android - configuration file
 ;
-; Lines starting with ; or # are comments. Changes apply when you save in the app
-; (long-press the screen during playback to open this file for editing) or restart the app.
+; Lines starting with ; or # are comments. Usually the settings are changed in the settings page: long-press the
+; screen during playback (or open the page from a computer, see [Web]); Expert mode there shows this file.
 ; The file is checked: a misspelt name, a wrong value or a setting that appears twice is an error,
 ; and photos are not shown until it is corrected (the errors are listed with their line numbers).
 ; Booleans: true / false.
@@ -532,4 +586,17 @@ max_connections = 8
 ; Empty ssid = no Wi-Fi QR code.
 ssid =
 password =
+
+[Web]
+; The settings page. In this app it always opens (long-press the screen). From a computer or another phone on the
+; same network (http://<phone address>:<port>/, shown on the start screen) only with a page password.
+; false = the page does not answer from the network.
+editor = true
+; 8 to 63 characters, asked by the browser (any user name). Empty = the page opens only in this app.
+password =
+; Android apps cannot use ports below 1024 (8080 is the page of Live Photo Show Send). If another app uses it,
+; the next free port is used.
+port = 8081
+; The settings page warns when the free space where the photos are stored is below this (MB; 0 = never).
+low_space_warning_mb = 2048
 """

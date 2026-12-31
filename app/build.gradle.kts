@@ -47,7 +47,18 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+
+    // The settings page: the same form, schema and logo as on the Raspberry Pi and Windows (one copy, in linux/lpsbasic)
+    sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/settings-assets"))
 }
+
+val settingsAssets = tasks.register<Copy>("settingsAssets") {
+    from(rootProject.file("linux/lpsbasic")) {
+        include("settings-form.html", "settings-schema.json", "logo.png", "favicon.ico")
+    }
+    into(layout.buildDirectory.dir("generated/settings-assets"))
+}
+tasks.named("preBuild") { dependsOn(settingsAssets) }
 
 kotlin {
     compilerOptions {

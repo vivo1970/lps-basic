@@ -3,13 +3,15 @@ package local.lpsbasic.poc
 /**
  * QR codes of the start screen in coloured cards: Wi-Fi (the standard WIFI:T:WPA;S:name;P:password;; text, with
  * [Hotspot] ssid and password) and LPS Send (the built-in FTP server as ftp://user:password@address:port/ for the
- * Live Photo Show Send app). Same texts as linux/lpsbasic/startqr.py and windows/src/StartQr.cs.
+ * Live Photo Show Send app) and Settings (the address of the settings page, when it answers to the network).
+ * Same texts as linux/lpsbasic/startqr.py and windows/src/StartQr.cs.
  */
 object StartQr {
     const val WIFI = "wifi"
     const val SEND = "send"
+    const val SETTINGS = "settings"
 
-    fun title(kind: String) = if (kind == WIFI) "Wi-Fi" else "LPS Send"
+    fun title(kind: String) = when (kind) { WIFI -> "Wi-Fi"; SETTINGS -> "Settings"; else -> "LPS Send" }
 
     /** Wi-Fi QR text as phone cameras read it; \ ; , : and " are escaped with a backslash. */
     fun wifiText(ssid: String, password: String): String {

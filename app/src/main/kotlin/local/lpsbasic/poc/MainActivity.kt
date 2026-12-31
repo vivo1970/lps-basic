@@ -29,6 +29,7 @@ import android.widget.TextView
 import java.io.File
 import java.io.IOException
 import java.net.BindException
+import java.lang.ref.WeakReference
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -81,17 +82,32 @@ class MainActivity : Activity() {
         loadConfig()
         buildViews()
         applyWindowSettings()
+        SettingsServer.ensure(this)   // the settings page: in the app, and on the network with a page password
     }
 
     override fun onStart() {
         super.onStart()
-        if (configFile(this).lastModified() != loadedConfigStamp) { // edited meanwhile
+        started = WeakReference(this)
+        startPlayback()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (started?.get() === this) started = null
+        stopPlayback()
+    }
+
+    /** Plays with the settings of the file (read again when it was changed, or when a restart was asked). */
+    private fun startPlayback() {
+        if (configFile(this).lastModified() != loadedConfigStamp || restartAsked) { // edited meanwhile, or Restart
+            restartAsked = false
             stopWatcher()
             watcher = null          // the next watcher and sources use the new settings
             remote = null
             sourceStatus = ""
             events.clear()
             loadConfig()
+            SettingsServer.ensure(this)   // [Web] changed in the file (for example from a PC over USB)
             applyWindowSettings()
             resetStage()
         }
@@ -115,8 +131,7 @@ class MainActivity : Activity() {
         }
     }
 
-    override fun onStop() {
-        super.onStop()
+    private fun stopPlayback() {
         status.removeCallbacks(refreshStatus)
         stopMotion()
         finishTransitionNow()
@@ -161,10 +176,9 @@ class MainActivity : Activity() {
         else Log.w(TAG, "config $file has ${errors.size} error(s): not playing")
     }
 
+    /** The settings form (SettingsActivity); the plain text editor when the page cannot run. */
     private fun openEditor() {
-        val i = Intent(this, ConfigActivity::class.java)
-        if (configErrors.isNotEmpty()) i.putStringArrayListExtra(ConfigActivity.EXTRA_ERRORS, ArrayList(configErrors))
-        startActivity(i)
+        startActivity(Intent(this, SettingsActivity::class.java))
     }
 
     private fun applyWindowSettings() {
@@ -338,6 +352,8 @@ class MainActivity : Activity() {
             }
         }
         lines += "Long-press the screen to change the settings."
+        SettingsServer.networkUrls().takeIf { it.isNotEmpty() }?.let { lines += "Settings page: " + it.joinToString("  or  ") }
+        SettingsServer.portNote().takeIf { it.isNotEmpty() }?.let { lines += it }
         StartLayout.screenNotice(stage.width, stage.height).takeIf { it.isNotEmpty() }?.let { lines += "! $it" }
         // The phone's name on its own line, right below the program name.
         showStatus(lines, "Live Photo Show Basic ${BuildConfigInfo.version(this)}\n${deviceName()}")
@@ -355,6 +371,8 @@ class MainActivity : Activity() {
             }
             StartQr.card(StartQr.SEND, entries)?.let { list.add(it) }
         }
+        SettingsServer.networkUrls().take(2).map { it to it.removePrefix("http://").trimEnd('/') }.takeIf { it.isNotEmpty() }
+            ?.let { StartQr.card(StartQr.SETTINGS, it) }?.let { list.add(it) }
         return list
     }
 
@@ -431,12 +449,7 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { rightMargin = if (on) margin else 0 }
     }
 
-    /** [Display] device_name, or the phone's name (Settings > About phone), or its model. */
-    private fun deviceName(): String {
-        if (cfg.deviceName.isNotEmpty()) return cfg.deviceName
-        val name = try { android.provider.Settings.Global.getString(contentResolver, android.provider.Settings.Global.DEVICE_NAME) } catch (e: Exception) { null }
-        return name?.takeIf { it.isNotBlank() } ?: Build.MODEL ?: "Android"
-    }
+    private fun deviceName(): String = deviceName(this, cfg)
 
     /** The values to enter in the camera's FTP profile, or why the built-in FTP server is not running. */
     private fun ftpLine(): String {
@@ -739,6 +752,27 @@ class MainActivity : Activity() {
         fun configFile(context: Context): File {
             val dir = context.getExternalFilesDir(null) ?: context.filesDir
             return File(dir, Config.FILE_NAME)
+        }
+
+        /** [Display] device_name, or the phone's name (Settings > About phone), or its model. */
+        fun deviceName(context: Context, cfg: Config): String {
+            if (cfg.deviceName.isNotEmpty()) return cfg.deviceName
+            val name = try { android.provider.Settings.Global.getString(context.contentResolver, android.provider.Settings.Global.DEVICE_NAME) } catch (e: Exception) { null }
+            return name?.takeIf { it.isNotBlank() } ?: Build.MODEL ?: "Android"
+        }
+
+        private var started: WeakReference<MainActivity>? = null
+        @Volatile private var restartAsked = false
+
+        /**
+         * The player starts again with the saved settings (Save or Restart in the settings page): now when it is on the
+         * screen, otherwise when it comes back (the settings page in front of it).
+         */
+        fun restartPlayer() {
+            restartAsked = true
+            val a = started?.get() ?: return
+            a.stopPlayback()
+            a.startPlayback()
         }
     }
 }

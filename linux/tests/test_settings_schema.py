@@ -147,7 +147,7 @@ class SchemaFormatTest(unittest.TestCase):
         self.assertIsNotNone(S.setting(S.for_platform("windows"), "Display", "always_on_top"))
         self.assertIsNone(S.setting(pi, "Display", "always_on_top"))
         self.assertNotIn("ap-dhcp-together", [r["id"] for r in linux["rules"]])
-        for sch in (pi, linux, S.for_platform("windows")):
+        for sch in (pi, linux, S.for_platform("windows"), S.for_platform("android")):
             self.assertNotIn("platforms", json.dumps(sch))
             self.assertNotIn("overrides", json.dumps(sch))
         # Windows: its own built-in DHCP server (Setup B), its own texts
@@ -160,6 +160,18 @@ class SchemaFormatTest(unittest.TestCase):
         self.assertNotIn("heic", [o["value"] for o in S.setting(pi, "Source", "extensions")[1]["options"]])
         self.assertIn("Setup B", json.dumps([s for s in win["sections"] if s["name"] == "Services"][0]["notes"]))
         self.assertIn("dhcp-needs-address", [r["id"] for r in win["rules"]])
+        # Android: Camera Port by default, its hotspot, no window or network settings of a computer
+        android = S.for_platform("android")
+        self.assertEqual(names(android), ["Source", "Display", "Transition", "FTP server", "Hotspot", "Web", "Validation"])
+        self.assertEqual(S.setting(android, "Services", "ftp_server")[1]["default"], "external")
+        self.assertEqual(S.setting(android, "FTP server", "port")[1]["default"], "2121")
+        self.assertEqual(S.setting(android, "Web", "port")[1]["min"], 1024)
+        self.assertIsNone(S.setting(android, "Display", "fullscreen"))
+        self.assertIsNone(S.setting(pi, "Display", "screen_orientation"))
+        self.assertTrue(S.setting(android, "Source", "location")[1]["local_first"])
+        self.assertEqual(sorted(r["id"] for r in android["rules"]),
+                         ["builtin-location-empty", "ftp-port-passive", "hotspot-needs-ssid", "web-port-ftp"])
+        self.assertNotIn("Hotspot", names(pi))
 
     def test_hints(self):
         pi = S.for_platform("pi")
@@ -279,6 +291,8 @@ RULE_CASES = {
     "wifi2-needs-password": {"Second Wi-Fi.mode": "access_point"},
     "wifi2-address-network": {"Second Wi-Fi.mode": "access_point", "Second Wi-Fi.password": "second-pass",
                               "Second Wi-Fi.address": "192.168.50.20"},
+    "builtin-location-empty": None,                   # Android only (checked by the Android host checks)
+    "hotspot-needs-ssid": None,                       # Android only
 }
 
 
@@ -303,7 +317,8 @@ class RulesTest(unittest.TestCase):
                  "pi-only", "not-found", "heic-not-here", "syntax", "duplicate", "unknown"}
         with open(C.__file__, encoding="utf-8") as f:
             codes = set(re.findall(r'code="([a-z0-9-]+)"', f.read()))
-        self.assertEqual(sorted(codes - words), sorted(r["id"] for r in S.load()["rules"]))
+        here = [r["id"] for r in S.load()["rules"] if set(r.get("platforms", PARSER_PLATFORMS)) & set(PARSER_PLATFORMS)]
+        self.assertEqual(sorted(codes - words), sorted(here))
 
 
 class StructuredProblemsTest(unittest.TestCase):

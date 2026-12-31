@@ -4,6 +4,27 @@ All notable changes to Live Photo Show Basic are documented in this file.
 
 ## [Unreleased]
 
+Android.
+
+### Added
+
+- **Android: the settings page is a form**, the same as on Windows and the Raspberry Pi: long-press the screen. Each
+  setting with an explanation and the right field, checked while typing, problems shown on their fields, Save only
+  when everything is correct (only the changed values are written, comments kept), then the player starts again.
+  Expert mode (the whole file), Defaults, Restart, Delete photos and the free space. **Export** uses the Android Save
+  dialog, **Import** the file chooser; Back asks before leaving with changes not saved.
+- The settings page **from a computer or another phone** on the same network, with a page password (new `[Web]`
+  section: `editor`, `password`, `port` (default 8081, because 8080 is the page of Live Photo Show Send),
+  `low_space_warning_mb`). The start screen shows its address and an orange **Settings** QR code. Without a password
+  the page opens only in the app.
+- The form on Android: "Photo storage FTP server" first (External - Camera Port or another FTP app, the default;
+  Builtin; or another FTP server such as a NAS), the hotspot name and password for the Wi-Fi QR code, the screen
+  orientation, HEIC / HEIF in the photo types.
+
+### Changed
+
+- Android: the plain text editor of the settings is used only when the settings page cannot start.
+
 ## [0.3.4] - 2026-12-31
 
 Windows and Raspberry Pi / Linux. The Android app stays at 0.3.3 (its settings form comes later).

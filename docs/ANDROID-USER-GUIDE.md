@@ -167,14 +167,30 @@ ftp_server = external
    a pause between them.
    Photos already received before the start are not shown; each new photo replaces the previous one with the chosen
    transition.
-4. **Long-press** the screen to open the settings (transition, duration, screen orientation, ...).
-   **Save & Restart** saves them and starts the player again with the new settings (start screen).
-   The same file, `lps-basic.ini`, is in `Android/data/com.andreavivoda.lps.basic/files/` and can be edited from a PC over USB.
-   The settings are checked: a misspelt name (for example `tipe = FADE`), a wrong value or a setting written twice is
-   an error. Save & Restart refuses a file with errors and lists them with their line numbers (the cursor goes to the first one).
-   If the file was changed from the PC and has errors, Live Photo Show Basic shows no photos, lists the errors and opens the
-   settings directly.
-5. **Delete photos** (in the settings) deletes the photos stored by the app, to free space on the phone: it shows how
+4. **Long-press** the screen to open the **settings page**: a form with every setting, its explanation and the right
+   field (switch, list, number, password with Show). The less used settings are folded under "More settings";
+   settings not used with the other choices are greyed out with the reason. The values are checked while you type:
+   a wrong value is shown on its field with what can be written, two settings that cannot go together are shown on
+   both, and **Save** stays off until every error is corrected. Save writes only the changed values (the comments of
+   the file are kept) and starts the player again with the new settings (start screen); **Restart** starts it again
+   without changes. Back asks before leaving with changes not saved.
+   - **Expert mode** shows the whole file, `lps-basic.ini`, as text (Check, Save, errors that jump to their line).
+     The same file is in `Android/data/com.andreavivoda.lps.basic/files/` and can be edited from a PC over USB.
+     If the file was changed from the PC and has errors, Live Photo Show Basic shows no photos, lists the errors and
+     opens the settings page directly.
+   - **Export** saves a copy of the settings in a file you choose (`LPS-Basic_Settings_YYYYMMDD_HHMMSS.ini`);
+     **Import** opens such a file and shows its settings in the form, with any errors on their fields: nothing is
+     saved until Save. **Defaults** puts back the default values, keeping the device name, the hotspot QR code
+     and the page password.
+   - **From a computer or another phone** on the same network: set a **page password** ("This settings page" > Page password,
+     8 to 63 characters) and Save. The start screen then shows "Settings page: http://<phone address>:8081/" and an
+     orange **Settings** QR code; the browser asks for the password (any user name). Without a password the page
+     opens only in the app. Port 8081 because 8080 is the page of Live Photo Show Send, which can run on the same
+     phone; if another app uses the port, the next free one is used and the start screen says so.
+   - "Hotspot of this phone": the network name and password of the phone's hotspot, written in the settings, give a **Wi-Fi** QR
+     code on the start screen for the camera or a second phone (the hotspot itself is still set in the phone's
+     settings).
+5. **Delete photos** (at the top of the settings page) deletes the photos stored by the app, to free space on the phone: it shows how
    many photos and how much space, and asks for confirmation. With the built-in FTP server these are the photos in
    `Android/data/com.andreavivoda.lps.basic/files/Received`; with `location = ftp://...` the downloaded copies in the
    app's cache (nothing is deleted on the NAS). Only photo files (JPEG, HEIC, RAW such as NEF, and the types in
@@ -197,6 +213,7 @@ The screen stays on while Live Photo Show Basic is in front. Keep the phone on t
 | Worked yesterday, not today | the hotspot address changed: compare the start screen with the camera profile |
 | Screen goes black by itself | a magnetic case or a magnet near the top of the phone acts as a "cover closed" sensor on Samsung phones; remove it. Also check the battery saver |
 | Photo shown sideways | camera's orientation recording on; try `match_screen_orientation` and `screen_orientation` in the settings |
-| "The settings file lps-basic.ini has errors" | correct the lines listed (long-press opens the settings) and Save & Restart; for misspelt names the message suggests the right one |
+| "The settings file lps-basic.ini has errors" | correct the lines listed (long-press opens the settings page, Expert mode shows the file) and Save; for misspelt names the message suggests the right one |
+| The settings page does not open from a computer | a page password is set ("This settings page" > Page password); the computer is on the same network as the phone; use the address on the start screen (the port may differ from 8081) |
 
 Scope, technical decisions and what was verified: [ANDROID-V01-SCOPE.md](ANDROID-V01-SCOPE.md).

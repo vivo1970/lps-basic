@@ -142,7 +142,7 @@ private fun waitFor(ms: Long, ok: () -> Boolean): Boolean {
     return ok()
 }
 
-fun main() {
+fun main(args: Array<String>) {
     section("Config") {
         val w = ArrayList<String>()
         val c = Config.parse(DEFAULT_INI, w)
@@ -650,7 +650,225 @@ fun main() {
         check(e.size == 1 && e[0].contains("ssid is empty"), "hotspot password without name: $e")
     }
 
+    section("Settings schema, parser and API") { settingsChecks(args.firstOrNull()) }
+
     println()
     println("$checks checks, $failures failed")
     exitProcess(if (failures == 0) 0 else 1)
 }
+
+/** The codes of the problems seen in these checks: each must be a word of one setting or a rule of the schema. */
+private val seenCodes = HashSet<String>()
+
+private fun problemsOf(text: String): List<Problem> = Config.check(text).second.also { ps -> ps.forEach { seenCodes.add(it.code) } }
+
+private fun settingsChecks(schemaPath: String?) {
+    val schemaFile = File(schemaPath ?: "linux/lpsbasic/settings-schema.json")
+    check(schemaFile.isFile, "schema file found: $schemaFile")
+    val full = schemaFile.readText()
+    val schema = SettingsSchema.forPlatform(full)
+    val dump = Json.write(schema)
+    check(!dump.contains("\"platforms\"") && !dump.contains("\"overrides\""), "Android schema without platforms and overrides")
+    val all = SettingsSchema.settings(schema)
+    val ids = all.map { it.id }
+    check("Display.screen_orientation" in ids && "Hotspot.ssid" in ids && "Display.fullscreen" !in ids && "Network.server_address" !in ids,
+        "Android settings: orientation and hotspot, no window or computer network settings")
+    fun withChanges(changes: Map<String, String>): String {
+        var t = DEFAULT_INI
+        for ((id, v) in changes) { val x = all.first { it.id == id }; t = SettingsSchema.setValue(t, x.section, x.key, v) }
+        return t
+    }
+
+    // the defaults of the schema are the default file; the parser knows every setting
+    val notInForm = setOf("Services.ap_wifi", "Services.dhcp_server")
+    for ((sec, key, value) in IniFile.parse(DEFAULT_INI).entries()) {
+        val x = SettingsSchema.setting(schema, sec, key)
+        if (x == null) { check("$sec.$key" in notInForm, "$sec.$key is in the schema"); continue }
+        check(x.default == value, "default of ${x.id}: schema '${x.default}', file '$value'")
+    }
+    var everything = DEFAULT_INI
+    for (x in all) everything = SettingsSchema.setValue(everything, x.section, x.key, x.default)
+    check(problemsOf(everything).none { it.code == "unknown" }, "the parser knows every setting of the schema: ${problemsOf(everything).map { it.fullText }}")
+    check(problemsOf(DEFAULT_INI).isEmpty(), "default file without problems")
+
+    // wrong values are errors on their setting; good values are not
+    fun fmt(v: Double) = if (v == Math.floor(v)) v.toLong().toString() else v.toString()
+    val rules = (Json.parse(full) as Map<*, *>)["rules"] as List<*>
+    val ruleIds = rules.map { (it as Map<*, *>)["id"].toString() }.toSet()
+    for (x in all) {
+        val bad = ArrayList<String>()
+        val mn = (x["min"] as? Number)?.toDouble(); val mx = (x["max"] as? Number)?.toDouble()
+        when (x.type) {
+            "int", "number" -> { val step = if (x.type == "int") 1.0 else 0.1; bad += listOf(fmt(mn!! - step), fmt(mx!! + step), "many") }
+            "port" -> bad += listOf("0", "65536", "port")
+            "bool" -> bad += "maybe"
+            "choice", "multichoice" -> { if (x.id != "Source.extensions") bad += "nonsense"; if (x["min_count"] != null) bad += "" }
+            "color" -> bad += "red-ish"
+            "password" -> (x["min_len"] as? Number)?.let { bad += "x".repeat(it.toInt() - 1); bad += "x".repeat((x["max_len"] as Number).toInt() + 1) }
+            "text" -> (x["max_len"] as? Number)?.let { bad += "x".repeat(it.toInt() + 1) }
+        }
+        for (b in bad) {
+            val found = problemsOf(withChanges(mapOf(x.id to b))).filter { it.section == x.section && it.key == x.key }
+            check(found.isNotEmpty(), "${x.id} = '$b' gives an error on that setting")
+        }
+        val good = when (x.type) {
+            "choice" -> (x["options"] as List<*>).map { (it as Map<*, *>)["value"].toString() }
+            "int", "number" -> listOf(fmt(mn!!), fmt(mx!!))
+            "bool" -> listOf("true", "false")
+            else -> emptyList()
+        }
+        for (g in good) {
+            val own = problemsOf(withChanges(mapOf(x.id to g))).filter { it.section == x.section && it.key == x.key && it.code !in ruleIds }
+            check(own.isEmpty(), "${x.id} = '$g' is good: ${own.map { it.fullText }}")
+        }
+    }
+
+    // each rule of Android: a case that gives it, on one of its settings
+    val cases = mapOf(
+        "builtin-location-empty" to mapOf("Services.ftp_server" to "builtin", "Source.location" to "DCIM/Other"),
+        "ftp-port-passive" to mapOf("Services.ftp_server" to "builtin", "FTP server.port" to "50010"),
+        "web-port-ftp" to mapOf("Services.ftp_server" to "builtin", "Web.port" to "2121"),
+        "hotspot-needs-ssid" to mapOf("Hotspot.password" to "secret123"),
+    )
+    val androidRules = (schema["rules"] as List<*>).map { it as Map<*, *> }
+    check(androidRules.map { it["id"] }.toSet() == cases.keys, "every Android rule has a case: ${androidRules.map { it["id"] }}")
+    for (r in androidRules) {
+        val id = r["id"].toString()
+        val got = problemsOf(withChanges(cases[id] ?: continue)).filter { it.code == id }
+        check(got.isNotEmpty() && got.all { "${it.section}.${it.key}" in (r["fields"] as List<*>) }, "rule $id given on its settings: ${got.map { it.fullText }}")
+    }
+    val words = setOf("bool", "number", "range", "choice", "ipv4", "invalid", "empty", "spaces", "length", "long", "pi-only", "not-found", "syntax", "duplicate", "unknown")
+    problemsOf("[Services]\nap_wifi = builtin\n[Bad\nx\n[Source]\nlocation = sftp://x\nlocation = y\n[Nope]\n[FTP server]\nuser = a b\npassive_ports = 9-1\n")
+
+    // structured problems: setting, code, message, line
+    val ps = problemsOf(DEFAULT_INI.replace("port = 2121", "port = 80").replace("type = FADE", "tipe = FADE"))
+    val port = ps.firstOrNull { it.section == "FTP server" && it.key == "port" }
+    check(port != null && port.code == "range" && port.message == "= 80 must be between 1024 and 65535." && port.fullText.startsWith("Line ${port.line}: [FTP server] port = 80"),
+        "problem of a setting: ${port?.fullText}")
+    val unknown = ps.firstOrNull { it.code == "unknown" }
+    check(unknown != null && unknown.section == "Transition" && unknown.key == "tipe" && unknown.fullText.contains("did you mean type?"), "unknown setting: ${unknown?.fullText}")
+    val syntax = problemsOf(DEFAULT_INI + "\nthis is not a setting\n").first { it.code == "syntax" }
+    check(syntax.key == null && SettingsSchema.report(listOf(syntax), schema)["errors"].let { (it as List<*>)[0] as Map<*, *> }["field"] == null, "a syntax problem has no field")
+    val rep = SettingsSchema.report(listOfNotNull(port), schema)["errors"].let { (it as List<*>)[0] as Map<*, *> }
+    check(rep["field"] == "FTP server.port" && rep["hint"] == "Write a whole number from 1024 to 65535.", "report: field and hint: $rep")
+    check(seenCodes.all { it in words || it in ruleIds }, "every code is a word or a rule: ${seenCodes - words - ruleIds}")
+
+    // hints: the same sentences as on the Pi and Windows
+    fun hint(id: String) = SettingsSchema.hint(all.first { it.id == id })
+    check(hint("Source.poll_interval_seconds") == "Write a number from 0.5 to 60 seconds.", "hint of a number: ${hint("Source.poll_interval_seconds")}")
+    check(hint("Display.match_screen_orientation") == "Write true or false.", "hint of a switch")
+    check(hint("Web.password") == "Write a password of 8 to 63 characters. Empty = only in this app, not from the network.", "hint of the page password: ${hint("Web.password")}")
+    check(hint("Display.device_name").contains("Empty = the name of the phone"), "hint of the device name: ${hint("Display.device_name")}")
+    check(SettingsSchema.revision("abc") == "ba7816bf8f01cfea414140de", "revision as on the Pi and Windows")
+
+    // setValue: comments kept, a value with outer spaces quoted, the old name of a setting replaced
+    val t1 = SettingsSchema.setValue("; c\n[Source]\nfolder = DCIM/Old\n", "Source", "location", "DCIM/New")
+    check(t1 == "; c\n[Source]\nlocation = DCIM/New\n", "old name 'folder' replaced: $t1")
+    check(SettingsSchema.setValue("[Display]\n", "Display", "device_name", " A ") == "[Display]\ndevice_name = \" A \"\n", "outer spaces quoted")
+    check(SettingsSchema.setValue("[A]\nx = 1\n", "Web", "password", "secret123").endsWith("[Web]\npassword = secret123\n"), "a missing section added")
+    check(try { SettingsSchema.apply(DEFAULT_INI, mapOf("Display.fullscreen" to "true"), schema); false } catch (e: SettingsSchema.ChangeError) { true },
+        "a setting of other devices is refused")
+
+    apiChecks(full)
+}
+
+private fun apiChecks(full: String) {
+    val dir = File(System.getProperty("java.io.tmpdir"), "lps-api-" + System.nanoTime()).apply { mkdirs() }
+    try {
+        var file = DEFAULT_INI
+        var saves = 0
+        var restarts = 0
+        val host = object : SettingsApi.Host {
+            override fun read() = file
+            override fun write(text: String) { file = text; saves++ }
+            override fun info(cfg: Config) = mapOf<String, Any?>("name" to "Live Photo Show Basic", "version" to "test", "here" to "on this phone")
+            override fun photos(kind: String) = mapOf<String, Any?>("note" to "not here")
+            override fun space(cfg: Config) = mapOf<String, Any?>("free" to 5L * 1073741824, "total" to 64L * 1073741824, "folder" to "/x")
+            override fun restart(): Boolean { restarts++; return true }
+            override fun exportFolder() = File(dir, "exports")
+            override fun deviceName(cfg: Config) = cfg.deviceName.ifEmpty { "Galaxy A12" }
+            override fun onSaved(before: Config, after: Config) {}
+            override fun log(msg: String) {}
+        }
+        val api = SettingsApi(full, host)
+        fun call(m: String, path: String, body: Any? = null): Pair<Int, Map<*, *>> {
+            val r = api.handle(m, path, if (body == null) "" else if (body is String) body else Json.write(body))
+            val text = String(r.body, Charsets.UTF_8)
+            return r.code to ((try { Json.parse(text) } catch (e: Exception) { null }) as? Map<*, *> ?: mapOf("raw" to text))
+        }
+        val (ci, info) = call("GET", "/api/info")
+        check(ci == 200 && info["platform"] == "android" && info["device_name"] == "Galaxy A12" && (info["features"] as List<*>).containsAll(listOf("export", "restart")),
+            "info: $info")
+        val (cs, sch) = call("GET", "/api/schema")
+        check(cs == 200 && (sch["sections"] as List<*>).isNotEmpty() && sch["platform"] == "android", "schema")
+        val (cv, v) = call("GET", "/api/values")
+        val rev = v["revision"] as String
+        check(cv == 200 && (v["values"] as Map<*, *>)["FTP server.port"] == "2121" && (v["errors"] as List<*>).isEmpty() && rev == SettingsSchema.revision(file), "values")
+
+        val (cval, val1) = call("POST", "/api/validate", mapOf("changes" to mapOf("FTP server.port" to "80")))
+        val e1 = (val1["errors"] as List<*>).map { it as Map<*, *> }
+        check(cval == 200 && e1.size == 1 && e1[0]["field"] == "FTP server.port" && (e1[0]["hint"] as String).contains("1024"), "validate: $val1")
+        check(call("POST", "/api/validate", mapOf("changes" to mapOf("Nope.x" to "1"))).first == 400, "unknown setting: 400")
+        check(call("POST", "/api/validate", mapOf("changes" to mapOf("Display.device_name" to "a\nb"))).first == 400, "two lines: 400")
+        check(call("POST", "/api/validate", "not json").first == 400, "bad JSON: 400")
+
+        check(call("POST", "/api/save", mapOf("revision" to rev, "changes" to mapOf("FTP server.port" to "80"))).first == 422 && saves == 0, "save with an error: 422")
+        check(call("POST", "/api/save", mapOf("revision" to "old", "changes" to mapOf("FTP server.port" to "2122"))).first == 409 && saves == 0, "save of an old revision: 409")
+        val (cu, un) = call("POST", "/api/save", mapOf("revision" to rev, "changes" to mapOf("FTP server.port" to "2121")))
+        check(cu == 200 && un["unchanged"] == true && saves == 0, "save without changes: not written")
+        val (cok, saved) = call("POST", "/api/save", mapOf("revision" to rev, "changes" to mapOf("FTP server.port" to "2122", "Display.device_name" to "Hall")))
+        check(cok == 200 && saves == 1 && file.contains("\nport = 2122\n") && file.contains("device_name = Hall") && file.contains("; Live Photo Show Basic for Android"),
+            "save: written with comments kept")
+        check(saved["revision"] == SettingsSchema.revision(file), "save answers the new revision")
+
+        val (cc, chk) = call("POST", "/api/check", mapOf("text" to "[FTP server]\nport = 1\n"))
+        check(cc == 200 && (chk["errors"] as List<*>).size == 1 && (chk["values"] as Map<*, *>)["FTP server.port"] == "1", "check: problems and values")
+        val r2 = SettingsSchema.revision(file)
+        check(call("POST", "/api/save-text", mapOf("revision" to r2, "text" to "[FTP server]\nport = 1\n")).first == 422, "save-text with an error: 422")
+        check(call("POST", "/api/save-text", mapOf("revision" to "old", "text" to DEFAULT_INI)).first == 409, "save-text of an old revision: 409")
+        check(call("POST", "/api/save-text", mapOf("revision" to r2, "text" to file.replace("\n", "\r\n"))).second["unchanged"] == true && saves == 1, "save-text without changes")
+        val (ct, _) = call("POST", "/api/save-text", mapOf("revision" to r2, "text" to file.replace("port = 2122", "port = 2123")))
+        check(ct == 200 && saves == 2 && file.contains("port = 2123"), "save-text written")
+
+        file = SettingsSchema.setValue(file, "Web", "password", "page-pass-1")
+        val (cd, d) = call("GET", "/api/defaults")
+        check(cd == 200 && (d["text"] as String).contains("password = page-pass-1") && (d["values"] as Map<*, *>)["FTP server.port"] == "2121" &&
+            (d["values"] as Map<*, *>)["Display.device_name"] == "Hall", "defaults keep the page password and the phone name")
+
+        val (ce, ex) = call("POST", "/api/export")
+        val name = ex["name"] as? String ?: ""
+        check(ce == 200 && name.matches(Regex("lps-basic-Hall-\\d{8}-\\d{6}\\.ini")), "export copy: $ex")
+        val (cl, list) = call("GET", "/api/exports")
+        check(cl == 200 && (list["files"] as List<*>).map { (it as Map<*, *>)["name"] } == listOf(name), "copies listed")
+        check(call("GET", "/api/exports/$name").second["text"] == file && call("GET", "/api/exports/..%2Fx.ini").first == 404, "copy read, unsafe name refused")
+        val dl = api.handle("GET", "/api/download", "")
+        check(dl.code == 200 && dl.headers["Content-Disposition"]?.contains("lps-basic-Hall-") == true && String(dl.body, Charsets.UTF_8) == file, "download")
+        check(call("POST", "/api/restart").first == 200 && restarts == 1, "restart")
+        val (csp, sp) = call("GET", "/api/space")
+        check(csp == 200 && (sp["warn"] as Number).toLong() == 2048L * 1048576 && (sp["free"] as Number).toLong() > 0, "space with the warning: $sp")
+
+        // the server: who may ask
+        val http = SettingsHttp({ m, pth, b -> api.handle(m, pth, b) }, "<html>".toByteArray(), mapOf("/logo.png" to ("image/png" to byteArrayOf(1))), "tok") {
+            SettingsHttp.Access(file.contains("password = page-pass-1"), "page-pass-1")
+        }
+        val lo = java.net.InetAddress.getByName("127.0.0.1")
+        val lan = java.net.InetAddress.getByName("192.168.43.20")
+        val wan = java.net.InetAddress.getByName("8.8.8.8")
+        fun req(m: String, pth: String, from: java.net.InetAddress, h: Map<String, String> = emptyMap(), body: String = "") =
+            http.respond(SettingsHttp.Request(m, pth, h, body, from)).code
+        val auth = "Basic " + java.util.Base64.getEncoder().encodeToString("x:page-pass-1".toByteArray())
+        check(req("GET", "/api/info", lo) == 401 && req("GET", "/api/info", lo, mapOf("x-lps-token" to "tok")) == 200, "in the app: the token (else the page password)")
+        check(req("GET", "/", lo) == 200, "the page itself opens in the app")
+        check(req("GET", "/api/info", lan) == 401 && req("GET", "/api/info", lan, mapOf("authorization" to auth)) == 200, "from the network: the password")
+        check(req("GET", "/api/info", wan, mapOf("authorization" to auth)) == 403, "never from the Internet")
+        check(req("POST", "/api/restart", lan, mapOf("authorization" to auth)) == 403 && req("POST", "/api/restart", lan, mapOf("authorization" to auth, "x-lps" to "1")) == 200,
+            "POST needs X-LPS: 1")
+        check(req("POST", "/api/check", lan, mapOf("authorization" to auth, "x-lps" to "1", "content-type" to "text/plain"), "{\"text\":\"\"}") == 403, "POST with a body needs JSON")
+        check(req("GET", "/logo.png", lan) == 200 && req("GET", "/other", lan) == 404, "the logo without password; other paths not found")
+        file = SettingsSchema.setValue(file, "Web", "password", "")
+        check(req("GET", "/api/info", lan, mapOf("authorization" to auth)) == 403 && req("GET", "/api/info", lo) == 403, "without a page password: not from the network, nor without the token")
+    } finally {
+        dir.deleteRecursively()
+    }
+}
+

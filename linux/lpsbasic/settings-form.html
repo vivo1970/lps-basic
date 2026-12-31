@@ -22,7 +22,7 @@
   header .sub { font-size: 14px; opacity: .95; }
   header a { color: #fff; font-size: 13px; flex: none; align-self: flex-start; }
   #tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 760px; margin: 10px auto 0; padding: 0 12px; }
-  #space { flex: 1 1 240px; font-size: 14px; color: var(--muted); }
+  #space { flex: 1 1 240px; font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
   #space.low { color: var(--red); font-weight: 600; }
   #tools button { padding: 6px 12px; font-size: 14px; }
   button.danger { color: var(--red); border-color: var(--red); }
@@ -33,7 +33,7 @@
   .field { padding: 10px 0; border-top: 1px solid #eee; }
   .field:first-of-type { border-top: 0; }
   .field label.name { font-weight: 600; display: block; }
-  .field .help, .card > .help { white-space: pre-line; }
+  .field .help, .card > .help { white-space: pre-line; overflow-wrap: anywhere; }   /* long paths and addresses */
   .field .help { color: var(--muted); font-size: 14px; margin: 2px 0 6px; }
   .field .help:empty { display: none; }
   .field label.part { display: block; font-size: 14px; font-weight: 600; margin: 8px 0 2px; }
@@ -108,6 +108,10 @@
     .bar { padding: 6px; gap: 6px; flex-wrap: nowrap; display: grid; grid-template-columns: repeat(var(--buttons, 4), 1fr); }
     #state { grid-column: 1 / -1; font-size: 13px; }
     button { padding: 8px 4px; font-size: 14px; }
+  }
+  @media (max-width: 480px) {     /* a phone: the title on one line, the contact address below it */
+    header { flex-wrap: wrap; row-gap: 0; } header h1 { font-size: 16px; }
+    header a { order: 3; flex-basis: 100%; text-align: right; }
   }
 </style>
 </head>
@@ -352,13 +356,17 @@ function colour(s, v, set) {
 // the file) or the folder of another FTP program on this device
 const kept = {};      // the values of the other choices, kept while switching (local, remote, localFtp, localView)
 const isFtp = x => /^ftp:\/\//i.test((x || "").trim());
-const localFtpView = v => v.trim() ? !isFtp(v) : !!kept.localView;
+// empty: the view chosen last, else the first one of this device (Android: the folder of an FTP app, Camera Port)
+const localFtpView = (v, s) => v.trim() ? !isFtp(v) : kept.localView !== undefined ? kept.localView : !!(s && s.local_first);
 function ftpLocation(s, v, set) {
   const P = s.parts, external = (values[s.mode_field] || "").trim().toLowerCase() === "external";
   const here = info.here || "on this device";
   const part = (label, input, help) => [el("label", { class: "part", for: input.id }, label), help ? el("div", { class: "help" }, lines(help)) : null, input];
+  if (!external && P.builtin.note) {                        // Android: no folder to choose (an old value can be removed)
+    return el("div", {}, el("div", { class: "help" }, lines(P.builtin.note)), v.trim() ? textInput(s, v, set, { id: "f-" + s.id }) : null);
+  }
   if (!external) return el("div", {}, ...part(P.builtin.label, textInput(s, v, set, { id: "f-" + s.id }), P.builtin.help));
-  const local = localFtpView(v);
+  const local = localFtpView(v, s);
   const choose = toLocal => {
     if (toLocal === local) return;
     const now = values[s.id] || "";
@@ -373,7 +381,7 @@ function ftpLocation(s, v, set) {
     box.append(el("label", {}, r, el("span", {}, label)));
   }
   if (local) {
-    const input = textInput(s, v, set, { id: "f-" + s.id, placeholder: P.local.placeholder + " " + here });
+    const input = textInput(s, v, set, { id: "f-" + s.id, placeholder: P.local.empty_means ? "empty = " + P.local.empty_means : P.local.placeholder + " " + here });
     return el("div", {}, box, ...part(P.local.label, input, P.local.help));
   }
   const m = /^ftp:\/\/([^/]*)\/?(.*)$/i.exec(v.trim()) || [null, "", ""];
@@ -392,12 +400,13 @@ function modeChanged(s) {
     const loadedExternal = (loaded[s.id] || "").trim().toLowerCase() === "external";
     if ((values[s.id] || "").toLowerCase() === "external") {
       if (!isFtp(v)) kept.local = v;                       // the folder of the built-in FTP server
-      const fromFile = loadedExternal && localFtpView(l) === !!kept.localView ? l : "";
-      if (kept.localView) values[t.id] = kept.localFtp !== undefined ? kept.localFtp : fromFile;
+      const localView = localFtpView("", t);
+      const fromFile = loadedExternal && localFtpView(l, t) === localView ? l : "";
+      if (localView) values[t.id] = kept.localFtp !== undefined ? kept.localFtp : fromFile;
       else values[t.id] = kept.remote !== undefined ? kept.remote : isFtp(l) ? l : "";
     } else {
-      if (localFtpView(v)) kept.localFtp = v; else kept.remote = v;
-      values[t.id] = kept.local !== undefined ? kept.local : loadedExternal ? "" : l;
+      if (localFtpView(v, t)) kept.localFtp = v; else kept.remote = v;
+      values[t.id] = t.parts.builtin.note ? "" : kept.local !== undefined ? kept.local : loadedExternal ? "" : l;
     }
     rerender(t.id);
   }
@@ -770,6 +779,7 @@ async function imported(name, raw) {
   clearTimeout(checkTimer);                   // already checked: the report of the file, and this message, stay
   showReport(r.data);
   setState(errors.length ? "Imported " + name + ": correct the " + (errors.length === 1 ? "error" : errors.length + " errors") + ", then Save."
+                         : !dirty() ? "Imported " + name + ": the same as the saved settings, nothing to save."
                          : "Imported " + name + " without errors (not saved yet): press Save to use it.");
 }
 const fileInput = $("file");
