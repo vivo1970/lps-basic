@@ -10,7 +10,7 @@
       "help": "Where the photos come from and which ones are shown.",
       "settings": [
         {
-          "key": "ftp_server", "section": "Services", "type": "choice", "default": "builtin", "level": "basic", "widget": "radio",
+          "key": "ftp_server", "copy": false, "section": "Services", "type": "choice", "default": "builtin", "level": "basic", "widget": "radio",
           "options": [
             { "value": "builtin", "label": "Builtin - Internal LPS-Basic FTP server" },
             { "value": "external", "label": "External - Another FTP server" }
@@ -21,7 +21,7 @@
             "help": "Builtin: the camera sends the photos to this app (see FTP server below).\nExternal: another FTP server receives them: an FTP app on this phone, for example Camera Port, or another device on the network, for example a NAS.\nThe newest photo is taken from there." } }
         },
         {
-          "key": "location", "type": "text", "default": "", "level": "basic", "allow_empty": true, "widget": "ftp_location", "mode_field": "Services.ftp_server",
+          "key": "location", "copy": false, "type": "text", "default": "", "level": "basic", "allow_empty": true, "widget": "ftp_location", "mode_field": "Services.ftp_server",
           "empty_means": "the LPS-Basic folder inside the Pictures folder",
           "pattern_help": "a folder of this device, or ftp:// with the address and folder of another FTP server",
           "label": "Photo folder",
@@ -53,14 +53,14 @@
               } } }
         },
         {
-          "key": "remote_user", "type": "text", "default": "", "level": "basic", "allow_empty": true,
+          "key": "remote_user", "copy": false, "type": "text", "default": "", "level": "basic", "allow_empty": true,
           "empty_means": "anonymous login", "pattern_help": "one word without spaces",
           "label": "User to access the External FTP Server",
           "help": "",
           "active_when": { "field": "Services.ftp_server", "is": "external" }
         },
         {
-          "key": "remote_password", "type": "password", "default": "", "level": "basic", "allow_empty": true,
+          "key": "remote_password", "copy": false, "type": "password", "default": "", "level": "basic", "allow_empty": true,
           "label": "Password of the External FTP Server",
           "help": "",
           "active_when": { "field": "Services.ftp_server", "is": "external" }
@@ -110,7 +110,7 @@
       "help": "How the photos are shown.",
       "settings": [
         {
-          "key": "device_name", "type": "text", "default": "", "level": "basic", "allow_empty": true, "max_len": 40,
+          "key": "device_name", "copy": false, "type": "text", "default": "", "level": "basic", "allow_empty": true, "max_len": 40,
           "empty_means": "the host name of this device",
           "label": "Name of this device",
           "help": "To tell several devices apart: shown on the start screen and on this page.",
@@ -118,7 +118,7 @@
           "overrides": { "windows": { "empty_means": "the name of this PC" }, "android": { "empty_means": "the name of the phone (Settings > About phone)" } }
         },
         {
-          "key": "screen_orientation", "type": "choice", "default": "auto", "level": "basic", "platforms": ["android"],
+          "key": "screen_orientation", "copy": false, "type": "choice", "default": "auto", "level": "basic", "platforms": ["android"],
           "options": [
             { "value": "auto", "label": "Auto (turns with the phone)" }, { "value": "landscape", "label": "Landscape" },
             { "value": "portrait", "label": "Portrait" }, { "value": "landscape_reverse", "label": "Landscape, upside down" },
@@ -139,21 +139,21 @@
           "active_when": { "field": "Display.fullscreen", "is": "true" }
         },
         {
-          "key": "window_width", "type": "int", "min": 720, "max": 7680, "unit": "pixels", "default": "1280", "level": "basic", "platforms": ["pi", "linux", "windows"],
+          "key": "window_width", "copy": false, "type": "int", "min": 720, "max": 7680, "unit": "pixels", "default": "1280", "level": "basic", "platforms": ["pi", "linux", "windows"],
           "slider": [720, 1920],
           "label": "Window width",
           "help": "At least 720.",
           "active_when": { "field": "Display.fullscreen", "is": "false" }
         },
         {
-          "key": "window_height", "type": "int", "min": 720, "max": 4320, "unit": "pixels", "default": "720", "level": "basic", "platforms": ["pi", "linux", "windows"],
+          "key": "window_height", "copy": false, "type": "int", "min": 720, "max": 4320, "unit": "pixels", "default": "720", "level": "basic", "platforms": ["pi", "linux", "windows"],
           "slider": [720, 1080],
           "label": "Window height",
           "help": "At least 720.",
           "active_when": { "field": "Display.fullscreen", "is": "false" }
         },
         {
-          "key": "screen_rotation", "type": "choice", "default": "0", "level": "basic", "platforms": ["pi", "linux", "windows"],
+          "key": "screen_rotation", "copy": false, "type": "choice", "default": "0", "level": "basic", "platforms": ["pi", "linux", "windows"],
           "options": [
             { "value": "0", "label": "0 (none)" }, { "value": "90", "label": "90 degrees clockwise" },
             { "value": "180", "label": "180 degrees" }, { "value": "270", "label": "270 degrees clockwise" }
@@ -175,7 +175,7 @@
           "active_when": { "field": "Display.match_screen_orientation", "is": "true" }
         },
         {
-          "key": "monitor", "type": "text", "default": "primary", "level": "advanced", "widget": "select", "platforms": ["pi", "linux", "windows"],
+          "key": "monitor", "copy": false, "type": "text", "default": "primary", "level": "advanced", "widget": "select", "platforms": ["pi", "linux", "windows"],
           "options": [ { "value": "primary", "label": "Primary" }, { "value": "2", "label": "Secondary" } ],
           "other_label": "Screen number %s",
           "pattern_help": "primary, or the number of the screen from 1 to 16",
@@ -207,7 +207,7 @@
           "overrides": { "android": { "help": "The screen stays on while Live Photo Show Basic is on the screen." } }
         },
         {
-          "key": "start_image", "type": "path", "kind": "file", "default": "", "level": "advanced", "allow_empty": true, "platforms": ["pi", "linux", "windows"],
+          "key": "start_image", "copy": false, "type": "path", "kind": "file", "default": "", "level": "advanced", "allow_empty": true, "platforms": ["pi", "linux", "windows"],
           "empty_means": "the text start screen",
           "label": "Start picture",
           "help": "A picture (jpg, png) shown until the first photo arrives: its full path on this device.",
@@ -264,7 +264,7 @@
       ]
     },
     {
-      "name": "Services",
+      "name": "Services", "copy": false,
       "label": "Network services",
       "help": "Who provides the network for the cameras: Live Photo Show Basic itself (built-in) or another device (external).",
       "overrides": { "windows": {
@@ -318,7 +318,7 @@
       ]
     },
     {
-      "name": "AccessPoint",
+      "name": "AccessPoint", "copy": false,
       "label": "Wi-Fi network for the cameras (made by the Pi)",
       "help": "The Wi-Fi network the cameras join. The Pi makes it with the USB Wi-Fi adapter (external) when one is plugged in, otherwise with its internal Wi-Fi (built into the board).",
       "show_adapters": true,
@@ -387,7 +387,7 @@
       ]
     },
     {
-      "name": "Second Wi-Fi",
+      "name": "Second Wi-Fi", "copy": false,
       "label": "Other Wi-Fi adapter of the Pi",
       "help": "The Wi-Fi adapter that does not make the network for the cameras: usually the internal Wi-Fi of the Pi, when a USB Wi-Fi adapter makes the network for the cameras.",
       "label_when": [
@@ -465,7 +465,7 @@
       ]
     },
     {
-      "name": "Network",
+      "name": "Network", "copy": false,
       "label": "Network",
       "help": "The address of this device on the camera's network.",
       "settings": [
@@ -525,7 +525,7 @@
       ]
     },
     {
-      "name": "DHCP server",
+      "name": "DHCP server", "copy": false,
       "label": "Addresses for the cameras (DHCP server)",
       "help": "The addresses the Pi gives to the cameras and phones: on its own Wi-Fi network, or through its Ethernet port to an external access point.",
       "overrides": { "windows": { "help": "The addresses this PC gives to the cameras and phones, on the network of the access point connected to it." } },
@@ -570,7 +570,7 @@
       ]
     },
     {
-      "name": "Hotspot",
+      "name": "Hotspot", "copy": false,
       "label": "Hotspot of this phone",
       "help": "Only for the Wi-Fi QR code on the start screen: the name and password of this phone's hotspot, as set in the phone's settings (Android does not let apps read them).\nA camera or a phone with Live Photo Show Send joins the hotspot by scanning the code.",
       "platforms": ["android"],
@@ -596,14 +596,14 @@
       "overrides": { "android": { "help": "The settings page: in this app (long-press the screen), and in the browser of a computer or another phone on the same network, with the page password." } },
       "settings": [
         {
-          "key": "editor", "type": "bool", "default": "true", "level": "advanced",
+          "key": "editor", "copy": false, "type": "bool", "default": "true", "level": "advanced",
           "label": "Settings page on",
           "help": "Off: this page stops after Save; the settings can then be changed only in the file (on the SD card, or over SSH).",
           "overrides": { "windows": { "help": "Off: this page stops after Save; the settings can then be changed only in the file lps-basic.ini on this PC." },
             "android": { "help": "Off: the page does not answer from the network; in this app it always opens." } }
         },
         {
-          "key": "password", "type": "password", "default": "livephotoshow", "level": "basic", "allow_empty": true, "min_len": 4, "max_len": 64,
+          "key": "password", "copy": false, "type": "password", "default": "livephotoshow", "level": "basic", "allow_empty": true, "min_len": 4, "max_len": 64,
           "empty_means": "livephotoshow",
           "default_warning": "Still the starting password livephotoshow, the same on every Live Photo Show device: everyone can know it. Write your own.",
           "label": "Page password",
@@ -613,7 +613,7 @@
           "active_when": { "field": "Web.editor", "is": "true" }
         },
         {
-          "key": "port", "type": "port", "default": "80", "level": "advanced",
+          "key": "port", "copy": false, "type": "port", "default": "80", "level": "advanced",
           "label": "Page port",
           "help": "80 = no number needed in the address. If another program uses it, the next free port is used and the start screen shows it.",
           "examples": ["80", "8080"],

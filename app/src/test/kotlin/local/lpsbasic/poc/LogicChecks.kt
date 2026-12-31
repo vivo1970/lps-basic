@@ -795,6 +795,7 @@ private fun settingsChecks(schemaPath: String?) {
         "a setting of other devices is refused")
 
     apiChecks(full)
+    copyChecks(full)
 }
 
 private fun apiChecks(full: String) {
@@ -908,6 +909,113 @@ private fun apiChecks(full: String) {
         check(req("GET", "/api/info", lan, mapOf("authorization" to auth)) == 403 && req("GET", "/api/info", lo) == 403, "page off from the network: not from the network, nor without the token")
     } finally {
         dir.deleteRecursively()
+    }
+}
+
+/** Copy the settings to other devices: two settings APIs of two phones, then over real HTTP on this computer. */
+private fun copyChecks(full: String) {
+    check(SettingsCopy.targetBase("http://192.168.1.206/") == "http://192.168.1.206:80" && SettingsCopy.targetBase(" http://10.0.0.5:8080 ") == "http://10.0.0.5:8080",
+        "targets on the local network")
+    for (bad in listOf("http://8.8.8.8/", "https://192.168.1.2/", "http://192.168.1.2:0/", "http://192.168.1.2:70000/", "http://192.168.1.300/",
+            "http://192.168.1.2/api/save", "http://host.local/", "", null, "http://192.168.1.2@8.8.8.8/"))
+        check(SettingsCopy.targetBase(bad) == null, "not a target: $bad")
+
+    class Phone(name: String, val password: String) {
+        var file = SettingsSchema.setValue(SettingsSchema.setValue(DEFAULT_INI, "Display", "device_name", name), "Web", "password", password)
+        val api = SettingsApi(full, object : SettingsApi.Host {
+            override fun read() = file
+            override fun write(text: String) { file = text }
+            override fun info(cfg: Config) = mapOf<String, Any?>("name" to "Live Photo Show Basic", "version" to "test")
+            override fun photos(kind: String) = mapOf<String, Any?>("note" to "not here")
+            override fun space(cfg: Config) = mapOf<String, Any?>("free" to -1L)
+            override fun restart() = true
+            override fun exportFolder() = File(System.getProperty("java.io.tmpdir"), "lps-copy-none")
+            override fun deviceName(cfg: Config) = cfg.deviceName
+            override fun devices() = emptyList<Map<String, Any?>>()
+            override fun battery() = null to null
+            override fun onSaved(before: Config, after: Config) {}
+            override fun log(msg: String) {}
+        })
+    }
+    val a = Phone("Hall A", "pass-a")
+    val b = Phone("Hall B", "pass-b")
+    val pi = Phone("Pi", "pass-pi")
+    // a fake network: 192.168.1.2 = b, 192.168.1.3 = a page of another kind, else nobody
+    val net = SettingsCopy.Call { base, method, path, password, body ->
+        val p = when (base) { "http://192.168.1.2:80" -> b; "http://192.168.1.3:80" -> pi; else -> null }
+        if (p == null) 0 to emptyMap<String, Any?>()
+        else if (password != p.password) 401 to emptyMap<String, Any?>()
+        else p.api.handle(method, path, if (body == null) "" else Json.write(body)).let { r ->
+            val m = Json.parse(String(r.body, Charsets.UTF_8)) as Map<*, *>
+            r.code to (if (p === pi && path == "/api/info") m + mapOf("platform" to "pi") else m)
+        }
+    }
+    a.api.copyCall = net
+    fun copy(body: Any?): Pair<Int, Map<*, *>> {
+        val r = a.api.handle("POST", "/api/copy", if (body is String) body else Json.write(body))
+        return r.code to (Json.parse(String(r.body, Charsets.UTF_8)) as Map<*, *>)
+    }
+    fun first(r: Pair<Int, Map<*, *>>) = ((r.second["results"] as List<*>)[0] as Map<*, *>)
+    check((a.api.handle("GET", "/api/info", "").let { Json.parse(String(it.body, Charsets.UTF_8)) as Map<*, *> }["features"] as List<*>).contains("copy"), "info lists copy")
+    val values = mapOf("FTP server.port" to "2125", "Transition.duration_ms" to "1500", "Nope.x" to "1")
+    val r1 = copy(mapOf("targets" to listOf("http://192.168.1.2/"), "password" to "pass-b", "values" to values))
+    check(r1.first == 200 && first(r1)["status"] == "copied" && first(r1)["count"] == 2L && first(r1)["device_name"] == "Hall B" &&
+        b.file.contains("\nport = 2125\n") && b.file.contains("duration_ms = 1500") && b.file.contains("password = pass-b") && b.file.contains("device_name = Hall B"),
+        "copied: only the known settings, its name and password kept: ${r1.second}")
+    check(first(copy(mapOf("targets" to listOf("http://192.168.1.2/"), "password" to "pass-b", "values" to values)))["status"] == "same", "a second time: the same")
+    check(first(copy(mapOf("targets" to listOf("http://192.168.1.2/"), "password" to "", "values" to values)))["status"] == "password", "wrong password")
+    val before = b.file
+    val re = copy(mapOf("targets" to listOf("http://192.168.1.2/"), "password" to "pass-b", "values" to mapOf("FTP server.port" to "80")))
+    check(first(re)["status"] == "errors" && (first(re)["message"] as String).startsWith("not saved: ") && b.file == before, "the other phone checks the settings: ${re.second}")
+    val ro = copy(mapOf("targets" to listOf("http://192.168.1.3/", "http://192.168.1.4:8080/", "http://8.8.8.8/"), "password" to "pass-pi", "values" to values))
+    check((ro.second["results"] as List<*>).map { (it as Map<*, *>)["status"] } == listOf("other", "unreachable", "invalid") && !pi.file.contains("2125"),
+        "another kind of device, nobody there, not local: ${ro.second}")
+    check(copy(mapOf("targets" to "x", "values" to values)).first == 400 && copy(mapOf("targets" to emptyList<String>(), "values" to values)).first == 400 &&
+        copy(mapOf("targets" to listOf(1), "values" to values)).first == 400 && copy(mapOf("targets" to listOf("http://192.168.1.2/"), "password" to 5, "values" to values)).first == 400 &&
+        copy(mapOf("targets" to List(SettingsCopy.MAX_TARGETS + 1) { "http://192.168.1.2/" }, "values" to values)).first == 400 && copy("nope").first == 400, "bad copy requests: 400")
+    // saved there meanwhile: once more, then gives up
+    var conflicts = 1
+    var saves = 0
+    val busy = SettingsCopy.Call { base, method, path, password, body ->
+        if (path == "/api/save") { saves++; if (conflicts-- > 0) 409 to emptyMap<String, Any?>() else net.call(base, method, path, password, body) }
+        else net.call(base, method, path, password, body)
+    }
+    check(SettingsCopy.copyTo("http://192.168.1.2/", mapOf("FTP server.port" to "2126"), "pass-b", "lps-basic", "android", busy)["status"] == "copied" && saves == 2, "409: once more")
+    conflicts = 5; saves = 0
+    check(SettingsCopy.copyTo("http://192.168.1.2/", mapOf("FTP server.port" to "2127"), "pass-b", "lps-basic", "android", busy)["status"] == "unreachable" && saves == 2, "409 twice: gives up")
+    val pwSeen = SettingsCopy.Call { _, _, _, password, _ -> (if (password == "livephotoshow") 200 else 401) to mapOf("product" to "lps-basic", "platform" to "ios") }
+    check(SettingsCopy.copyTo("http://192.168.1.2/", values, "", "lps-basic", "android", pwSeen)["status"] == "other", "empty password = livephotoshow")
+
+    // over real HTTP on this computer (127.0.0.1)
+    val server = SettingsHttp({ m, pth, body -> b.api.handle(m, pth, body) }, "<html>".toByteArray(), emptyMap(), "tok") { SettingsHttp.Access(true, b.password) }
+    try {
+        val port = server.startLocal()
+        val rh = SettingsCopy.copyTo("http://127.0.0.1:$port/", mapOf("Transition.duration_ms" to "1700"), "pass-b", "lps-basic", "android")
+        check(rh["status"] == "copied" && b.file.contains("duration_ms = 1700"), "over HTTP: copied: $rh")
+        check(SettingsCopy.copyTo("http://127.0.0.1:$port/", mapOf("Transition.duration_ms" to "1800"), "wrong-pass", "lps-basic", "android")["status"] == "password",
+            "over HTTP: wrong password")
+        val closed = java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1")).let { s -> s.localPort.also { s.close() } }
+        check(SettingsCopy.copyTo("http://127.0.0.1:$closed/", values, "pass-b", "lps-basic", "android")["status"] == "unreachable", "over HTTP: nobody there")
+        // answers in pieces (chunked) and without a length (until the end)
+        for (answer in listOf("HTTP/1.1 401 Unauthorized\r\nTransfer-Encoding: chunked\r\n\r\n4\r\n{\"a\"\r\n3\r\n:1}\r\n0\r\n\r\n",
+                              "HTTP/1.0 401 Unauthorized\r\nContent-Type: application/json\r\n\r\n{\"a\":1}")) {
+            val raw = java.net.ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1"))
+            val seen = StringBuilder()
+            val t = Thread {
+                raw.accept().use { s ->
+                    val inp = s.getInputStream().bufferedReader(Charsets.ISO_8859_1)
+                    while (true) { val l = inp.readLine() ?: break; if (l.isEmpty()) break; seen.append(l).append('\n') }
+                    s.getOutputStream().write(answer.toByteArray(Charsets.ISO_8859_1))
+                }
+            }.apply { start() }
+            val (code, m) = SettingsCopy.http.call("http://127.0.0.1:${raw.localPort}", "GET", "/api/info", "p\u00e4ss", null)
+            t.join(5000); raw.close()
+            check(code == 401 && m["a"] == 1L && seen.startsWith("GET /api/info HTTP/1.1\n") &&
+                seen.contains("Authorization: Basic " + java.util.Base64.getEncoder().encodeToString("lps:p\u00e4ss".toByteArray(Charsets.UTF_8))),
+                "over HTTP: the answer read ($code $m), the request sent: $seen")
+        }
+    } finally {
+        server.stop()
     }
 }
 

@@ -67,7 +67,7 @@ class WebEditorTest(unittest.TestCase):
         self.assertNotIn("{{", page)                          # a static page: everything comes from /api/info
         status, info = self.call("GET", "/api/info")
         self.assertEqual((info["website"], info["contact"]), ("https://www.andreavivoda.com/", "info@andreavivoda.com"))
-        self.assertEqual(info["features"], ["export", "import", "photos", "space", "devices", "restart"])
+        self.assertEqual(info["features"], ["export", "import", "photos", "space", "devices", "copy", "restart"])
 
     def _photos_setup(self):
         photos = os.path.join(self.dir, "photos")

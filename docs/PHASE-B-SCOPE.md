@@ -32,7 +32,7 @@ no Internet.
   when no adapter is plugged in.
 - **System:** Raspberry Pi OS Lite 64-bit (no desktop). The program starts by itself at power-on and shows the
   photos directly on the HDMI output.
-- **Formats:** JPEG only. HEIC/HEIF is not offered on the Pi until it is shown to work fast enough on real files:
+- **Formats:** JPEG only. HEIC/HEIF is not planned on the Pi: the Pi cannot handle HEIF photos in HDR.
   `heic`, `heif` or `hif` in `extensions` is a blocking error on the Pi.
 - **Display:** full screen on HDMI, EXIF orientation, `screen_rotation`, `match_screen_orientation`, background
   colour, optional start image, status text; transitions CUT, FADE, SLIDE_*, RANDOM. Large JPEGs are decoded
@@ -103,7 +103,7 @@ country = IT               ; two-letter country code, required by Wi-Fi rules
 3. Camera behaviour on 5 GHz: some cameras upload by FTP only on 2.4 GHz.
 4. The Pi has no clock battery and no Internet in the field: log times are wrong; photo order uses the upload time
    as seen by the Pi, which is consistent.
-5. HEIC decoding speed (libheif) on the Pi 3B: decides whether HEIC is ever enabled on the Pi.
+5. (Closed: HEIC is not planned on the Pi, which cannot handle HEIF photos in HDR.)
 
 ## Order of work
 

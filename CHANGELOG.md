@@ -11,6 +11,13 @@ All notable changes to Live Photo Show Basic are documented in this file.
   its settings page. A device is listed while its settings page is on the network; each page asks for its own
   password. UDP port 48080, local network only (`docs/SETTINGS-DESIGN.md`, section 8).
 
+- **Copy the settings to other devices** (every edition), from the Devices list: the saved settings go to the
+  devices of the same kind that you tick (Pi to Pi, Windows to Windows, phone to phone), with their page password.
+  Each device checks them and saves them only without errors; the page shows the result for each one (copied,
+  already the same, refused with the reason, wrong password, not reached). Not copied: the name of each device,
+  where its photos come from, its network and hotspot, its screen or window, and the page settings (the page
+  password only if you tick it). `POST /api/copy` (`docs/SETTINGS-DESIGN.md`, section 8).
+
 - **Android: low battery warnings.** While the battery runs down (not while it charges), the settings page warns at
   30% and, at 15%, the screen also shows a blinking box over the photos or the start screen with the battery level,
   the time left when it can be estimated, whether the charger is too weak, and what to do. The box shows for a minute

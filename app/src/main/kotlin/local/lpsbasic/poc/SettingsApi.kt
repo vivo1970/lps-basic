@@ -40,6 +40,9 @@ class SettingsApi(schemaJson: String, private val host: Host) {
     private val schemaText: String = Json.write(schema)
     private val lock = Any()
 
+    /** How /api/copy reaches the other devices (the host checks give a fake one). */
+    var copyCall: SettingsCopy.Call = SettingsCopy.http
+
     private class BadRequest(msg: String) : Exception(msg)
 
     fun handle(method: String, path: String, body: String): SettingsHttp.Reply = try {
@@ -116,6 +119,13 @@ class SettingsApi(schemaJson: String, private val host: Host) {
             host.log("Settings page: copy of the settings saved as $name")
             ok(mapOf("name" to name, "folder" to host.exportFolder().path))
         }
+        "/api/copy" -> {
+            // Copy the settings to other devices: this phone sends them to the page of each one
+            val r = SettingsCopy.copyAll(obj(body), "lps-basic", SettingsSchema.PLATFORM, copyCall) ?: throw BadRequest("bad request")
+            host.log("Settings page: settings copied to other devices: " +
+                (r["results"] as List<*>).joinToString(", ") { (it as Map<*, *>).let { m -> "${m["url"]} ${m["status"]}" } })
+            ok(r)
+        }
         "/api/delete-photos" -> {
             host.log("Settings page: delete photos asked")
             host.photos("delete").let { json(if (it.containsKey("error")) 500 else 200, it) }
@@ -174,7 +184,7 @@ class SettingsApi(schemaJson: String, private val host: Host) {
         val cfg = cfgOf(current())
         return host.info(cfg) + mapOf(
             "product" to "lps-basic", "platform" to SettingsSchema.PLATFORM, "device_name" to host.deviceName(cfg),
-            "features" to listOf("export", "import", "photos", "space", "battery", "devices", "restart"),
+            "features" to listOf("export", "import", "photos", "space", "battery", "devices", "copy", "restart"),
             "defaults_note" to "The phone name, the hotspot and the settings of this page are kept.",
             "wifi_adapters" to null,
         )

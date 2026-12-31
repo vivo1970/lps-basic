@@ -31,6 +31,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import config as config_mod
+from . import copyto
 from . import discovery
 from . import netsetup
 from . import photos as photos_mod
@@ -406,6 +407,20 @@ class Handler(BaseHTTPRequestHandler):
             log.info("Restart asked from %s", self.address_string())
             self._json(200, {"ok": True})
             return
+        if self.path == "/api/copy":
+            # copy the settings to other devices of the same kind (copyto.py): each one checks and saves them itself
+            body = self._read_body()
+            if body is None:
+                return
+            try:
+                result = copyto.copy_all(body, "lps-basic", self.server.platform)
+            except ValueError:
+                self._json(400, {"error": "bad request"})
+                return
+            log.info("Settings copied from %s: %s", self.address_string(),
+                     ", ".join("%s %s" % (r["url"], r["status"]) for r in result["results"]))
+            self._json(200, result)
+            return
         if self.path == "/api/export":
             if not self._page_header():
                 return
@@ -658,7 +673,7 @@ def info(path, platform, cfg):
         "product": "lps-basic", "name": NAME, "version": VERSION, "platform": platform,
         "device_name": effective_device_name(cfg), "path": path,
         "logo": "/logo.png", "website": WEBSITE, "contact": CONTACT,
-        "features": ["export", "import", "photos", "space", "devices"] + (["restart"] if platform == "pi" else []),
+        "features": ["export", "import", "photos", "space", "devices", "copy"] + (["restart"] if platform == "pi" else []),
         "restart_note": "Live Photo Show Basic starts again with the saved settings: the display shows the start screen "
                         "until the next photo arrives. The Wi-Fi network stays on.",
         "here": "on the Raspberry Pi" if platform == "pi" else "on this computer",

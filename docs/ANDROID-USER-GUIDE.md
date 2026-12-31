@@ -187,6 +187,12 @@ ftp_server = external
      settings page (each page asks for its own password). A device is listed while its settings page is on the network
      (on from the start). It uses UDP port 48080 on the local network only. This phone
      answers too while its page is on the network.
+   - **Copy the settings to these devices** (in the Devices list, when it finds other phones with Live Photo Show
+     Basic): sends the saved settings of this device to the ones you tick, with their page password (one for all; empty =
+     livephotoshow). Each device checks them and saves them only without errors; the list says for each one whether
+     they were copied, already the same, refused (with the reason) or not reached. Not copied: the name of each
+     device, where its photos come from, its network, its screen or window, and its page settings (the page
+     password only if you tick "Also give them the page password").
    - **Battery**: while the phone charges all is well. While the battery runs down, the settings page warns at 30%
      (a red line at the top and a message once), and at 15% the screen also shows a **blinking box** over the photos
      or the start screen: the battery level, whether a charger is connected but too weak, the time left once it can

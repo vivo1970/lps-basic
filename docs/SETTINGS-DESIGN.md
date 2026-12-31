@@ -266,9 +266,29 @@ a hash in its build, updated by a script.
   - Code: `linux/lpsbasic/discovery.py`, `windows/src/Discovery.cs`, `app/.../Discovery.kt` (the same file in Live
     Photo Show Send); tests: `linux/tests/test_discovery.py`, `windows/tests/DiscoveryTests.cs`, the host checks of
     both Android apps (the same reply bytes, private addresses, rate limit, real sockets on 127.0.0.1).
-- Later: "copy these settings to the other devices" (send `changes` to each, every device checks them itself). It
-  needs the page password of each device and the same kind of device (Send to Send, Basic to Basic of the same
-  platform), so it waits for a decision on how the passwords are entered.
+- **Copy the settings to other devices** (`features` lists `copy`). The Devices list offers it when it finds other
+  devices of the same kind: the same `product` and `platform` (Basic on a Pi to other Pis, Basic on Windows to other
+  PCs, Basic on Android to other phones, Send to Send). The browser cannot write into the page of another address,
+  so the page asks its own device, which relays:
+  - `POST /api/copy` `{"targets": ["http://<address>:<port>/", ...], "password": "...", "values": {"Section.key": "text", ...}}`
+    (at most 50 targets, each `http://` with a private IPv4 address) answers `{"results": [{url, device_name, status, count, message}]}`.
+  - For each target, one after the other (8 seconds at most per request): `GET /api/info` (the same `product` and
+    `platform`, else `other`), `GET /api/values`, then `POST /api/save` `{revision, changes}` with only the settings
+    that differ and exist there, with Basic authentication (`lps:<password>`, empty = `livephotoshow`) and `X-LPS: 1`.
+    The target checks the settings itself, as when its own form saves them; `409` (saved there meanwhile) is tried
+    once more.
+  - `status`: `copied` (`count` settings), `same`, `password` (wrong page password), `errors` (refused there:
+    `message` holds its first error), `other`, `unreachable`, `invalid` (not a local address).
+  - The page sends its **saved** values (changes not saved are not copied: it says so), without the settings marked
+    `"copy": false` in the schema (on a section or a setting): what each device keeps as its own - its name, where
+    its photos come from, its network and hotspot, its screen or window, and this page (on or off, port, password).
+    The page password goes only when "Also give them the page password" is ticked. One password is typed for all the
+    chosen devices.
+  - On Android the request goes over a plain socket: the app's network security rules allow plain `http://` from its
+    own HTTP classes only to `127.0.0.1`, and they stay so for everything else.
+  - Code: `linux/lpsbasic/copyto.py`, `windows/src/SettingsCopy.cs`, `app/.../SettingsCopy.kt` (the same in Live
+    Photo Show Send); tests: `linux/tests/test_copy.py`, `windows/tests/CopyTests.cs`, the host checks of both
+    Android apps (two real pages on 127.0.0.1, wrong password, errors there, another kind, nobody there).
 
 ## Plan
 
@@ -279,6 +299,6 @@ a hash in its build, updated by a script.
 | 3 | Raspberry Pi / Linux: schema of Live Photo Show Basic, structured errors in `config.py`, the new API in `webedit.py`, the form page - **done** (`settings-schema.json`, `settings_schema.py`, `settings-form.html`, `tests/test_settings_schema.py`). The shared conformance cases come with step 4, when a second parser of Live Photo Show Basic joins |
 | 4 | Windows: structured problems in `Config.cs` (`Config.Check`, `Problem`), the schema in C# (`SettingsSchema.cs`, the same code as `settings_schema.py`), the new API and the form page in `WebSettings.cs` (the form and the schema are embedded by `build.ps1`), Restart; Windows texts, its built-in DHCP server (Setup B) and its rules through `overrides` and `platforms` - **done**. The agreement tests of the schema run against each parser: `linux/tests/test_settings_schema.py` (Raspberry Pi, Linux) and `windows/tests/SchemaTests.cs` (Windows) |
 | 5 | Android (Basic): structured problems in `Config.kt` (`Config.check`, `Problem`), the schema in Kotlin (`SettingsSchema.kt`, the same code as `settings_schema.py`), the server of step 2 (`SettingsHttp.kt`, `SettingsApi.kt`, `SettingsServer.kt`) and the form in a WebView (`SettingsActivity.kt`: Export with the Android Save dialog, Import with the file chooser, Back asks before losing changes); on the network only with a page password (new `[Web]` section, port 8081 because 8080 is Live Photo Show Send), shown on the start screen with a Settings QR code. Android texts, the `Hotspot` section and `screen_orientation` through `overrides` and `platforms`; the form and the schema are copied into the app's assets by Gradle - **done**. The agreement tests run against the Kotlin parser too (`app/src/test/kotlin/local/lpsbasic/poc/LogicChecks.kt`, `scripts/run-host-checks.ps1`) |
-| 6 | Discovery and the Devices list (many phones): the protocol of section 8 in every edition and in Live Photo Show Send, `/api/devices`, the Devices button of the form - **done**. Copying settings to the other devices comes later |
+| 6 | Discovery and the Devices list (many phones): the protocol of section 8 in every edition and in Live Photo Show Send, `/api/devices`, the Devices button of the form - **done**; then copying the settings to the other devices of the same kind (`POST /api/copy`) - **done** |
 
 Each step keeps expert mode and passes the existing checks; the user guides change at the step of their edition.

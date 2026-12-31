@@ -191,6 +191,12 @@ to change it:
     Windows PCs and phones with Live Photo Show Basic or Send, each with its name, version and a link to its settings
     page (each page asks for its own password). A device is listed while its settings page is on the network (on
     from the start). It uses UDP port 48080 on the local network only.
+  - **Copy the settings to these devices** (in the Devices list, when it finds other Raspberry Pis): sends the
+    saved settings of this device to the ones you tick, with their page password (one for all; empty =
+    livephotoshow). Each device checks them and saves them only without errors; the list says for each one whether
+    they were copied, already the same, refused (with the reason) or not reached. Not copied: the name of each
+    device, where its photos come from, its network, its screen or window, and its page settings (the page
+    password only if you tick "Also give them the page password").
   - The line under the title shows the **free space** where the photos are stored. Below "Low space warning below"
     (in GB on the page; `[Web] low_space_warning_mb` in the file, default 2048 MB = 2 GB = about 100 - 200 photos;
     0 = off) it turns red and a warning

@@ -288,7 +288,7 @@ namespace LpsBasic
         /// <summary>What the page offers here: the battery only on a notebook.</summary>
         private static List<object> Features()
         {
-            List<object> f = new List<object> { "export", "import", "photos", "space", "devices", "restart" };
+            List<object> f = new List<object> { "export", "import", "photos", "space", "devices", "copy", "restart" };
             if (BatteryWatch.Present()) f.Insert(4, "battery");
             return f;
         }
@@ -427,7 +427,7 @@ namespace LpsBasic
         private void HandlePost(NetworkStream ns, Request r, string from)
         {
             bool settings = r.Path == "/api/validate" || r.Path == "/api/save" || r.Path == "/api/save-text" || r.Path == "/api/check";
-            bool action = r.Path == "/api/restart" || r.Path == "/api/export" || r.Path == "/api/delete-photos";
+            bool action = r.Path == "/api/restart" || r.Path == "/api/export" || r.Path == "/api/delete-photos" || r.Path == "/api/copy";
             if (!settings && !action) { Json(ns, 404, Obj("error", "not found")); return; }
             if (!PageHeader(ns, r)) return;
             if (settings)
@@ -446,6 +446,23 @@ namespace LpsBasic
                 Log.Info("Settings page: restart asked from {0}.", from);
                 Json(ns, 200, Obj("ok", true));
                 restart();
+                return;
+            }
+            if (r.Path == "/api/copy")
+            {
+                // Copy the settings to other devices: this PC sends them to the page of each one
+                Dictionary<string, object> body = Body(ns, r);
+                if (body == null) return;
+                Dictionary<string, object> result = SettingsCopy.CopyAll(body, "lps-basic", SettingsSchema.Platform, SettingsCopy.Http);
+                if (result == null) { Json(ns, 400, Obj("error", "bad request")); return; }
+                List<string> lines = new List<string>();
+                foreach (object o in (List<object>)result["results"])
+                {
+                    Dictionary<string, object> d = (Dictionary<string, object>)o;
+                    lines.Add(d["url"] + " " + d["status"]);
+                }
+                Log.Info("Settings page: settings copied to other devices, asked from {0}: {1}", from, string.Join(", ", lines.ToArray()));
+                Json(ns, 200, result);
                 return;
             }
             if (r.Path == "/api/export")

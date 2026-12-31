@@ -47,6 +47,7 @@ namespace LpsBasic.Tests
             Run("DHCP leases and packets", DhcpTests);
             Run("Devices list (discovery)", DiscoveryTests);
             Run("Battery of a notebook", BatteryTests);
+            Run("Copy the settings to other devices", CopyTests);
             Console.WriteLine();
             Console.WriteLine("{0} checks, {1} failed", checks, failures);
             return failures == 0 ? 0 : 1;
