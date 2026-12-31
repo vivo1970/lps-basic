@@ -8,6 +8,54 @@ All notable changes to Live Photo Show Basic are documented in this file.
 
 - Design of the settings through a web form for all editions and Live Photo Show Send (`docs/SETTINGS-DESIGN.md`):
   settings schema, problems attached to their setting, the same HTTP API and form page everywhere, expert mode kept.
+- **Raspberry Pi / Linux: the settings page is a form.** Each setting with an explanation and the right field
+  (switch, list, check boxes, number, password with Show), the less used ones folded under "More settings", settings
+  not used with the other choices greyed out with the reason. Checked while typing with the rules of the program: a
+  wrong value is shown on its field with what can be written, two settings that cannot go together are shown on both
+  with one explanation, and Save stays off until every error is corrected. Save writes only the changed values
+  (comments kept); a save by someone else meanwhile is detected instead of overwritten. Expert mode shows the whole
+  file as before (Check, Save, errors that jump to their line). Defaults, Delete photos and the free space stay.
+- Settings form for photographers: "Photo storage FTP server" first, as a choice Builtin / External, with the name or
+  IP address and the folder of the external FTP server as two fields (written as `ftp://name/folder`); sliders next
+  to the numbers (window size, transition, start problems, address time, low space, file check, largest photo);
+  a colour picker for the background (saturation and brightness square, hue bar); menus for the screen
+  (Primary / Secondary) and the gateway (Self / None / Other, with its address); explanations on separate lines;
+  "Hide the mouse pointer" next to Full screen and only with Full screen on; settings not in use cannot be changed.
+  The low space warning is shown in GB.
+- **Export** suggests the file name `LPS-Basic_Settings_YYYYMMDD_HHMMSS.ini` and asks where to save it where the
+  browser allows (otherwise the browser's downloads). **Import** checks the file and shows its settings in the
+  form with any errors on their fields (in expert mode when the form cannot show a problem); nothing is saved
+  until Save.
+- Raspberry Pi: **an external access point with the Pi's DHCP server** (`ap_wifi = external`,
+  `dhcp_server = builtin`): the access point on the Ethernet port, the Pi gives the addresses there (address
+  `server_address`, empty = 192.168.50.1), but only when no other DHCP server (a router) answers on that port.
+- Raspberry Pi settings page: the setup given by the network choices (the Pi alone, a router, an access point
+  without DHCP) with what it needs; the Wi-Fi adapters found now, and a warning when a choice needs one that is
+  missing (for example a second network with only the internal Wi-Fi). With an external Wi-Fi the second Wi-Fi
+  block is called "Wi-Fi of the Pi: join a router or access point" (with only the internal Wi-Fi it is the only
+  one), otherwise "Other Wi-Fi adapter of the Pi". The list of adapters shows what each one supports (5 GHz or not,
+  read from the adapter: the internal Wi-Fi of a Raspberry Pi 3 B+, 4 or 5 has 5 GHz too, and makes the network for
+  the cameras at 5 GHz without a USB adapter - tested on a 3 B+) and what it does now,
+  with a Check again button after plugging an adapter in. Channel and Wi-Fi adapter are lists (Auto first and the
+  channels of the chosen band; auto, wlan0, wlan1 with what they are now, or Write your own). With only one Wi-Fi
+  adapter, which makes the network for the cameras, the block of the other adapter cannot be changed. The guide explains the three setups and what works with the internal Wi-Fi only.
+- Settings schema `linux/lpsbasic/settings-schema.json` (every setting: type, range, default per platform,
+  explanation, examples; 17 rules between settings) and the API `/api/info`, `/api/schema`, `/api/values`,
+  `/api/validate`, `/api/save`, `/api/text`, `/api/save-text`. `config.check` gives each problem with its section,
+  key, line and a code (the id of the rule for problems between settings); tests keep the schema and the parser in
+  agreement (defaults, ranges, choices, every rule).
+
+### Changed
+
+- The settings page has Save instead of "Save & Restart", and a separate **Restart** button (bottom right): the
+  program starts again with the saved settings, the Wi-Fi network stays on (`/api/restart`). Save in expert mode
+  without changes writes nothing (before, it restarted the program and the Wi-Fi network). POST requests of the
+  page are accepted with the header `X-LPS: 1` too.
+- `[DHCP server] router` defaults to `none` (was `self`): phones on the camera network keep using their mobile data
+  for the Internet. An empty `router` is now an error (it gave a broken DHCP option).
+- `[Transition] duration_ms` up to 10000 (was 5000), on all editions.
+- Raspberry Pi texts: the two Wi-Fi blocks are "Wi-Fi network for the cameras (made by the Pi)", made by the USB
+  adapter (external) when plugged in, otherwise by the internal Wi-Fi, and "Other Wi-Fi adapter of the Pi".
 
 ## [0.3.3] - 2026-12-30
 

@@ -214,6 +214,81 @@ class NetsetupTest(unittest.TestCase):
         cfg = C.parse(default_ini("pi", "secret123") + extra, "pi", errors)
         return cfg, errors
 
+    def test_dhcp_check_for_another_server(self):
+        """External access point: the DISCOVER, and an OFFER of another server recognised (only for our xid)."""
+        import socket
+        import struct
+        mac = bytes.fromhex("b827eb000001")
+        d = netsetup.dhcp_discover(mac, 0x1234abcd)
+        self.assertEqual(len(d), 300)
+        self.assertEqual(d[0], 1)
+        self.assertEqual(struct.unpack("!I", d[4:8])[0], 0x1234abcd)
+        self.assertEqual(d[10:12], b"\x80\x00")                       # broadcast answer
+        self.assertEqual(d[28:34], mac)
+        self.assertEqual(d[236:243], bytes([99, 130, 83, 99, 53, 1, 1]))
+
+        def offer(xid, kind=2, server_id="192.168.1.1", src="192.168.1.1", ports=(67, 68)):
+            b = bytearray(240)
+            b[0] = 2
+            b[4:8] = struct.pack("!I", xid)
+            b[236:240] = bytes([99, 130, 83, 99])
+            b += bytes([53, 1, kind]) + bytes([54, 4]) + socket.inet_aton(server_id) + bytes([255])
+            udp = struct.pack("!HHHH", ports[0], ports[1], 8 + len(b), 0)
+            ip = bytearray(20)
+            ip[0], ip[9] = 0x45, 17
+            ip[12:16] = socket.inet_aton(src)
+            return bytes(ip) + udp + bytes(b)
+        self.assertEqual(netsetup.dhcp_offer_server(offer(0x1234abcd), 0x1234abcd), "192.168.1.1")
+        self.assertEqual(netsetup.dhcp_offer_server(offer(0x1234abcd, server_id="10.0.0.1"), 0x1234abcd), "10.0.0.1")
+        self.assertIsNone(netsetup.dhcp_offer_server(offer(0x99), 0x1234abcd))             # someone else's
+        self.assertIsNone(netsetup.dhcp_offer_server(offer(0x1234abcd, kind=5), 0x1234abcd))   # an ACK
+        self.assertIsNone(netsetup.dhcp_offer_server(offer(0x1234abcd, ports=(68, 67)), 0x1234abcd))
+        self.assertIsNone(netsetup.dhcp_offer_server(b"\x45" + b"\0" * 30, 0x1234abcd))
+
+    def test_adapter_roles(self):
+        """What each Wi-Fi adapter does now, for the settings page."""
+        ifaces = [("wlan1", True), ("wlan0", False)]
+        five = lambda n: n == "wlan1"
+        system = lambda n: (100, "Home") if n == "wlan0" else (30, "")
+        st = {"ap": {"state": "running", "interface": "wlan1", "ssid": "LPS-Basic", "band": "5"},
+              "wifi2": {"state": "off", "mode": "off"}}
+        r = netsetup.adapter_roles(ifaces, st, five, system)
+        self.assertEqual(r[0], {"name": "wlan1", "usb": True, "five_ghz": True,
+                                "role": "makes the network for the cameras (LPS-Basic, 5 GHz)"})
+        self.assertEqual((r[1]["five_ghz"], r[1]["role"]), (False, "connected to Home (by Raspberry Pi OS)"))
+        st["wifi2"] = {"state": "connected", "mode": "client", "interface": "wlan0", "ssid": "Venue"}
+        self.assertEqual(netsetup.adapter_roles(ifaces, st, five, system)[1]["role"], "joins the Wi-Fi Venue")
+        st["wifi2"].update(state="other", other="Home")
+        self.assertIn("connected to Home instead of Venue", netsetup.adapter_roles(ifaces, st, five, system)[1]["role"])
+        st["wifi2"] = {"state": "running", "mode": "access_point", "interface": "wlan0", "ssid": "LPS-2G"}
+        self.assertEqual(netsetup.adapter_roles(ifaces, st, five, system)[1]["role"],
+                         "makes the second network for the cameras (LPS-2G)")
+        r = netsetup.adapter_roles([("wlan0", False)], None, five, lambda n: (30, ""))
+        self.assertEqual(r[0]["role"], "not used")
+        # adapters_now: 5 GHz as written by lps-basic-network, unknown (None) for an adapter it has not seen yet
+        import json
+        import tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "network.json")
+            with open(path, "w") as f:
+                json.dump({"adapters": [{"name": "wlan0", "usb": False, "five_ghz": True}]}, f)
+            with mock.patch.object(netsetup, "wireless_interfaces", return_value=[("wlan1", True), ("wlan0", False)]), \
+                    mock.patch.object(netsetup, "_system_state", return_value=(30, "")):
+                got = {a["name"]: a["five_ghz"] for a in netsetup.adapters_now(path)}
+        self.assertEqual(got, {"wlan1": None, "wlan0": True})
+
+    def test_wired_interface(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            for name, wireless, device in (("lo", False, False), ("eth0", False, True), ("wlan0", True, True),
+                                           ("docker0", False, False)):
+                os.makedirs(os.path.join(d, name, "wireless" if wireless else "x"))
+                if device:
+                    os.makedirs(os.path.join(d, name, "device"))
+            self.assertEqual(netsetup.wired_interface(d), "eth0")
+            self.assertIsNone(netsetup.wired_interface(os.path.join(d, "missing")))
+
     def test_hostapd_5ghz_wide_and_basic(self):
         cfg, _ = self.pi_cfg()
         conf = netsetup.hostapd_conf("wlan1", cfg, "5", 36)
@@ -230,6 +305,8 @@ class NetsetupTest(unittest.TestCase):
 
     def test_dnsmasq(self):
         cfg, _ = self.pi_cfg()
+        self.assertEqual(cfg.dhcp_router, "none")
+        cfg.dhcp_router = "self"
         conf = netsetup.dnsmasq_conf("wlan1", cfg, "/tmp/leases")
         for line in ("interface=wlan1", "port=0", "dhcp-range=set:ap1,192.168.50.100,192.168.50.199,255.255.255.0,720m",
                      "dhcp-option=tag:ap1,option:router,192.168.50.1", "dhcp-leasefile=/tmp/leases"):
@@ -250,6 +327,7 @@ class NetsetupTest(unittest.TestCase):
 
     def test_dnsmasq_with_second_access_point(self):
         cfg = self.wifi2_cfg(mode="access_point", ssid="LPS-2G", password="other1234")
+        cfg.dhcp_router = "self"
         conf = netsetup.dnsmasq_conf("wlan1", cfg, "/tmp/leases", second_iface="wlan0")
         for line in ("interface=wlan1", "interface=wlan0",
                      "dhcp-range=set:ap2,192.168.51.100,192.168.51.199,255.255.255.0,720m",

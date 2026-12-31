@@ -28,7 +28,8 @@ no Internet.
 
 - **Hardware:** Raspberry Pi 3B (3B+, 4 and 5 should work too), 2.5 A power supply (3 A for Pi 4/5), HDMI screen.
   Wi-Fi access point on the **TP-Link Archer T2U Plus** (USB, external antenna, 2.4 or 5 GHz); the Pi's built-in
-  Wi-Fi (2.4 GHz only, short range) is the fallback when no adapter is plugged in.
+  Wi-Fi (short range; 2.4 GHz only on the Pi 3B, also 5 GHz on the 3B+, 4 and 5 - tested on a 3B+) is the fallback
+  when no adapter is plugged in.
 - **System:** Raspberry Pi OS Lite 64-bit (no desktop). The program starts by itself at power-on and shows the
   photos directly on the HDMI output.
 - **Formats:** JPEG only. HEIC/HEIF is not offered on the Pi until it is shown to work fast enough on real files:
@@ -81,7 +82,7 @@ country = IT               ; two-letter country code, required by Wi-Fi rules
 - Access point and DHCP: hostapd and dnsmasq, configured from `lps-basic.ini` at every boot by a small root
   service, before the program starts. The program itself runs as a normal user, allowed to use FTP port 21.
 - Archer T2U Plus (Realtek RTL8821AU): community driver morrownr/8821au, built with DKMS (rebuilt automatically
-  after kernel updates). If a system update ever breaks it, the built-in Wi-Fi takes over at 2.4 GHz.
+  after kernel updates). If a system update ever breaks it, the built-in Wi-Fi takes over (at 5 GHz where it has it).
 - Tests: the ini check, photo selection and validation, FTP upload and the start screen run on GitHub (Ubuntu) on
   every release, like the Windows and Android checks.
 

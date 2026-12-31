@@ -1,11 +1,13 @@
 """Raspberry Pi: settings page in the browser (service lps-basic-web).
 
-A small HTTP server (Python standard library) that shows lps-basic.ini in a text editor, checks it with exactly the
-same rules as the program and never saves a file with errors; "Defaults" loads the default file but keeps the
-Wi-Fi name, Wi-Fi password, country and page password, so that nobody locks himself out. Protected by a password
-(HTTP Basic authentication, any user name): [Web] password, or else the Wi-Fi password.
+A small HTTP server (Python standard library) with the settings form (settings-form.html, built from
+settings-schema.json; docs/SETTINGS-DESIGN.md): each setting with its explanation, checked while typing with exactly
+the same rules as the program (config.check), never saved with an error. Expert mode shows the whole lps-basic.ini,
+checked the same way. "Defaults" keeps the Wi-Fi name, Wi-Fi password, country and page password, so that nobody
+locks himself out. Protected by a password (HTTP Basic authentication, any user name): [Web] password, or else the
+Wi-Fi password.
 
-"Save & Restart" saves the file; the program sees the new file and starts again (start screen, new settings).
+Save writes the file; the program sees the new file and starts again (start screen, new settings).
 "Delete photos" deletes the photos stored by the program (lpsbasic/photos.py) after a confirmation.
 
 If [Web] port is used by another program, the next free port is used. The port in use (or the reason why the
@@ -17,7 +19,6 @@ page is not running) is written to STATUS_FILE, which the program shows on the s
 import base64
 import datetime
 import errno
-import html
 import hmac
 import json
 import logging
@@ -30,8 +31,10 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import config as config_mod
+from . import netsetup
 from . import photos as photos_mod
-from .app import default_config_path, file_stamp
+from . import settings_schema
+from .app import RESTART_REQUEST, default_config_path, file_stamp
 from .default_ini import default_ini, set_value
 from .config import effective_device_name
 from .info import CONTACT, NAME, VERSION, WEBSITE, platform_name
@@ -58,6 +61,12 @@ def load(path, platform):
     errors = []
     cfg = config_mod.parse(text, platform, errors)
     return text, cfg, errors
+
+
+def report(text, platform):
+    """(cfg, {"errors": [...], "warnings": [...]}) of a settings text, each problem with its field and hint."""
+    cfg, problems = config_mod.check(text, platform)
+    return cfg, settings_schema.report(problems, settings_schema.for_platform(platform))
 
 
 def defaults_for(cfg, platform):
@@ -218,9 +227,17 @@ class Handler(BaseHTTPRequestHandler):
             return False
         return True
 
-    def _read_text(self):
-        if self.headers.get("X-Requested-With") != "lps-basic":
-            self._json(403, {"error": "missing request header"})
+    def _page_header(self):
+        """Every POST needs the header of the page: another web site open in the same browser cannot send it
+        (protection against cross-site requests)."""
+        if self.headers.get("X-Requested-With") == "lps-basic" or self.headers.get("X-LPS") == "1":
+            return True
+        self._json(403, {"error": "Refused: not sent by the settings page."})
+        return False
+
+    def _read_body(self):
+        """The JSON object of a POST, or None (an answer was sent)."""
+        if not self._page_header():
             return None
         try:
             length = int(self.headers.get("Content-Length", "0"))
@@ -231,13 +248,12 @@ class Handler(BaseHTTPRequestHandler):
             return None
         try:
             body = json.loads(self.rfile.read(length).decode("utf-8"))
-            text = body["text"]
-            if not isinstance(text, str):
+            if not isinstance(body, dict):
                 raise ValueError
-        except (ValueError, KeyError, UnicodeDecodeError):
+        except (ValueError, UnicodeDecodeError):
             self._json(400, {"error": "bad request"})
             return None
-        return text
+        return body
 
     # ---- routes
 
@@ -256,9 +272,20 @@ class Handler(BaseHTTPRequestHandler):
             return
         srv = self.server
         if self.path in ("/", "/index.html"):
-            self._send(200, page(srv.config_path, srv.platform), "text/html; charset=utf-8",
+            self._send(200, form_page(), "text/html; charset=utf-8",
                        {"Content-Security-Policy": "default-src 'self'; script-src 'unsafe-inline'; "
-                                                   "style-src 'unsafe-inline'; connect-src 'self'"})
+                                                   "style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; "
+                                                   "frame-ancestors 'none'"})
+        elif self.path == "/api/info":
+            _, cfg, _ = load(srv.config_path, srv.platform)
+            self._json(200, info(srv.config_path, srv.platform, cfg))
+        elif self.path == "/api/schema":
+            self._json(200, settings_schema.for_platform(srv.platform))
+        elif self.path == "/api/values":
+            self._json(200, self._values())
+        elif self.path == "/api/text":
+            text, _, _ = load(srv.config_path, srv.platform)
+            self._json(200, {"text": text, "revision": settings_schema.revision(text)})
         elif self.path == "/api/settings":
             text, cfg, errors = load(srv.config_path, srv.platform)
             self._json(200, {"text": text, "errors": errors, "path": srv.config_path})
@@ -267,7 +294,8 @@ class Handler(BaseHTTPRequestHandler):
             self._json(500 if "error" in r else 200, r)
         elif self.path == "/api/defaults":
             _, cfg, _ = load(srv.config_path, srv.platform)
-            self._json(200, {"text": defaults_for(cfg, srv.platform)})
+            text = defaults_for(cfg, srv.platform)
+            self._json(200, {"text": text, "values": settings_schema.values(text, settings_schema.for_platform(srv.platform))})
         elif self.path == "/api/space":
             _, cfg, _ = load(srv.config_path, srv.platform)
             r = self.server.photos("space")
@@ -301,12 +329,81 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self._json(404, {"error": "not found"})
 
+    def _values(self, text=None):
+        """{revision, values, errors, warnings} of the file on disk (or of text)."""
+        srv = self.server
+        if text is None:
+            text, _, _ = load(srv.config_path, srv.platform)
+        _, rep = report(text, srv.platform)
+        out = {"revision": settings_schema.revision(text),
+               "values": settings_schema.values(text, settings_schema.for_platform(srv.platform))}
+        out.update(rep)
+        return out
+
+    def _form(self, body):
+        """/api/validate and /api/save: the changes of the form written into the current file and checked."""
+        srv = self.server
+        schema = settings_schema.for_platform(srv.platform)
+        current, _, _ = load(srv.config_path, srv.platform)
+        try:
+            text = settings_schema.apply(current, body.get("changes", {}), schema)
+        except settings_schema.ChangeError as ex:
+            self._json(400, {"error": str(ex)})
+            return
+        _, rep = report(text, srv.platform)
+        if self.path == "/api/validate":
+            self._json(200, rep)
+            return
+        with srv.lock:
+            on_disk, _, _ = load(srv.config_path, srv.platform)
+            if body.get("revision") != settings_schema.revision(on_disk):
+                out = self._values(on_disk)
+                out["message"] = ("The settings were changed meanwhile (on another phone or computer, or in the file): "
+                                  "they are shown again. Make your changes again, then Save.")
+                self._json(409, out)
+                return
+            if rep["errors"]:
+                self._json(422, rep)
+                return
+            try:
+                save(srv.config_path, text)
+            except OSError as ex:
+                self._json(500, {"error": "cannot save: %s" % ex})
+                return
+        log.info("Settings saved from %s (form: %s)", self.address_string(), ", ".join(sorted(body.get("changes", {}))))
+        self._json(200, self._values())
+
     def do_POST(self):
         if not self._authorized():
             return
+        if self.path in ("/api/validate", "/api/save", "/api/save-text", "/api/check"):
+            body = self._read_body()
+            if body is None:
+                return
+            if "changes" in body and self.path in ("/api/validate", "/api/save"):
+                self._form(body)
+                return
+            text = body.get("text")
+            if not isinstance(text, str):
+                self._json(400, {"error": "bad request"})
+                return
+            self._text(text, body)
+            return
+        if self.path == "/api/restart":
+            # Restart: the program starts again with the saved settings (start screen); the network stays on
+            if not self._page_header():
+                return
+            try:
+                with open(self.server.restart_file, "w", encoding="utf-8") as f:
+                    f.write("%d\n" % time.time_ns())
+            except OSError as ex:
+                self._json(500, {"error": "cannot restart: %s" % (ex.strerror or ex)})
+                return
+            log.info("Restart asked from %s", self.address_string())
+            self._json(200, {"ok": True})
+            return
         if self.path == "/api/export":
-            if self.headers.get("X-Requested-With") != "lps-basic":
-                self._json(403, {"error": "missing request header"})
+            if not self._page_header():
                 return
             _, cfg, _ = load(self.server.config_path, self.server.platform)
             try:
@@ -319,8 +416,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, {"name": name, "folder": export_folder(self.server.config_path)})
             return
         if self.path == "/api/delete-photos":
-            if self.headers.get("X-Requested-With") != "lps-basic":
-                self._json(403, {"error": "missing request header"})
+            if not self._page_header():
                 return
             log.info("Delete photos asked from %s", self.address_string())
             r = self.server.photos("delete")
@@ -329,27 +425,46 @@ class Handler(BaseHTTPRequestHandler):
                          photos_mod.size_text(r.get("bytes", 0)), ", ".join(r.get("folders", [])), r.get("failed", 0))
             self._json(500 if "error" in r else 200, r)
             return
-        text = self._read_text()
-        if text is None:
-            return
-        errors = []
-        config_mod.parse(text, self.server.platform, errors)
+        self._json(404, {"error": "not found"})
+
+    def _text(self, text, body):
+        """Expert mode: /api/check, /api/save-text (and /api/save with a text) of the whole file. A revision, when
+        given, must be the one of the file on disk."""
+        srv = self.server
+        _, rep = report(text, srv.platform)
         if self.path == "/api/check":
-            self._json(200, {"errors": errors})
-        elif self.path == "/api/save":
-            if errors:
-                self._json(422, {"errors": errors})
+            # with the values of the file: Import shows a file in the form when the form can show its problems
+            rep["values"] = settings_schema.values(text, settings_schema.for_platform(srv.platform))
+            self._json(200, rep)
+            return
+        with srv.lock:
+            if "revision" in body:
+                on_disk, _, _ = load(srv.config_path, srv.platform)
+                if body["revision"] != settings_schema.revision(on_disk):
+                    self._json(409, {"message": "The settings file was changed meanwhile (on another phone or computer, "
+                                                "or in the file): it is shown again. Make your changes again, then Save.",
+                                     "revision": settings_schema.revision(on_disk), "text": on_disk})
+                    return
+            if rep["errors"]:
+                self._json(422, rep)
+                return
+            on_disk, _, _ = load(srv.config_path, srv.platform)
+            if text.replace("\r\n", "\n").replace("\r", "\n").rstrip("\n") == on_disk.replace("\r\n", "\n").rstrip("\n"):
+                # nothing changed: not written (a write would start the program and the Wi-Fi network again)
+                out = {"ok": True, "unchanged": True, "revision": settings_schema.revision(on_disk)}
+                out.update(rep)
+                self._json(200, out)
                 return
             try:
-                with self.server.lock:
-                    save(self.server.config_path, text)
+                save(srv.config_path, text)
             except OSError as ex:
                 self._json(500, {"error": "cannot save: %s" % ex})
                 return
-            log.info("Settings saved from %s", self.address_string())
-            self._json(200, {"ok": True})
-        else:
-            self._json(404, {"error": "not found"})
+            saved, _, _ = load(srv.config_path, srv.platform)
+        log.info("Settings saved from %s (whole file)", self.address_string())
+        out = {"ok": True, "revision": settings_schema.revision(saved)}
+        out.update(rep)
+        self._json(200, out)
 
 
 def candidate_ports(cfg):
@@ -417,6 +532,7 @@ def make_server(path, platform, port, address=""):
     srv.last_good_password = ""
     srv.lock = threading.Lock()
     srv.photos = lambda kind: photos_action(path, platform, kind)
+    srv.restart_file = RESTART_REQUEST
     return srv
 
 
@@ -504,24 +620,32 @@ ICONS = {
     "/logo.png": ("logo.png", "image/png"),           # in the page header
 }
 
-# The page is lpsbasic/settings.html (also used by the Windows edition). Placeholders: {{TITLE}}, {{PATH}},
-# {{KEPT}} (what Defaults keeps), {{SAVE_NOTE}}, {{WEBSITE}} and {{CONTACT}} (the link in the header), {{DEVICE}}
-# ([Display] device_name) and {{HERE}} (where the copies of Export are saved).
-PAGE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "settings.html")
+# The settings form (also used by the Windows edition and, in its own copy, by Live Photo Show Send): a static page
+# that builds itself from /api/info and /api/schema.
+FORM_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "settings-form.html")
 
 
-def page(path, platform=None):
-    with open(PAGE_FILE, "r", encoding="utf-8") as f:
-        text = f.read()
-    platform = platform or platform_name()
-    _, cfg, _ = load(path, platform)
-    return (text.replace("{{TITLE}}", "%s %s" % (NAME, VERSION)).replace("{{PATH}}", html.escape(path))
-            .replace("{{DEVICE}}", html.escape(effective_device_name(cfg)))
-            .replace("{{HERE}}", "on the Raspberry Pi" if platform == "pi" else "on this computer")
-            .replace("{{KEPT}}", "Wi-Fi name, Wi-Fi password, country and page password are kept.")
-            .replace("{{SAVE_NOTE}}", " Wi-Fi changes may disconnect this phone.")
-            .replace("{{WEBSITE}}", WEBSITE).replace("{{CONTACT}}", CONTACT))
+def form_page():
+    with open(FORM_FILE, "rb") as f:
+        return f.read()
 
+
+def info(path, platform, cfg):
+    """/api/info: which device this is, and what the page offers here."""
+    return {
+        "product": "lps-basic", "name": NAME, "version": VERSION, "platform": platform,
+        "device_name": effective_device_name(cfg), "path": path,
+        "logo": "/logo.png", "website": WEBSITE, "contact": CONTACT,
+        "features": ["export", "import", "photos", "space"] + (["restart"] if platform == "pi" else []),
+        "restart_note": "Live Photo Show Basic starts again with the saved settings: the display shows the start screen "
+                        "until the next photo arrives. The Wi-Fi network stays on.",
+        "here": "on the Raspberry Pi" if platform == "pi" else "on this computer",
+        "saved_note": "Saved. Live Photo Show Basic starts again with the new settings in a few seconds (start screen "
+                      "on the display)." + (" Wi-Fi changes may disconnect this phone." if platform == "pi" else ""),
+        "defaults_note": "Wi-Fi name, Wi-Fi password, country and page password are kept.",
+        # the Wi-Fi adapters plugged in now (Raspberry Pi): the form tells what needs an adapter that is missing
+        "wifi_adapters": netsetup.adapters_now() if platform == "pi" else None,
+    }
 
 
 if __name__ == "__main__":

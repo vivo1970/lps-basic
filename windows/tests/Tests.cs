@@ -353,7 +353,7 @@ namespace LpsBasic.Tests
             Check(c.Monitor == 3, "monitor number");
             Check(c.BackgroundColor.R == 0x10 && c.BackgroundColor.G == 0x20 && c.BackgroundColor.B == 0x30, "background colour");
             Check(c.Transition == TransitionType.SlideLeft, "slide-left accepted");
-            Check(c.TransitionMs == 5000, "duration clamped");
+            Check(c.TransitionMs == 10000, "duration clamped");
             Check(c.RandomSet.Count == 2, "random_set keeps valid entries");
             Check(c.BuiltinFtpServer, "builtin flag recorded");
             Check(w.Count >= 6, "warnings produced (" + w.Count + ")");
@@ -774,7 +774,7 @@ namespace LpsBasic.Tests
             e = Errors(ok + "[Transition]\ntype = FADEE\n");
             Check(e.Count == 1 && Has(e, "Line 4:") && Has(e, "type = 'FADEE' is not valid"), "wrong value with line number: " + string.Join(" | ", e.ToArray()));
             e = Errors(ok + "[Transition]\nduration_ms = 99999\n");
-            Check(e.Count == 1 && Has(e, "between 0 and 5000"), "value out of range is an error");
+            Check(e.Count == 1 && Has(e, "between 0 and 10000"), "value out of range is an error");
             e = Errors(ok + "[Transition]\ntype = FADE\ntype = CUT\n");
             Check(e.Count == 1 && Has(e, "Line 5:") && Has(e, "appears again (first on line 4)"), "repeated setting: " + string.Join(" | ", e.ToArray()));
             e = Errors("location = x\n" + ok);

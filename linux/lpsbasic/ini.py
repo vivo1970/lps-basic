@@ -21,7 +21,7 @@ class IniFile:
         self._section_names = {}  # section(lower) -> name as written
         self._used = set()
         self._known = {}         # section(lower) -> (name as asked, [keys as asked])
-        self._problems = []      # (line, text)
+        self._problems = []      # (line, text, section, key, code): section/key None when the line has none
         self._renamed = {}       # "section.key"(lower) -> the old name it was written with
 
     def entries(self):
@@ -46,7 +46,8 @@ class IniFile:
                 continue
             if line[0] == "[":
                 if line[-1] != "]":
-                    ini._problems.append((no, "'%s' is not a valid section name (expected [Name])." % line))
+                    ini._problems.append((no, "'%s' is not a valid section name (expected [Name])." % line, None, None,
+                                          "syntax"))
                     section = _INVALID
                     continue
                 section = line[1:-1].strip()
@@ -54,14 +55,15 @@ class IniFile:
                 low = section.lower()
                 if low in ini._section_lines:
                     ini._problems.append((no, "section [%s] appears again (first on line %d); keep one."
-                                          % (section, ini._section_lines[low])))
+                                          % (section, ini._section_lines[low]), section, None, "duplicate"))
                 else:
                     ini._section_lines[low] = no
                     ini._section_names[low] = section
                 continue
             eq = line.find("=")
             if eq <= 0:
-                ini._problems.append((no, "'%s' is not a setting (expected name = value)." % _shorten(line)))
+                ini._problems.append((no, "'%s' is not a setting (expected name = value)." % _shorten(line), None, None,
+                                      "syntax"))
                 continue
             key = line[:eq].strip()
             old_key = None
@@ -73,7 +75,7 @@ class IniFile:
             if len(value) >= 2 and value[0] == '"' and value[-1] == '"':
                 value = value[1:-1]
             if section is None:
-                ini._problems.append((no, "'%s' is before the first [section]." % key))
+                ini._problems.append((no, "'%s' is before the first [section]." % key, None, key, "syntax"))
                 continue
             if section == _INVALID:
                 continue
@@ -83,10 +85,11 @@ class IniFile:
                 first = old_key or ini._renamed.get(ident)
                 if first:
                     ini._problems.append((no, "[%s] %s and its old name %s are both set (lines %d and %d); keep only %s."
-                                          % (section, key, first, ini._key_lines[ident], no, key)))
+                                          % (section, key, first, ini._key_lines[ident], no, key), section, key,
+                                          "duplicate"))
                 else:
                     ini._problems.append((no, "[%s] %s appears again (first on line %d); keep one."
-                                          % (section, key, ini._key_lines[ident])))
+                                          % (section, key, ini._key_lines[ident]), section, key, "duplicate"))
                 continue
             if old_key:
                 ini._renamed[ident] = old_key
@@ -112,13 +115,19 @@ class IniFile:
 
     def problems(self):
         """Structural problems plus unknown sections and settings, each with its line number, in file order."""
+        return [(line, text) for line, text, _, _, _ in self.problem_details()]
+
+    def problem_details(self):
+        """problems() with what each one is about: (line, text, section, key, code); section and key are None when
+        the line has none; code is syntax, duplicate or unknown."""
         result = list(self._problems)
         known_sections = [n for (n, _) in self._known.values()]
         for low, no in self._section_lines.items():
             if low in self._known:
                 continue
             result.append((no, "unknown section [%s]%s." % (
-                self._section_names[low], _suggest(self._section_names[low], known_sections, "[", "]"))))
+                self._section_names[low], _suggest(self._section_names[low], known_sections, "[", "]")),
+                self._section_names[low], None, "unknown"))
         for low, sec in self._data.items():
             if low not in self._known:
                 continue  # already reported as unknown section
@@ -128,7 +137,8 @@ class IniFile:
                 if ident in self._used:
                     continue
                 result.append((self._key_lines[ident], "unknown setting '%s' in [%s]%s." % (
-                    self._key_names[ident], self._section_names[low], _suggest(self._key_names[ident], keys, "", ""))))
+                    self._key_names[ident], self._section_names[low], _suggest(self._key_names[ident], keys, "", "")),
+                    self._section_names[low], self._key_names[ident], "unknown"))
         result.sort(key=lambda p: p[0])
         return result
 

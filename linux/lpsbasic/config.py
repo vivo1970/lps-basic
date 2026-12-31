@@ -97,7 +97,7 @@ class Config:
         self.dhcp_pool_start = ""
         self.dhcp_pool_end = ""
         self.dhcp_lease_minutes = 720
-        self.dhcp_router = "self"           # self, none, or an IPv4 address
+        self.dhcp_router = "none"           # self, none, or an IPv4 address
         # [Web] (Raspberry Pi: settings editor in the browser)
         self.web_editor = True
         self.web_port = 80
@@ -141,7 +141,16 @@ def load(path, platform, errors):
 
 
 def parse(text, platform, errors):
-    """Parses the text; every problem found is appended to errors, in file order."""
+    """Parses the text; every problem found is appended to errors, in file order ("Line n: [Section] key ...")."""
+    c, problems = check(text, platform)
+    errors.extend(p["text"] for p in problems)
+    return c
+
+
+def check(text, platform):
+    """(cfg, problems): every problem found, in file order, as a dict with section, key (None when the problem is not
+    about one setting), line (0 = none), level ("error": all problems block for now), code (see _Checker.add),
+    message (the text after "[Section] key") and text (the whole line, as shown on the screen)."""
     ini = IniFile.parse(text)
     c = Config()
     p = []
@@ -158,7 +167,7 @@ def parse(text, platform, errors):
     ru = ini.get("Source", "remote_user")
     if ru is not None:
         if " " in ru.strip():
-            ck.add("Source", "remote_user", "must be one word without spaces.")
+            ck.add("Source", "remote_user", "must be one word without spaces.", code="spaces")
         else:
             c.remote_user = ru.strip()
     rp = ini.get("Source", "remote_password")
@@ -175,18 +184,18 @@ def parse(text, platform, errors):
             if e in HEIC_EXTENSIONS:
                 if platform == "pi":
                     ck.add("Source", "extensions", "contains '%s': HEIC/HEIF photos are not supported on the Raspberry Pi "
-                                                   "(set the camera to send JPEG; use jpg, jpeg)." % part.strip())
+                                                   "(set the camera to send JPEG; use jpg, jpeg)." % part.strip(), code="heic-not-here")
                 else:
                     ck.add("Source", "extensions", "contains '%s': HEIC/HEIF photos are not supported yet on %s "
-                                                   "(use jpg, jpeg)." % (part.strip(), where))
+                                                   "(use jpg, jpeg)." % (part.strip(), where), code="heic-not-here")
             elif e not in SUPPORTED_EXTENSIONS:
-                ck.add("Source", "extensions", "contains '%s' (allowed: %s)." % (part.strip(), ", ".join(SUPPORTED_EXTENSIONS)))
+                ck.add("Source", "extensions", "contains '%s' (allowed: %s)." % (part.strip(), ", ".join(SUPPORTED_EXTENSIONS)), code="choice")
             else:
                 found.append(e)
         if found:
             c.extensions = found
         elif not ext.strip():
-            ck.add("Source", "extensions", "is empty (example: jpg, jpeg).")
+            ck.add("Source", "extensions", "is empty (example: jpg, jpeg).", code="empty")
     c.poll_interval_seconds = ck.number("Source", "poll_interval_seconds", c.poll_interval_seconds, 0.5, 60)
     c.show_existing_at_start = ck.bool("Source", "show_existing_at_start", c.show_existing_at_start)
     c.latest_by = ck.choice("Source", "latest_by", c.latest_by, ["created", "modified", "either"])
@@ -206,14 +215,14 @@ def parse(text, platform, errors):
         if 1 <= m <= 16:
             c.monitor = m
         else:
-            ck.add("Display", "monitor", "= '%s' must be 'primary' or a number 1-16." % mon)
+            ck.add("Display", "monitor", "= '%s' must be 'primary' or a number 1-16." % mon, code="invalid")
     c.always_on_top = ck.bool("Display", "always_on_top", c.always_on_top)
     c.hide_cursor = ck.bool("Display", "hide_cursor", c.hide_cursor)
     bg = ini.get("Display", "background_color")
     if bg is not None:
         color = parse_color(bg)
         if color is None:
-            ck.add("Display", "background_color", "= '%s' is not a colour (use #RRGGBB, e.g. #000000)." % bg)
+            ck.add("Display", "background_color", "= '%s' is not a colour (use #RRGGBB, e.g. #000000)." % bg, code="invalid")
         else:
             c.background_color = color
     c.screen_rotation = int(ck.choice("Display", "screen_rotation", str(c.screen_rotation), ["0", "90", "180", "270"]))
@@ -228,7 +237,7 @@ def parse(text, platform, errors):
         c.device_name = dn.strip()
         if len(c.device_name) > MAX_DEVICE_NAME or any(ord(ch) < 32 or ord(ch) == 127 for ch in c.device_name):
             ck.add("Display", "device_name", "must be at most %d characters (letters, digits, spaces and symbols)."
-                   % MAX_DEVICE_NAME)
+                   % MAX_DEVICE_NAME, code="long")
     c.heic_orientation = ck.choice("Display", "heic_orientation", c.heic_orientation, ["wic", "exif", "none"])
     c.window_width = ck.int("Display", "window_width", c.window_width, MIN_SCREEN_SIDE, 7680)
     c.window_height = ck.int("Display", "window_height", c.window_height, MIN_SCREEN_SIDE, 4320)
@@ -240,8 +249,8 @@ def parse(text, platform, errors):
         if t:
             c.transition = t
         else:
-            ck.add("Transition", "type", "= '%s' is not valid (%s)." % (tr, ", ".join(TRANSITIONS)))
-    c.transition_ms = ck.int("Transition", "duration_ms", c.transition_ms, 0, 5000)
+            ck.add("Transition", "type", "= '%s' is not valid (%s)." % (tr, ", ".join(TRANSITIONS)), code="choice")
+    c.transition_ms = ck.int("Transition", "duration_ms", c.transition_ms, 0, 10000)
     rs = ini.get("Transition", "random_set")
     if rs is not None:
         chosen = []
@@ -251,11 +260,11 @@ def parse(text, platform, errors):
                 if t not in chosen:
                     chosen.append(t)
             else:
-                ck.add("Transition", "random_set", "contains '%s' (allowed: %s)." % (part, ", ".join(TRANSITIONS[:-1])))
+                ck.add("Transition", "random_set", "contains '%s' (allowed: %s)." % (part, ", ".join(TRANSITIONS[:-1])), code="choice")
         if chosen:
             c.random_set = chosen
         elif not rs.strip():
-            ck.add("Transition", "random_set", "is empty.")
+            ck.add("Transition", "random_set", "is empty.", code="empty")
 
     # ---- Services
     c.builtin_ap_wifi = ck.service("ap_wifi")
@@ -264,20 +273,18 @@ def parse(text, platform, errors):
     if platform != "pi":
         if c.builtin_ap_wifi:
             ck.add("Services", "ap_wifi", "= builtin is only available on the Raspberry Pi: use an external Wi-Fi access "
-                                          "point (remove the line or write external).")
+                                          "point (remove the line or write external).", code="pi-only")
             c.builtin_ap_wifi = False
         if c.builtin_dhcp_server:
             ck.add("Services", "dhcp_server", "= builtin is only available on the Raspberry Pi in this version: let the "
-                                              "router give the addresses (write external).")
+                                              "router give the addresses (write external).", code="pi-only")
             c.builtin_dhcp_server = False
-    elif c.builtin_ap_wifi != c.builtin_dhcp_server:
-        if c.builtin_ap_wifi:
-            ck.add("Services", "dhcp_server", "= external does not work with ap_wifi = builtin: on the Pi's own Wi-Fi "
-                                              "network nobody else gives the addresses (write builtin).",
-                   ini.line("Services", "ap_wifi"))
-        else:
-            ck.add("Services", "dhcp_server", "= builtin needs ap_wifi = builtin (the Pi gives addresses only on its own "
-                                              "Wi-Fi network).")
+    elif c.builtin_ap_wifi and not c.builtin_dhcp_server:
+        # ap_wifi = external with dhcp_server = builtin is fine: an external access point on the Ethernet port, the
+        # Pi gives the addresses there (only where no router already gives them, see netsetup)
+        ck.add("Services", "dhcp_server", "= external does not work with ap_wifi = builtin: on the Pi's own Wi-Fi "
+                                          "network nobody else gives the addresses (write builtin).",
+               ini.line("Services", "ap_wifi"), code="ap-dhcp-together")
     c.startup_timeout_seconds = ck.int("Services", "startup_timeout_seconds", c.startup_timeout_seconds, 0, 3600)
     # NTP was removed from Live Photo Show Basic: settings left in older configuration files are ignored silently.
     ini.get("Services", "ntp_server")
@@ -292,18 +299,19 @@ def parse(text, platform, errors):
         elif re.fullmatch(r"[A-Za-z0-9_.-]{1,15}", v):
             c.ap_interface = v
         else:
-            ck.add("AccessPoint", "interface", "= '%s' must be auto or a network interface name like wlan1." % iface)
+            ck.add("AccessPoint", "interface", "= '%s' must be auto or a network interface name like wlan1." % iface, code="invalid")
     ssid = ini.get("AccessPoint", "ssid")
     if ssid is not None:
         if 1 <= len(ssid.encode("utf-8")) <= 32:
             c.ap_ssid = ssid
         else:
-            ck.add("AccessPoint", "ssid", "must be 1 to 32 characters.")
+            ck.add("AccessPoint", "ssid", "must be 1 to 32 characters.", code="length")
     pw = ini.get("AccessPoint", "password")
     if pw is not None:
         c.ap_password = pw
         if pw and not (8 <= len(pw) <= 63 and all(32 <= ord(ch) <= 126 for ch in pw)):
-            ck.add("AccessPoint", "password", "must be 8 to 63 characters (letters, digits and symbols, no accented letters).")
+            ck.add("AccessPoint", "password", "must be 8 to 63 characters (letters, digits and symbols, no accented letters).",
+                   code="length")
     c.ap_band = ck.choice("AccessPoint", "band", c.ap_band, ["5", "2.4"])
     ch = ini.get("AccessPoint", "channel")
     c.ap_channel = 36 if c.ap_band == "5" else 6
@@ -317,23 +325,23 @@ def parse(text, platform, errors):
         if n in valid:
             c.ap_channel = n
         elif c.ap_band == "5":
-            ck.add("AccessPoint", "channel", "= '%s' is not valid for band = 5 (auto, 36, 40, 44 or 48)." % ch)
+            ck.add("AccessPoint", "channel", "= '%s' is not valid for band = 5 (auto, 36, 40, 44 or 48)." % ch, code="channel-band")
         else:
-            ck.add("AccessPoint", "channel", "= '%s' is not valid for band = 2.4 (auto, or 1 to 13)." % ch)
+            ck.add("AccessPoint", "channel", "= '%s' is not valid for band = 2.4 (auto, or 1 to 13)." % ch, code="channel-band")
     country = ini.get("AccessPoint", "country")
     if country is not None:
         v = country.strip().upper()
         if re.fullmatch(r"[A-Z]{2}", v):
             c.ap_country = v
         else:
-            ck.add("AccessPoint", "country", "= '%s' must be a two-letter country code like IT, DE, GB, US." % country)
+            ck.add("AccessPoint", "country", "= '%s' must be a two-letter country code like IT, DE, GB, US." % country, code="invalid")
     if c.builtin_ap_wifi and not c.ap_password:
         ck.add("AccessPoint", "password", "is required with ap_wifi = builtin: choose the Wi-Fi password (8 to 63 "
-                                          "characters).", ini.line("Services", "ap_wifi"))
+                                          "characters).", ini.line("Services", "ap_wifi"), code="ap-needs-password")
 
     # ---- Network
     c.server_address = ck.address("Network", "server_address", "")
-    if not c.server_address and c.builtin_ap_wifi:
+    if not c.server_address and (c.builtin_ap_wifi or c.builtin_dhcp_server):
         c.server_address = DEFAULT_AP_ADDRESS
 
     _parse_wifi2(ini, ck, c, platform)
@@ -345,7 +353,7 @@ def parse(text, platform, errors):
         if fu.strip() and " " not in fu.strip():
             c.ftp_user = fu.strip()
         else:
-            ck.add("FTP server", "user", "must be one word without spaces.")
+            ck.add("FTP server", "user", "must be one word without spaces.", code="spaces")
     fp = ini.get("FTP server", "password")
     if fp is not None:
         c.ftp_password = fp
@@ -362,7 +370,7 @@ def parse(text, platform, errors):
         if ok:
             c.ftp_passive_first, c.ftp_passive_last = a, b
         else:
-            ck.add("FTP server", "passive_ports", "= '%s' must look like 50000-50100 (ports 1024-65535, first <= last)." % pr)
+            ck.add("FTP server", "passive_ports", "= '%s' must look like 50000-50100 (ports 1024-65535, first <= last)." % pr, code="invalid")
     c.ftp_max_connections = ck.int("FTP server", "max_connections", c.ftp_max_connections, 1, 50)
 
     # ---- DHCP
@@ -372,7 +380,10 @@ def parse(text, platform, errors):
     router = ini.get("DHCP server", "router")
     if router is not None:
         r = router.strip().lower()
-        c.dhcp_router = r if r in ("self", "none") else ck.address("DHCP server", "router", "self")
+        if not r:
+            ck.add("DHCP server", "router", "is empty: write none, self, or the address of the gateway.", code="empty")
+        else:
+            c.dhcp_router = r if r in ("self", "none") else ck.address("DHCP server", "router", "none")
 
     # ---- Web
     c.web_editor = ck.bool("Web", "editor", c.web_editor)
@@ -382,7 +393,8 @@ def parse(text, platform, errors):
     if wp is not None:
         c.web_password = wp
         if wp and not (8 <= len(wp) <= 63 and all(32 <= ord(ch) <= 126 for ch in wp)):
-            ck.add("Web", "password", "must be 8 to 63 characters (letters, digits and symbols, no accented letters).")
+            ck.add("Web", "password", "must be 8 to 63 characters (letters, digits and symbols, no accented letters).",
+                   code="length")
 
     # ---- Logging
     c.log_file = ck.bool("Logging", "log_file", c.log_file)
@@ -391,39 +403,42 @@ def parse(text, platform, errors):
     # ---- combinations that cannot work
     if not c.builtin_ftp_server and not c.source_folder:
         ck.add("Source", "location", "is required with ftp_server = external (the folder where the other FTP server "
-                                   "stores the photos).", ini.line("Services", "ftp_server"))
+                                   "stores the photos).", ini.line("Services", "ftp_server"), code="location-needed")
     if c.builtin_ftp_server and c.remote_source:
         ck.add("Source", "location", "= %s needs ftp_server = external: the photos are downloaded from that FTP server, "
-                                   "the camera does not upload to this device." % c.source_folder)
+                                   "the camera does not upload to this device." % c.source_folder, code="remote-needs-external")
     if c.builtin_dhcp_server and not c.server_address:
-        ck.add("Services", "dhcp_server", "= builtin needs [Network] server_address.")
+        ck.add("Services", "dhcp_server", "= builtin needs [Network] server_address.", code="dhcp-needs-address")
     if c.builtin_ftp_server and c.ftp_passive_first <= c.ftp_port <= c.ftp_passive_last:
-        ck.add("FTP server", "port", "= %d is inside passive_ports %d-%d." % (c.ftp_port, c.ftp_passive_first, c.ftp_passive_last))
+        ck.add("FTP server", "port", "= %d is inside passive_ports %d-%d." % (c.ftp_port, c.ftp_passive_first, c.ftp_passive_last), code="ftp-port-passive")
     if c.dhcp_pool_start and c.dhcp_pool_end and _ip(c.dhcp_pool_start) > _ip(c.dhcp_pool_end):
-        ck.add("DHCP server", "pool_start", "= %s is after pool_end = %s." % (c.dhcp_pool_start, c.dhcp_pool_end))
+        ck.add("DHCP server", "pool_start", "= %s is after pool_end = %s." % (c.dhcp_pool_start, c.dhcp_pool_end), code="pool-order")
     for k, v in (("pool_start", c.dhcp_pool_start), ("pool_end", c.dhcp_pool_end)):
         if v and v == c.server_address:
-            ck.add("DHCP server", k, "= %s is the address of this device (server_address); choose other addresses." % v)
+            ck.add("DHCP server", k, "= %s is the address of this device (server_address); choose other addresses." % v, code="pool-is-server")
         elif v and c.builtin_dhcp_server and c.server_address and \
                 v.rsplit(".", 1)[0] != c.server_address.rsplit(".", 1)[0]:
             ck.add("DHCP server", k, "= %s is not in the network of server_address %s (same first three numbers)."
-                   % (v, c.server_address))
+                   % (v, c.server_address), code="pool-network")
     if c.builtin_dhcp_server and c.server_address:
         last = int(c.server_address.rsplit(".", 1)[1])
         if last in (0, 255):
-            ck.add("Network", "server_address", "= %s cannot be used (the last number must be 1 to 254)." % c.server_address)
+            ck.add("Network", "server_address", "= %s cannot be used (the last number must be 1 to 254)." % c.server_address, code="server-address-host")
     # without any password the settings page simply stays off (shown on the start screen): not an error
     if platform == "pi" and c.web_editor:
         if c.builtin_ftp_server and (c.web_port == c.ftp_port or c.ftp_passive_first <= c.web_port <= c.ftp_passive_last):
-            ck.add("Web", "port", "= %d is already used by the FTP server ([FTP server] port / passive_ports)." % c.web_port)
+            ck.add("Web", "port", "= %d is already used by the FTP server ([FTP server] port / passive_ports)." % c.web_port, code="web-port-ftp")
     if c.start_image and not os.path.isfile(c.start_image):
-        ck.add("Display", "start_image", "= '%s': file not found." % c.start_image)
+        ck.add("Display", "start_image", "= '%s': file not found." % c.start_image, code="not-found")
 
-    p.extend(ini.problems())
+    for line, text, section, key, code in ini.problem_details():
+        prefix = "[%s] %s " % (section, key)
+        p.append((line, text, section, key, code, text[len(prefix):] if text.startswith(prefix) else text))
     p.sort(key=lambda e: e[0])
-    for line, text in p:
-        errors.append(("Line %d: " % line if line > 0 else "") + text)
-    return c
+    problems = [{"section": section, "key": key, "line": line, "level": "error", "code": code, "message": message,
+                 "text": ("Line %d: " % line if line > 0 else "") + text}
+                for line, text, section, key, code, message in p]
+    return c, problems
 
 
 def _wifi_password_ok(pw):
@@ -443,7 +458,7 @@ def _parse_wifi2(ini, ck, c, platform):
         elif re.fullmatch(r"[A-Za-z0-9_.-]{1,15}", v):
             c.wifi2_interface = v
         else:
-            ck.add(S, "interface", "= '%s' must be auto or a network interface name like wlan0." % iface)
+            ck.add(S, "interface", "= '%s' must be auto or a network interface name like wlan0." % iface, code="invalid")
     ssid = ini.get(S, "ssid")
     if ssid is not None:
         c.wifi2_ssid = ssid
@@ -458,42 +473,42 @@ def _parse_wifi2(ini, ck, c, platform):
     if c.wifi2_mode == "off":
         return
     if platform != "pi":
-        ck.add(S, "mode", "= %s is only available on the Raspberry Pi (write off)." % c.wifi2_mode)
+        ck.add(S, "mode", "= %s is only available on the Raspberry Pi (write off)." % c.wifi2_mode, code="pi-only")
         c.wifi2_mode = "off"
         return
     if not 1 <= len(c.wifi2_ssid.encode("utf-8")) <= 32:
         ck.add(S, "ssid", "is required with mode = %s: the name of the Wi-Fi network%s (1 to 32 characters)."
-               % (c.wifi2_mode, " to join" if c.wifi2_mode == "client" else ""), mode_line)
+               % (c.wifi2_mode, " to join" if c.wifi2_mode == "client" else ""), mode_line, code="wifi2-needs-ssid")
     if c.wifi2_mode == "client":
         if c.wifi2_password and not (_wifi_password_ok(c.wifi2_password) or
                                      re.fullmatch(r"[0-9A-Fa-f]{64}", c.wifi2_password)):
             ck.add(S, "password", "must be 8 to 63 characters (letters, digits and symbols, no accented letters), "
-                                  "or empty for an open network.")
+                                  "or empty for an open network.", code="length")
         if c.builtin_ap_wifi and c.wifi2_ssid == c.ap_ssid:
             ck.add(S, "ssid", "= %s is the network of [AccessPoint] itself: write the name of the other network to "
-                              "join (for example your home Wi-Fi)." % c.wifi2_ssid)
+                              "join (for example your home Wi-Fi)." % c.wifi2_ssid, code="wifi2-same-ssid")
         # empty: the address comes from the DHCP server of that network; otherwise a fixed address there
         c.wifi2_address = address
         if address:
             last = int(address.rsplit(".", 1)[1])
             if last in (0, 255):
                 ck.add(S, "address", "= %s cannot be used: the last number must be 1 to 254 (or leave address empty: "
-                                     "the network's DHCP server gives the address)." % address)
+                                     "the network's DHCP server gives the address)." % address, code="invalid")
             if c.server_address and address.rsplit(".", 1)[0] == c.server_address.rsplit(".", 1)[0]:
                 ck.add(S, "address", "= %s is in the network of the cameras ([Network] server_address %s): write an "
                                      "address of the network you join, or leave it empty (DHCP)."
-                       % (address, c.server_address))
+                       % (address, c.server_address), code="wifi2-address-network")
         return
     # access_point
     if not c.builtin_ap_wifi:
         ck.add(S, "mode", "= access_point needs ap_wifi = builtin in [Services] (it is a second network next to the "
-                          "one of [AccessPoint]).")
+                          "one of [AccessPoint]).", code="wifi2-needs-ap")
     if not _wifi_password_ok(c.wifi2_password):
         ck.add(S, "password", "is required with mode = access_point: 8 to 63 characters (letters, digits and "
-                              "symbols, no accented letters).", mode_line)
+                              "symbols, no accented letters).", mode_line, code="wifi2-needs-password")
     if c.wifi2_ssid and c.wifi2_ssid == c.ap_ssid:
         ck.add(S, "ssid", "= %s is already the name of [AccessPoint]: choose another name, so that you can tell "
-                          "the two networks apart." % c.wifi2_ssid)
+                          "the two networks apart." % c.wifi2_ssid, code="wifi2-same-ssid")
     # fallback of auto: away from [AccessPoint] when that one is on 2.4 GHz too
     c.wifi2_channel = 11 if c.ap_band == "2.4" and c.ap_channel <= 6 else 1
     if ch is not None and ch.strip() and ch.strip().lower() != "auto":
@@ -505,16 +520,16 @@ def _parse_wifi2(ini, ck, c, platform):
         if 1 <= n <= 13:
             c.wifi2_channel = n
         else:
-            ck.add(S, "channel", "= '%s' is not valid: auto, or 1 to 13 (the second network uses 2.4 GHz)." % ch)
+            ck.add(S, "channel", "= '%s' is not valid: auto, or 1 to 13 (the second network uses 2.4 GHz)." % ch, code="invalid")
     c.wifi2_address = address or fallback
     key = "address" if address else "fallback_address"
     last = int(c.wifi2_address.rsplit(".", 1)[1])
     if last in (0, 255) or 100 <= last <= 199:
         ck.add(S, key, "= %s cannot be used: the last number must be 1 to 99 or 200 to 254 (100 - 199 are "
-                       "given to the cameras)." % c.wifi2_address)
+                       "given to the cameras)." % c.wifi2_address, code="invalid")
     if c.server_address and c.wifi2_address.rsplit(".", 1)[0] == c.server_address.rsplit(".", 1)[0]:
         ck.add(S, key, "= %s is in the same network as [Network] server_address %s: use other first three "
-                       "numbers, for example %s." % (c.wifi2_address, c.server_address, DEFAULT_WIFI2_ADDRESS))
+                       "numbers, for example %s." % (c.wifi2_address, c.server_address, DEFAULT_WIFI2_ADDRESS), code="wifi2-address-network")
 
 
 def transition_name(text):
@@ -546,27 +561,27 @@ def _parse_remote(url, c, ck):
     scheme, hostport, path = m.group(1).lower(), m.group(2), m.group(3) or "/"
     if scheme != "ftp":
         ck.add("Source", "location", "= '%s': only ftp:// addresses are supported (plain FTP, as used by cameras and "
-                                   "NAS FTP services), or a folder of this device." % url)
+                                   "NAS FTP services), or a folder of this device." % url, code="invalid")
         return
     if "@" in hostport:
         ck.add("Source", "location", "= '%s': write the user and the password in remote_user and remote_password, "
-                                   "not in the address (ftp://192.168.1.10/folder)." % url)
+                                   "not in the address (ftp://192.168.1.10/folder)." % url, code="invalid")
         return
     host, port = hostport, 21
     if ":" in hostport:
         host, _, ptext = hostport.rpartition(":")
         port = int(ptext) if ptext.isdigit() else 0
         if not 1 <= port <= 65535:
-            ck.add("Source", "location", "= '%s': the port after ':' must be a number 1-65535." % url)
+            ck.add("Source", "location", "= '%s': the port after ':' must be a number 1-65535." % url, code="invalid")
             return
     if not re.fullmatch(r"[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?", host):
-        ck.add("Source", "location", "= '%s': write the FTP server's address, for example ftp://192.168.1.10/photos." % url)
+        ck.add("Source", "location", "= '%s': write the FTP server's address, for example ftp://192.168.1.10/photos." % url, code="invalid")
         return
     if re.fullmatch(r"[\d.]+", host):
         try:
             host = str(ipaddress.IPv4Address(host))
         except ValueError:
-            ck.add("Source", "location", "= '%s': '%s' is not a valid IPv4 address." % (url, host))
+            ck.add("Source", "location", "= '%s': '%s' is not a valid IPv4 address." % (url, host), code="invalid")
             return
     c.remote_host, c.remote_port = host, port
     c.remote_path = "/" + "/".join(s for s in path.split("/") if s)
@@ -599,9 +614,11 @@ class _Checker:
         self.ini = ini
         self.p = problems
 
-    def add(self, section, key, text, fallback_line=0):
+    def add(self, section, key, text, fallback_line=0, code="invalid"):
+        """A blocking problem of [section] key. code: a short stable word (bool, number, range, choice, ipv4, invalid,
+        empty, spaces, length, long, pi-only, not-found ...) or the id of a rule of settings-schema.json."""
         line = self.ini.line(section, key) or fallback_line
-        self.p.append((line, "[%s] %s %s" % (section, key, text)))
+        self.p.append((line, "[%s] %s %s" % (section, key, text), section, key, code, text))
 
     def bool(self, section, key, default):
         v = self.ini.get(section, key)
@@ -612,7 +629,7 @@ class _Checker:
             return True
         if n in ("false", "no", "off", "0"):
             return False
-        self.add(section, key, "= '%s' must be true or false." % v)
+        self.add(section, key, "= '%s' must be true or false." % v, code="bool")
         return default
 
     def int(self, section, key, default, lo, hi):
@@ -622,10 +639,10 @@ class _Checker:
         try:
             n = int(v.strip())
         except ValueError:
-            self.add(section, key, "= '%s' is not a whole number." % v)
+            self.add(section, key, "= '%s' is not a whole number." % v, code="number")
             return default
         if n < lo or n > hi:
-            self.add(section, key, "= %d must be between %d and %d." % (n, lo, hi))
+            self.add(section, key, "= %d must be between %d and %d." % (n, lo, hi), code="range")
             return max(lo, min(hi, n))
         return n
 
@@ -636,10 +653,10 @@ class _Checker:
         try:
             n = float(v.strip().replace(",", "."))
         except ValueError:
-            self.add(section, key, "= '%s' is not a number." % v)
+            self.add(section, key, "= '%s' is not a number." % v, code="number")
             return default
         if n != n or n < lo or n > hi:
-            self.add(section, key, "= %s must be between %s and %s." % (v.strip(), _num(lo), _num(hi)))
+            self.add(section, key, "= %s must be between %s and %s." % (v.strip(), _num(lo), _num(hi)), code="range")
             return max(lo, min(hi, n)) if n == n else default
         return n
 
@@ -650,7 +667,7 @@ class _Checker:
         n = v.strip().lower()
         if n in names:
             return n
-        self.add(section, key, "= '%s' is not valid (%s)." % (v, ", ".join(names)))
+        self.add(section, key, "= '%s' is not valid (%s)." % (v, ", ".join(names)), code="choice")
         return default
 
     def service(self, key):
@@ -662,7 +679,7 @@ class _Checker:
             return False
         if n == "builtin":
             return True
-        self.add("Services", key, "= '%s' must be 'external' or 'builtin'." % n)
+        self.add("Services", key, "= '%s' must be 'external' or 'builtin'." % n, code="choice")
         return False
 
     def address(self, section, key, default):
@@ -677,7 +694,7 @@ class _Checker:
                 return str(ipaddress.IPv4Address(v))
             except ValueError:
                 pass
-        self.add(section, key, "= '%s' is not an IPv4 address like 192.168.50.1." % v)
+        self.add(section, key, "= '%s' is not an IPv4 address like 192.168.50.1." % v, code="ipv4")
         return default
 
 

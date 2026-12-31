@@ -98,7 +98,7 @@ class Services:
 
     def _network_lines_and_problems(self):
         lines, problems = [], []
-        if not self.cfg.builtin_ap_wifi and self.cfg.wifi2_mode == "off":
+        if not self.cfg.builtin_ap_wifi and not self.cfg.builtin_dhcp_server and self.cfg.wifi2_mode == "off":
             return lines, problems
         st = self.network_status()
         if st is None:
@@ -128,9 +128,11 @@ class Services:
             if dhcp.get("state") == "running":
                 pool = dhcp.get("pool") or ["", ""]
                 pool2 = dhcp.get("pool2")
-                lines.append("DHCP server: gives the camera an address from %s to %s%s" % (
+                lines.append("DHCP server: gives the camera an address from %s to %s%s%s" % (
                     pool[0], pool[1], "" if not pool2 else " (%s), from %s to %s (%s)" % (
-                        ap.get("ssid", ""), pool2[0], pool2[1], w2.get("ssid", ""))))
+                        ap.get("ssid", ""), pool2[0], pool2[1], w2.get("ssid", "")),
+                    " on the Ethernet port %s (external access point)" % dhcp["interface"]
+                    if not self.cfg.builtin_ap_wifi and dhcp.get("interface") else ""))
             elif dhcp.get("error"):
                 msg = "DHCP server not running: " + dhcp["error"]
                 lines.append(msg)

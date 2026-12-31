@@ -61,14 +61,13 @@ class WebEditorTest(unittest.TestCase):
 
     def test_buttons(self):
         status, page = self.call("GET", "/")
-        self.assertIn(">Save &amp; Restart</button>", page)
-        self.assertIn('id="delete"', page)
-        self.assertIn('id="undo"', page)
-        self.assertNotIn('id="restart"', page)               # Save & Restart replaces it
-        self.assertIn('<a href="https://www.andreavivoda.com/" target="_blank" rel="noopener"', page)
-        self.assertIn(">info@andreavivoda.com</a>", page)
-        self.assertNotIn("{{", page)                          # every placeholder filled
-        self.assertIn(self.call("POST", "/api/restart", {"text": ""})[0], (400, 404))   # no Restart any more
+        for button in ("save", "undo", "defaults", "mode", "restart", "delete", "export", "import"):
+            self.assertIn('id="%s"' % button, page)
+        self.assertIn('id="form"', page)
+        self.assertNotIn("{{", page)                          # a static page: everything comes from /api/info
+        status, info = self.call("GET", "/api/info")
+        self.assertEqual((info["website"], info["contact"]), ("https://www.andreavivoda.com/", "info@andreavivoda.com"))
+        self.assertEqual(info["features"], ["export", "import", "photos", "space", "restart"])
 
     def _photos_setup(self):
         photos = os.path.join(self.dir, "photos")
@@ -121,11 +120,11 @@ class WebEditorTest(unittest.TestCase):
             text = f.read()
         with open(self.path, "w", newline="\n") as f:
             f.write(set_value(text, "Display", "device_name", "Studio <Pi>"))
+        status, info = self.call("GET", "/api/info")
+        self.assertEqual(info["device_name"], "Studio <Pi>")    # the page shows it as text (textContent), never as HTML
+        self.assertEqual(info["here"], "on the Raspberry Pi")
         status, page = self.call("GET", "/")
-        self.assertIn("<b>Studio &lt;Pi&gt;</b>", page)        # escaped
-        self.assertIn('id="export"', page)
-        self.assertIn('id="import"', page)
-        self.assertIn("on the Raspberry Pi", page)
+        self.assertNotIn("innerHTML = info", page)
         os.environ.pop(webedit.PHOTOS_SERVICE_ENV, None)
         status, sp = self.call("GET", "/api/space")
         self.assertEqual(status, 200)
@@ -172,7 +171,8 @@ class WebEditorTest(unittest.TestCase):
     def test_logo_in_the_browser_tab(self):
         status, page = self.call("GET", "/")
         self.assertIn('<link rel="icon" href="/favicon.ico"', page)
-        self.assertIn('<header><img src="/logo.png" alt="LPS">', page)          # logo before name and path
+        self.assertIn('<header><img id="logo"', page)                            # logo before name and version
+        self.assertEqual(self.call("GET", "/api/info")[1]["logo"], "/logo.png")
         self.assertIn('<link rel="apple-touch-icon" href="/icon-180.png">', page)
         for path, ctype, magic in (("/favicon.ico", "image/x-icon", b"\x00\x00\x01\x00"),
                                    ("/icon-180.png", "image/png", b"\x89PNG"),
@@ -192,7 +192,7 @@ class WebEditorTest(unittest.TestCase):
         self.assertEqual((status, body["errors"]), (200, []))
         good = body["text"].replace("type = FADE", "type = CUT")
         bad = body["text"].replace("type = FADE", "tipe = FADE")
-        self.assertIn("did you mean type?", self.call("POST", "/api/check", {"text": bad})[1]["errors"][0])
+        self.assertIn("did you mean type?", self.call("POST", "/api/check", {"text": bad})[1]["errors"][0]["text"])
         status, body = self.call("POST", "/api/save", {"text": bad})
         self.assertEqual(status, 422)
         self.assertNotIn("tipe", self.file())  # a file with errors is never saved

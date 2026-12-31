@@ -9,13 +9,15 @@ runs on a Linux desktop and, for tests, on Windows.
 
 | Path | Content |
 |---|---|
-| `lpsbasic/config.py`, `ini.py`, `default_ini.py` | `lps-basic.ini`: format, blocking check (same messages as Windows/Android), default file |
+| `lpsbasic/config.py`, `ini.py`, `default_ini.py` | `lps-basic.ini`: format, blocking check (same messages as Windows/Android; `config.check` gives each problem with its setting and a code), default file |
+| `lpsbasic/settings-schema.json`, `settings_schema.py` | every setting described for the form (type, range, default, explanation, examples) and the rules between settings; kept in agreement with `config.py` by `tests/test_settings_schema.py` (`docs/SETTINGS-DESIGN.md`) |
 | `lpsbasic/watcher.py`, `imaging.py`, `validation.py` | newest complete photo, JPEG structure check, decoding at screen size, orientation |
 | `lpsbasic/display.py`, `app.py` | full screen (SDL2, KMS/DRM on the Pi), transitions, start and error screens, reload on file change |
 | `lpsbasic/ftp.py`, `services.py` | built-in FTP server (uploads renamed when complete, `max_connections`), start screen lines |
 | `lpsbasic/remote.py` | `location = ftp://...`: downloads the newest photo from another FTP server (NAS) into a cache folder |
 | `lpsbasic/netsetup.py` | Pi only, root service `lps-basic-network`: Wi-Fi access point (hostapd) and DHCP (dnsmasq) |
-| `lpsbasic/webedit.py`, `settings.html` | Pi only, root service `lps-basic-web`: settings page in the browser (password, check before save, defaults, Save & Restart, Delete photos); the Windows edition serves the same `settings.html` |
+| `lpsbasic/webedit.py`, `settings-form.html` | Pi only, root service `lps-basic-web`: the settings form in the browser (password, checked while typing, never saved with an error, expert mode, defaults, Export / Import, Delete photos) and its API (`/api/schema`, `/api/values`, `/api/validate`, `/api/save` ...) |
+| `lpsbasic/settings.html` | the text-editor page of version 0.3.3, still served by the Windows edition until it has the form |
 | `lpsbasic/photos.py` | "Delete photos": the program's photo folders, count and delete (only photo files); on the Pi run by `lps-basic-photos@count` / `@delete` as the player's user |
 | `lpsbasic/qr.py` | QR code of the settings page on the start screen (same encoder as `windows/src/QrCode.cs`) |
 | `lpsbasic/single.py` | only one copy of the player at a time (flock on `/run/lock/lps-basic.lock`) |

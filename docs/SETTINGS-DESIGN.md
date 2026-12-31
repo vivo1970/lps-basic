@@ -1,7 +1,8 @@
 # Settings through a web form - design
 
-Status: design, 30 December 2026. Applies to Live Photo Show Basic (Raspberry Pi / Linux, Windows, Android) and
-Live Photo Show Send (Android). Pilot: Live Photo Show Send.
+Status: 30 December 2026. Applies to Live Photo Show Basic (Raspberry Pi / Linux, Windows, Android) and
+Live Photo Show Send (Android). Pilot: Live Photo Show Send. Done: steps 1 - 2 (Live Photo Show Send) and step 3
+(Raspberry Pi / Linux).
 
 ## Goals
 
@@ -96,7 +97,27 @@ One JSON file per product (`settings-schema.json`), embedded in each program. It
 
 **Common attributes:** `default` (or `defaults` per platform: `{"pi": ..., "windows": ...}`), `platforms` (where the
 setting exists), `level` (`basic` or `advanced`: advanced settings are folded), `label`, `help`, `examples`, `unit`,
-`applies` (`now`, `restart`: what happens after Save), `active_when` (see below).
+`applies` (`now`, `restart`: what happens after Save), `active_when` (see below). Texts may contain line breaks
+(`\n`); the form also starts a new line after every sentence (a full stop followed by a capital, a digit or a
+bracket), so that each explanation reads one sentence per line.
+
+**How the form shows a setting** (the value in the file does not change):
+
+| Attribute | Meaning |
+|---|---|
+| `section` | the section of the file, when the setting is shown in the card of another section (`[Services] ftp_server` with the photos) |
+| `widget` | `radio` (buttons, one choice), `select` (a list; another value of the file is shown as `other_label`), `select_other` (a list plus "other", which asks for a value: `other` with `label`, `input_label`), `ftp_location` (`[Source] location` as a folder of this device, or the name / IP address and folder of an external FTP server, by the choice in `mode_field`; labels in `parts`) |
+| `slider` | `[min, max]` (and `slider_step`) of a slider next to a number; the field still takes the whole range |
+| `form_scale` | the number shown in another unit: `factor`, `unit`, `hint` (`low_space_warning_mb` shown in GB) |
+| options `when` | a choice offered only while its condition holds (the channels of the chosen band); `rerender_on` lists the settings that change the choices |
+| `empty_is` | the choice an empty value means (`channel =` is `auto`) |
+| `adapter_labels` | Wi-Fi adapter names in the list get what they are now ("USB Wi-Fi adapter", "not found now") |
+
+A section may have `active_when` with `inactive_why` (the whole card cannot be changed while the condition does not
+hold, with that reason), `notes` (`[{when, text, level}]`: shown in its card while `when` holds; `info` or `warning`),
+`label_when` (`[{when, label, help}]`: another title and explanation while `when` holds) and `show_adapters` (the
+Wi-Fi adapters found now, from `/api/info` `wifi_adapters`, Raspberry Pi only). Conditions may also count those
+adapters: `{"wifi_adapters": [min, max]}`, `{"usb_adapters": [min, max]}` (false where the device does not list them).
 
 All texts are in English, like the program.
 
@@ -126,7 +147,7 @@ settings involved:
 - `different`: the listed settings must have different values.
 - `check`: a named check written in code (subnets, URLs, folders) for what the vocabulary cannot express; the schema
   still declares its fields and message, so every edition lists the same checks.
-- Conditions: `is`, `in`, `not`, `empty`, `contains_any`, combined with `all`, `any`, `not`.
+- Conditions: `is`, `in`, `not`, `empty`, `not_empty`, `starts_with`, `contains_any`, combined with `all`, `any`, `not`.
 - `level`: `error` blocks saving; `warning` is shown, saving is allowed (for example a very short display time).
 
 `active_when` on a setting (same conditions) does not block anything: the form greys the setting out and says why
@@ -165,6 +186,7 @@ QR scan already do), then the parser checks the **whole** text before anything i
 | `POST /api/validate` | `{changes: {"Server.port": "70000"}}` | `{errors: [...], warnings: [...]}` of the file with the changes, nothing written |
 | `POST /api/save` | `{revision, changes}` | `200 {revision}`; `422 {errors}` nothing written; `409 {revision, values}` the file was changed meanwhile |
 | `POST /api/check`, `POST /api/save-text` | `{text}` | expert mode, as today |
+| `POST /api/restart` | - | Restart: the program starts again with the saved settings (feature `restart`; on the Raspberry Pi the network stays on) |
 | `GET /api/defaults` | | the default values (keeping Wi-Fi name, Wi-Fi password and page password, as today) |
 | `GET /api/info` | | `{product, version, platform, device_name}`: which device this is |
 
@@ -185,8 +207,14 @@ A single page (`settings.html` with its script), shared by all editions and gene
 - **Save** disabled while there are errors; after Save, what happens (`applies`: now, or the program restarts);
 - **Expert mode**: the text editor of today, with the same checks;
 - **Defaults**, **Export / Import**, and the device name and version in the title (many phones: which one is this?).
+  Export suggests `LPS-Basic_Settings_YYYYMMDD_HHMMSS.ini` (Live Photo Show Send: `LPS-Send_...`) and asks where to
+  save it where the browser allows (`showSaveFilePicker`; in the Android apps the system's Save dialog through
+  `window.LPSNative.saveFile(name, text)`), otherwise a download. Import checks the file (`/api/check`, which also
+  returns its `values`) and shows it in the form when every problem has a field, otherwise in expert mode.
 
-The canonical copy lives in this repository (`shared/settings-ui/`); Live Photo Show Send keeps a copy, checked by
+The canonical copy lives in this repository (`linux/lpsbasic/settings-form.html`, packaged with the Pi and embedded by
+the Windows build); the extras of Live Photo Show Basic (logo, free space, Export / Import, Delete photos) appear when
+`/api/info` lists them in `features`. Live Photo Show Send keeps a copy, checked by
 a hash in its build, updated by a script.
 
 ### 7. Where the server runs, and who can reach it
@@ -222,7 +250,7 @@ a hash in its build, updated by a script.
 |---|---|
 | 1 | Schema format, structured errors, agreement tests - **Live Photo Show Send** (2 sections, 9 settings) |
 | 2 | Kotlin HTTP server and API in Live Photo Show Send; the form page; WebView in the app; network access with password; address and QR code on the main screen |
-| 3 | Raspberry Pi / Linux: schema of Live Photo Show Basic, structured errors in `config.py`, the new API in `webedit.py`, the form page; shared conformance cases |
+| 3 | Raspberry Pi / Linux: schema of Live Photo Show Basic, structured errors in `config.py`, the new API in `webedit.py`, the form page - **done** (`settings-schema.json`, `settings_schema.py`, `settings-form.html`, `tests/test_settings_schema.py`). The shared conformance cases come with step 4, when a second parser of Live Photo Show Basic joins |
 | 4 | Windows: the same in `Config.cs` and `WebSettings.cs` |
 | 5 | Android (Basic): the server of step 2, the form in the app and on the network |
 | 6 | Discovery and the Devices list (many phones) |

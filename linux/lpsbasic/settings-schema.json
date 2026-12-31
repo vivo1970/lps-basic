@@ -1,0 +1,684 @@
+{
+  "product": "lps-basic",
+  "schema_version": 1,
+  "file": "lps-basic.ini",
+  "platforms": ["pi", "linux", "windows"],
+  "sections": [
+    {
+      "name": "Source",
+      "label": "Photos",
+      "help": "Where the photos come from and which ones are shown.",
+      "settings": [
+        {
+          "key": "ftp_server", "section": "Services", "type": "choice", "default": "builtin", "level": "basic", "widget": "radio",
+          "options": [
+            { "value": "builtin", "label": "Builtin - Internal LPS-Basic FTP server" },
+            { "value": "external", "label": "External - FTP server already on the network" }
+          ],
+          "label": "Photo storage FTP server",
+          "help": "Builtin: the camera sends the photos to this device.\nExternal: the camera sends them to another FTP server, for example a NAS; the newest photo is taken from there."
+        },
+        {
+          "key": "location", "type": "text", "default": "", "level": "basic", "allow_empty": true, "widget": "ftp_location", "mode_field": "Services.ftp_server",
+          "empty_means": "the LPS-Basic folder inside the Pictures folder",
+          "pattern_help": "a folder of this device, or ftp:// with the address and folder of another FTP server",
+          "label": "Photo folder",
+          "help": "Builtin: the folder where the received photos are stored (empty = Pictures/LPS-Basic). External FTP server of another program on this device: its folder (required). Another device that receives the photos, such as a NAS: ftp:// with its address and folder; the newest photo is downloaded from there.",
+          "parts": {
+            "builtin": { "label": "Folder for the photos on this device (could be empty)", "help": "" },
+            "host": { "label": "External FTP Server name / IP Address", "placeholder": "for example 192.168.1.10 or nas.local" },
+            "folder": { "label": "Folder path (could be empty)", "placeholder": "for example photos/camera1" },
+            "local": { "label": "Folder of the FTP server on this device", "help": "The folder where another FTP program on this device stores the photos." }
+          },
+          "examples": ["", "/srv/ftp/photos", "ftp://192.168.1.10/photos"]
+        },
+        {
+          "key": "remote_user", "type": "text", "default": "", "level": "basic", "allow_empty": true,
+          "empty_means": "anonymous login", "pattern_help": "one word without spaces",
+          "label": "User to access the External FTP Server",
+          "help": "",
+          "active_when": { "field": "Services.ftp_server", "is": "external" }
+        },
+        {
+          "key": "remote_password", "type": "password", "default": "", "level": "basic", "allow_empty": true,
+          "label": "Password of the External FTP Server",
+          "help": "",
+          "active_when": { "field": "Services.ftp_server", "is": "external" }
+        },
+        {
+          "key": "include_subfolders", "type": "bool", "default": "true", "level": "advanced",
+          "label": "Also photos in sub-folders",
+          "help": "On: also the photos in sub-folders, up to 8 levels (for example for cameras that create folders such as DCIM/100XXXXX).\nOff: only the photos directly in the photo folder."
+        },
+        {
+          "key": "extensions", "type": "multichoice", "default": "jpg, jpeg", "level": "advanced", "min_count": 1,
+          "options": [ { "value": "jpg", "label": "jpg" }, { "value": "jpeg", "label": "jpeg" } ],
+          "label": "File types",
+          "help": "The types of the photos shown. JPEG only in this version: set the camera to JPEG."
+        },
+        {
+          "key": "poll_interval_seconds", "type": "number", "min": 0.5, "max": 60, "unit": "seconds", "default": "2", "level": "advanced",
+          "label": "Look for new photos every",
+          "help": "How often the photo folder (or the other FTP server) is checked."
+        },
+        {
+          "key": "show_existing_at_start", "type": "bool", "default": "false", "level": "advanced",
+          "label": "Show the newest photo at start",
+          "help": "On: the newest photo already in the folder is shown at start. Off: only photos that arrive afterwards."
+        },
+        {
+          "key": "latest_by", "type": "choice", "default": "either", "level": "advanced",
+          "options": [
+            { "value": "either", "label": "Created or modified, the later one" },
+            { "value": "created", "label": "Created" },
+            { "value": "modified", "label": "Modified" }
+          ],
+          "label": "Newest photo by",
+          "help": "How the newest file is chosen."
+        }
+      ]
+    },
+    {
+      "name": "Display",
+      "label": "Screen",
+      "help": "How the photos are shown.",
+      "settings": [
+        {
+          "key": "device_name", "type": "text", "default": "", "level": "basic", "allow_empty": true, "max_len": 40,
+          "empty_means": "the host name of this device",
+          "label": "Name of this device",
+          "help": "To tell several devices apart: shown on the start screen and on this page.",
+          "examples": ["Hall projector", "Stage left"]
+        },
+        {
+          "key": "fullscreen", "type": "bool", "default": "true", "level": "basic",
+          "label": "Full screen",
+          "help": "On: full screen.\nOff: a normal window (for example for tests)."
+        },
+        {
+          "key": "hide_cursor", "type": "bool", "default": "true", "level": "basic",
+          "label": "Hide the mouse pointer",
+          "help": "",
+          "active_when": { "field": "Display.fullscreen", "is": "true" }
+        },
+        {
+          "key": "window_width", "type": "int", "min": 720, "max": 7680, "unit": "pixels", "default": "1280", "level": "basic",
+          "slider": [720, 1920],
+          "label": "Window width",
+          "help": "At least 720.",
+          "active_when": { "field": "Display.fullscreen", "is": "false" }
+        },
+        {
+          "key": "window_height", "type": "int", "min": 720, "max": 4320, "unit": "pixels", "default": "720", "level": "basic",
+          "slider": [720, 1080],
+          "label": "Window height",
+          "help": "At least 720.",
+          "active_when": { "field": "Display.fullscreen", "is": "false" }
+        },
+        {
+          "key": "screen_rotation", "type": "choice", "default": "0", "level": "basic",
+          "options": [
+            { "value": "0", "label": "0 (none)" }, { "value": "90", "label": "90 degrees clockwise" },
+            { "value": "180", "label": "180 degrees" }, { "value": "270", "label": "270 degrees clockwise" }
+          ],
+          "label": "Turn the whole picture",
+          "help": "For a screen or projector that is physically turned."
+        },
+        {
+          "key": "match_screen_orientation", "type": "bool", "default": "false", "level": "basic",
+          "label": "Turn photos to fill the screen",
+          "help": "On: photos are turned by 90 degrees when their orientation (portrait or landscape) differs from the screen's, so that they fill more of it."
+        },
+        {
+          "key": "match_rotation", "type": "choice", "default": "cw", "level": "advanced",
+          "options": [ { "value": "cw", "label": "Clockwise" }, { "value": "ccw", "label": "Counter-clockwise" } ],
+          "label": "Direction of that turn",
+          "help": "The direction used when photos are turned to fill the screen.",
+          "active_when": { "field": "Display.match_screen_orientation", "is": "true" }
+        },
+        {
+          "key": "monitor", "type": "text", "default": "primary", "level": "advanced", "widget": "select",
+          "options": [ { "value": "primary", "label": "Primary" }, { "value": "2", "label": "Secondary" } ],
+          "other_label": "Screen number %s",
+          "pattern_help": "primary, or the number of the screen from 1 to 16",
+          "label": "Screen",
+          "help": "Note: some systems list the screens starting from 0; there the secondary screen is number 1.",
+          "examples": ["primary", "2"]
+        },
+        {
+          "key": "background_color", "type": "color", "default": "#000000", "level": "advanced",
+          "label": "RGB background colour",
+          "help": "The colour of the screen areas the photo does not cover.",
+          "examples": ["#000000", "#202020"]
+        },
+        {
+          "key": "always_on_top", "type": "bool", "default": "true", "level": "advanced", "platforms": ["windows"],
+          "label": "Always on top",
+          "help": "The show stays in front of the other windows."
+        },
+        {
+          "key": "scale_to_screen", "type": "bool", "default": "true", "level": "advanced",
+          "label": "Fast decoding at screen size",
+          "help": "On: large JPEG photos are decoded directly at screen size (much faster, no visible difference)."
+        },
+        {
+          "key": "keep_awake", "type": "bool", "default": "true", "level": "advanced",
+          "label": "Keep the screen on",
+          "help": "The screen stays on while Live Photo Show Basic runs."
+        },
+        {
+          "key": "start_image", "type": "path", "kind": "file", "default": "", "level": "advanced", "allow_empty": true,
+          "empty_means": "the text start screen",
+          "label": "Start picture",
+          "help": "A picture (jpg, png) shown until the first photo arrives: its full path on this device.",
+          "examples": ["", "/home/lps/Pictures/welcome.jpg"]
+        },
+        {
+          "key": "show_status_text", "type": "bool", "default": "true", "level": "advanced",
+          "label": "Status text on the start screen",
+          "help": "Waiting, addresses and problems on the start screen."
+        },
+        {
+          "key": "heic_orientation", "type": "choice", "default": "wic", "level": "advanced", "platforms": ["windows"],
+          "options": [ { "value": "wic", "label": "wic" }, { "value": "exif", "label": "exif" }, { "value": "none", "label": "none" } ],
+          "label": "HEIC orientation",
+          "help": "How HEIC photos are turned upright."
+        }
+      ]
+    },
+    {
+      "name": "Transition",
+      "label": "Transition",
+      "help": "How a new photo replaces the previous one.",
+      "settings": [
+        {
+          "key": "type", "type": "choice", "default": "FADE", "level": "basic",
+          "options": [
+            { "value": "FADE", "label": "Fade" }, { "value": "CUT", "label": "Cut (no effect)" },
+            { "value": "SLIDE_LEFT", "label": "Slide left" }, { "value": "SLIDE_RIGHT", "label": "Slide right" },
+            { "value": "SLIDE_UP", "label": "Slide up" }, { "value": "SLIDE_DOWN", "label": "Slide down" },
+            { "value": "RANDOM", "label": "Random (from the effects below)" }
+          ],
+          "label": "Effect",
+          "help": "Slide left: the new photo comes in from the right and the old one leaves to the left."
+        },
+        {
+          "key": "duration_ms", "type": "int", "min": 0, "max": 10000, "unit": "ms", "default": "800", "level": "basic",
+          "slider": [100, 10000], "slider_step": 100,
+          "label": "Duration",
+          "help": "How long the effect lasts.",
+          "active_when": { "not": { "field": "Transition.type", "is": "CUT" } }
+        },
+        {
+          "key": "random_set", "type": "multichoice", "default": "FADE, SLIDE_LEFT, SLIDE_RIGHT, SLIDE_UP, SLIDE_DOWN", "level": "advanced", "min_count": 1,
+          "options": [
+            { "value": "CUT", "label": "Cut" }, { "value": "FADE", "label": "Fade" },
+            { "value": "SLIDE_LEFT", "label": "Slide left" }, { "value": "SLIDE_RIGHT", "label": "Slide right" },
+            { "value": "SLIDE_UP", "label": "Slide up" }, { "value": "SLIDE_DOWN", "label": "Slide down" }
+          ],
+          "label": "Effects for Random",
+          "help": "The effects that Random chooses from.",
+          "active_when": { "field": "Transition.type", "is": "RANDOM" }
+        }
+      ]
+    },
+    {
+      "name": "Services",
+      "label": "Network services",
+      "help": "Who provides the network for the cameras: Live Photo Show Basic itself (built-in) or another device (external).",
+      "notes": [
+        { "when": { "all": [ { "field": "Services.ap_wifi", "is": "builtin" }, { "field": "Services.dhcp_server", "is": "builtin" } ] },
+          "text": "Setup: the Pi makes the Wi-Fi network for the cameras and gives the addresses. No router needed." },
+        { "when": { "all": [ { "field": "Services.ap_wifi", "is": "external" }, { "field": "Services.dhcp_server", "is": "external" } ] },
+          "text": "Setup: a router makes the Wi-Fi network and gives the addresses. Connect the Pi to the router with a cable, or let it join the router's Wi-Fi (Wi-Fi of the Pi, below).\nThe router may give the Pi another address after a restart: reserve the Pi's address in the router.\nWrite a Page password (This settings page): without it this page stays off." },
+        { "when": { "all": [ { "field": "Services.ap_wifi", "is": "external" }, { "field": "Services.dhcp_server", "is": "builtin" } ] },
+          "text": "Setup: an access point with its own DHCP server off, connected to the Ethernet port of the Pi; the Pi gives the addresses.\nThe Pi gives no addresses where a router already gives them: never connect the Pi to a router in this setup." }
+      ],
+      "settings": [
+        {
+          "key": "ap_wifi", "type": "choice", "default": "builtin", "level": "basic", "platforms": ["pi"],
+          "options": [
+            { "value": "builtin", "label": "Built-in: the Pi makes the Wi-Fi network" },
+            { "value": "external", "label": "External: an access point or a router" }
+          ],
+          "label": "Wi-Fi for the cameras",
+          "help": "Built-in: the Pi makes the Wi-Fi network the cameras join (see Wi-Fi network for the cameras below).\nExternal: another device makes it, for example a more powerful access point."
+        },
+        {
+          "key": "dhcp_server", "type": "choice", "default": "builtin", "level": "basic", "platforms": ["pi"],
+          "options": [
+            { "value": "builtin", "label": "Built-in: the Pi gives the addresses" },
+            { "value": "external", "label": "External: a router gives the addresses" }
+          ],
+          "label": "Addresses for the cameras (DHCP)",
+          "help": "Built-in: the Pi gives the addresses to the cameras and phones.\nWith an external access point: connect it to the Ethernet port of the Pi and switch off its own DHCP server. The Pi does not give addresses where a router already gives them.\nExternal: a router gives the addresses (only with an external Wi-Fi)."
+        },
+        {
+          "key": "startup_timeout_seconds", "type": "int", "min": 0, "max": 3600, "unit": "seconds", "default": "60", "level": "advanced",
+          "slider": [0, 300], "slider_step": 5,
+          "label": "Report start problems after",
+          "help": "If a needed service or the photo folder is still not working after this time, before the first photo, the start screen lists the problems. 0 = never."
+        }
+      ]
+    },
+    {
+      "name": "AccessPoint",
+      "label": "Wi-Fi network for the cameras (made by the Pi)",
+      "help": "The Wi-Fi network the cameras join. The Pi makes it with the USB Wi-Fi adapter (external) when one is plugged in, otherwise with its internal Wi-Fi (built into the board).",
+      "show_adapters": true,
+      "notes": [
+        { "when": { "all": [ { "field": "Services.ap_wifi", "is": "builtin" }, { "wifi_adapters": [1, 99] }, { "usb_adapters": [0, 0] }, { "five_ghz_adapters": [1, 99] } ] },
+          "text": "No USB Wi-Fi adapter found: the internal Wi-Fi of the Pi makes the network for the cameras (it supports 2.4 and 5 GHz)." },
+        { "when": { "all": [ { "field": "Services.ap_wifi", "is": "builtin" }, { "wifi_adapters": [1, 99] }, { "usb_adapters": [0, 0] }, { "five_ghz_adapters": [0, 0] } ] }, "level": "warning",
+          "text": "No USB Wi-Fi adapter found: the internal Wi-Fi of the Pi makes the network for the cameras, at 2.4 GHz only (it has no 5 GHz)." },
+        { "when": { "all": [ { "field": "Services.ap_wifi", "is": "builtin" }, { "field": "AccessPoint.band", "is": "5" }, { "wifi_adapters": [1, 99] }, { "five_ghz_adapters": [0, 0] } ] }, "level": "warning",
+          "text": "None of the Wi-Fi adapters found supports 5 GHz: the network uses 2.4 GHz." },
+        { "when": { "all": [ { "field": "Services.ap_wifi", "is": "builtin" }, { "wifi_adapters": [0, 0] } ] }, "level": "warning",
+          "text": "No Wi-Fi adapter found: the Pi cannot make the network for the cameras." }
+      ],
+      "platforms": ["pi"],
+      "settings": [
+        {
+          "key": "ssid", "type": "text", "default": "LPS-Basic", "level": "basic", "max_len": 32,
+          "pattern_help": "a name of 1 to 32 characters",
+          "label": "Wi-Fi name",
+          "help": "The name of the Wi-Fi network.",
+          "examples": ["LPS-Basic", "Photo-Show"],
+          "active_when": { "field": "Services.ap_wifi", "is": "builtin" }
+        },
+        {
+          "key": "password", "type": "password", "default": "", "level": "basic", "allow_empty": true, "min_len": 8, "max_len": 63,
+          "label": "Wi-Fi password",
+          "help": "WPA2, 8 to 63 characters (letters, digits and symbols, no accented letters). Changing it disconnects the phones and the camera: they need the new password.",
+          "active_when": { "field": "Services.ap_wifi", "is": "builtin" }
+        },
+        {
+          "key": "band", "type": "choice", "default": "5", "level": "basic",
+          "options": [ { "value": "5", "label": "5 GHz" }, { "value": "2.4", "label": "2.4 GHz" } ],
+          "label": "Band",
+          "help": "5 GHz needs a Wi-Fi adapter that supports it (see the adapters found, above) and a camera that supports it.\nAn adapter without 5 GHz uses 2.4 GHz by itself.",
+          "active_when": { "field": "Services.ap_wifi", "is": "builtin" }
+        },
+        {
+          "key": "channel", "type": "text", "default": "auto", "level": "advanced", "widget": "select", "empty_is": "auto",
+          "options": [ { "value": "auto", "label": "Auto (the least busy channel)" }, { "value": "36", "label": "36 (5 GHz)", "when": { "field": "AccessPoint.band", "is": "5" } }, { "value": "40", "label": "40 (5 GHz)", "when": { "field": "AccessPoint.band", "is": "5" } }, { "value": "44", "label": "44 (5 GHz)", "when": { "field": "AccessPoint.band", "is": "5" } }, { "value": "48", "label": "48 (5 GHz)", "when": { "field": "AccessPoint.band", "is": "5" } },
+            { "value": "1", "label": "1 (2.4 GHz)", "when": { "field": "AccessPoint.band", "is": "2.4" } }, { "value": "2", "label": "2 (2.4 GHz)", "when": { "field": "AccessPoint.band", "is": "2.4" } }, { "value": "3", "label": "3 (2.4 GHz)", "when": { "field": "AccessPoint.band", "is": "2.4" } }, { "value": "4", "label": "4 (2.4 GHz)", "when": { "field": "AccessPoint.band", "is": "2.4" } }, { "value": "5", "label": "5 (2.4 GHz)", "when": { "field": "AccessPoint.band", "is": "2.4" } }, { "value": "6", "label": "6 (2.4 GHz)", "when": { "field": "AccessPoint.band", "is": "2.4" } }, { "value": "7", "label": "7 (2.4 GHz)", "when": { "field": "AccessPoint.band", "is": "2.4" } }, { "value": "8", "label": "8 (2.4 GHz)", "when": { "field": "AccessPoint.band", "is": "2.4" } }, { "value": "9", "label": "9 (2.4 GHz)", "when": { "field": "AccessPoint.band", "is": "2.4" } }, { "value": "10", "label": "10 (2.4 GHz)", "when": { "field": "AccessPoint.band", "is": "2.4" } }, { "value": "11", "label": "11 (2.4 GHz)", "when": { "field": "AccessPoint.band", "is": "2.4" } }, { "value": "12", "label": "12 (2.4 GHz)", "when": { "field": "AccessPoint.band", "is": "2.4" } }, { "value": "13", "label": "13 (2.4 GHz)", "when": { "field": "AccessPoint.band", "is": "2.4" } } ],
+          "rerender_on": ["AccessPoint.band"],
+          "pattern_help": "auto, or a channel: 36, 40, 44 or 48 at 5 GHz; 1 to 13 at 2.4 GHz",
+          "label": "Channel",
+          "help": "auto: at every start the Pi takes the least busy channel. Or a fixed channel.",
+          "examples": ["auto", "36", "6"],
+          "active_when": { "field": "Services.ap_wifi", "is": "builtin" }
+        },
+        {
+          "key": "country", "type": "text", "default": "IT", "level": "advanced",
+          "pattern_help": "a two-letter country code",
+          "label": "Country",
+          "help": "Sets the Wi-Fi rules of your country.",
+          "examples": ["IT", "DE", "GB", "US"],
+          "active_when": { "field": "Services.ap_wifi", "is": "builtin" }
+        },
+        {
+          "key": "interface", "type": "text", "default": "auto", "level": "advanced", "widget": "select_other", "adapter_labels": true, "empty_is": "auto",
+          "options": [ { "value": "auto", "label": "auto" }, { "value": "wlan0", "label": "wlan0" }, { "value": "wlan1", "label": "wlan1" } ],
+          "other": { "label": "Write your own", "input_label": "Name of the Wi-Fi adapter", "placeholder": "for example wlan2" },
+          "pattern_help": "auto, or the name of a network interface",
+          "label": "Wi-Fi adapter",
+          "help": "auto: the USB Wi-Fi adapter (external) if one is plugged in, otherwise the internal Wi-Fi of the Pi.\nOr the name of the adapter: usually wlan0 is the internal one, wlan1 the USB one.",
+          "examples": ["auto", "wlan1"],
+          "active_when": { "field": "Services.ap_wifi", "is": "builtin" }
+        }
+      ]
+    },
+    {
+      "name": "Second Wi-Fi",
+      "label": "Other Wi-Fi adapter of the Pi",
+      "help": "The Wi-Fi adapter that does not make the network for the cameras: usually the internal Wi-Fi of the Pi, when a USB Wi-Fi adapter makes the network for the cameras.",
+      "label_when": [
+        { "when": { "field": "Services.ap_wifi", "is": "external" }, "label": "Wi-Fi of the Pi: join a router or access point",
+          "help": "The Pi does not make a Wi-Fi network: its Wi-Fi (with only the internal Wi-Fi, that one) can join an existing one, for example the Wi-Fi of the router the cameras use." }
+      ],
+      "show_adapters": true,
+      "active_when": { "not": { "all": [ { "field": "Services.ap_wifi", "is": "builtin" }, { "wifi_adapters": [0, 1] } ] } },
+      "inactive_why": "Not available: only one Wi-Fi adapter was found, and it makes the network for the cameras.",
+      "notes": [
+        { "when": { "all": [ { "field": "Services.ap_wifi", "is": "builtin" }, { "wifi_adapters": [0, 1] } ] }, "level": "warning",
+          "text": "Only one Wi-Fi adapter was found, and it makes the network for the cameras: this block cannot be used. Plug in a USB Wi-Fi adapter, then press Check again." },
+        { "when": { "all": [ { "field": "Services.ap_wifi", "is": "external" }, { "not": { "field": "Second Wi-Fi.mode", "is": "off" } }, { "wifi_adapters": [0, 0] } ] }, "level": "warning",
+          "text": "No Wi-Fi adapter found: the Pi cannot join a Wi-Fi network." }
+      ],
+      "platforms": ["pi"],
+      "settings": [
+        {
+          "key": "mode", "type": "choice", "default": "off", "level": "basic",
+          "options": [
+            { "value": "off", "label": "Off: left to Raspberry Pi OS" },
+            { "value": "client", "label": "Join an existing Wi-Fi (home, venue)" },
+            { "value": "access_point", "label": "A second Wi-Fi for cameras (2.4 GHz)" }
+          ],
+          "label": "Use",
+          "help": "Off: left to Raspberry Pi OS (for example the Wi-Fi chosen when the SD card was written).\nJoin an existing Wi-Fi: the Wi-Fi of a router or access point, for example to reach an FTP server or NAS there, and to open this page from it.\nSecond Wi-Fi for cameras: for cameras without 5 GHz, with its own name and password (needs two Wi-Fi adapters)."
+        },
+        {
+          "key": "ssid", "type": "text", "default": "LPS-WiFi-2", "level": "basic", "max_len": 32,
+          "pattern_help": "a name of 1 to 32 characters",
+          "label": "Wi-Fi name",
+          "help": "Join: the name of the network to join.\nSecond Wi-Fi: its name, different from the Wi-Fi network for the cameras.",
+          "active_when": { "not": { "field": "Second Wi-Fi.mode", "is": "off" } }
+        },
+        {
+          "key": "password", "type": "password", "default": "", "level": "basic", "allow_empty": true, "min_len": 8, "max_len": 63,
+          "label": "Wi-Fi password",
+          "help": "Join: the password of that network (empty = open network).\nSecond Wi-Fi: 8 to 63 characters.",
+          "active_when": { "not": { "field": "Second Wi-Fi.mode", "is": "off" } }
+        },
+        {
+          "key": "channel", "type": "text", "default": "auto", "level": "advanced", "widget": "select", "empty_is": "auto",
+          "options": [ { "value": "auto", "label": "Auto (the least busy of 1, 6 and 11)" }, { "value": "1", "label": "1" }, { "value": "2", "label": "2" }, { "value": "3", "label": "3" }, { "value": "4", "label": "4" }, { "value": "5", "label": "5" }, { "value": "6", "label": "6" }, { "value": "7", "label": "7" }, { "value": "8", "label": "8" }, { "value": "9", "label": "9" }, { "value": "10", "label": "10" }, { "value": "11", "label": "11" }, { "value": "12", "label": "12" }, { "value": "13", "label": "13" } ],
+          "pattern_help": "auto, or a 2.4 GHz channel from 1 to 13",
+          "label": "Channel",
+          "help": "Second Wi-Fi only: auto = the least busy of 1, 6 and 11.",
+          "examples": ["auto", "1", "11"],
+          "active_when": { "field": "Second Wi-Fi.mode", "is": "access_point" }
+        },
+        {
+          "key": "address", "type": "ipv4", "default": "", "level": "advanced", "allow_empty": true,
+          "empty_means": "join: from the DHCP server of that network; second Wi-Fi: the fallback address",
+          "label": "Address of the Pi",
+          "help": "Join: usually empty.\nSecond Wi-Fi: the Pi's address there (last number 1 - 99 or 200 - 254).",
+          "examples": ["192.168.51.1"],
+          "active_when": { "not": { "field": "Second Wi-Fi.mode", "is": "off" } }
+        },
+        {
+          "key": "fallback_address", "type": "ipv4", "default": "192.168.51.1", "level": "advanced",
+          "label": "Fallback address",
+          "help": "Second Wi-Fi only: the Pi's address there when the address above is empty.",
+          "examples": ["192.168.51.1"],
+          "active_when": { "field": "Second Wi-Fi.mode", "is": "access_point" }
+        },
+        {
+          "key": "interface", "type": "text", "default": "auto", "level": "advanced", "widget": "select_other", "adapter_labels": true, "empty_is": "auto",
+          "options": [ { "value": "auto", "label": "auto" }, { "value": "wlan0", "label": "wlan0" }, { "value": "wlan1", "label": "wlan1" } ],
+          "other": { "label": "Write your own", "input_label": "Name of the Wi-Fi adapter", "placeholder": "for example wlan2" },
+          "pattern_help": "auto, or the name of a network interface",
+          "label": "Wi-Fi adapter",
+          "help": "auto: the Wi-Fi adapter that does not make the network for the cameras.",
+          "examples": ["auto", "wlan0"],
+          "active_when": { "not": { "field": "Second Wi-Fi.mode", "is": "off" } }
+        }
+      ]
+    },
+    {
+      "name": "Network",
+      "label": "Network",
+      "help": "The address of this device on the camera's network.",
+      "settings": [
+        {
+          "key": "server_address", "type": "ipv4", "default": "", "level": "advanced", "allow_empty": true,
+          "empty_means": "Pi's own Wi-Fi or addresses: 192.168.50.1; otherwise every network (the start screen shows the addresses)",
+          "label": "Address of this device",
+          "help": "The FTP server address for the camera.",
+          "examples": ["192.168.50.1"]
+        }
+      ]
+    },
+    {
+      "name": "FTP server",
+      "label": "FTP server",
+      "help": "The built-in FTP server: write the same values in the camera's FTP profile (plain FTP, passive mode).",
+      "settings": [
+        {
+          "key": "user", "type": "text", "default": "camera", "level": "basic", "pattern_help": "one word without spaces",
+          "label": "User",
+          "help": "The user name in the camera's FTP profile.",
+          "examples": ["camera"],
+          "active_when": { "field": "Services.ftp_server", "is": "builtin" }
+        },
+        {
+          "key": "password", "type": "password", "default": "camera", "level": "basic", "allow_empty": true,
+          "label": "Password",
+          "help": "The password in the camera's FTP profile. FTP sends it without encryption: use a password you use nowhere else.",
+          "active_when": { "field": "Services.ftp_server", "is": "builtin" }
+        },
+        {
+          "key": "port", "type": "port", "default": "21", "level": "advanced",
+          "label": "Port",
+          "help": "The port in the camera's FTP profile.",
+          "examples": ["21", "2121"],
+          "active_when": { "field": "Services.ftp_server", "is": "builtin" }
+        },
+        {
+          "key": "passive_ports", "type": "text", "default": "50000-50100", "level": "advanced",
+          "pattern_help": "two ports like 50000-50100 (1024 - 65535, the first not after the second)",
+          "label": "Passive ports",
+          "help": "The TCP ports of the passive-mode data connections.",
+          "examples": ["50000-50100"],
+          "active_when": { "field": "Services.ftp_server", "is": "builtin" }
+        },
+        {
+          "key": "max_connections", "type": "int", "min": 1, "max": 50, "default": "8", "level": "advanced",
+          "label": "Connections at the same time",
+          "help": "A camera uses one connection, sometimes two; more are refused until one disconnects.",
+          "active_when": { "field": "Services.ftp_server", "is": "builtin" }
+        }
+      ]
+    },
+    {
+      "name": "DHCP server",
+      "label": "Addresses for the cameras (DHCP server)",
+      "help": "The addresses the Pi gives to the cameras and phones: on its own Wi-Fi network, or through its Ethernet port to an external access point.",
+      "platforms": ["pi"],
+      "settings": [
+        {
+          "key": "pool_start", "type": "ipv4", "default": "", "level": "advanced", "allow_empty": true,
+          "empty_means": ".100 of the network of this device",
+          "label": "First address",
+          "help": "The first address given to the camera and the phones.",
+          "examples": ["192.168.50.100"],
+          "active_when": { "field": "Services.dhcp_server", "is": "builtin" }
+        },
+        {
+          "key": "pool_end", "type": "ipv4", "default": "", "level": "advanced", "allow_empty": true,
+          "empty_means": ".199 of the network of this device",
+          "label": "Last address",
+          "help": "The last address given.",
+          "examples": ["192.168.50.199"],
+          "active_when": { "field": "Services.dhcp_server", "is": "builtin" }
+        },
+        {
+          "key": "lease_minutes", "type": "int", "min": 5, "max": 10080, "unit": "minutes", "default": "720", "level": "advanced",
+          "slider": [10, 2880], "slider_step": 10,
+          "label": "Address reserved for",
+          "help": "How long an address stays reserved for a device.",
+          "active_when": { "field": "Services.dhcp_server", "is": "builtin" }
+        },
+        {
+          "key": "router", "type": "text", "default": "none", "level": "advanced", "widget": "select_other",
+          "options": [
+            { "value": "self", "label": "Self - LPS-Basic as gateway" },
+            { "value": "none", "label": "None" }
+          ],
+          "other": { "label": "Other gateway already on the network", "input_label": "Gateway IP address", "placeholder": "for example 192.168.50.254" },
+          "pattern_help": "self, none, or an IPv4 address",
+          "label": "Gateway announced",
+          "help": "None: phones keep using their mobile data for the Internet.",
+          "examples": ["none", "self", "192.168.50.254"],
+          "active_when": { "field": "Services.dhcp_server", "is": "builtin" }
+        }
+      ]
+    },
+    {
+      "name": "Web",
+      "label": "This settings page",
+      "help": "The settings page in the browser of a phone or computer.",
+      "settings": [
+        {
+          "key": "editor", "type": "bool", "default": "true", "level": "advanced",
+          "label": "Settings page on",
+          "help": "Off: this page stops after Save; the settings can then be changed only in the file (on the SD card, or over SSH)."
+        },
+        {
+          "key": "password", "type": "password", "default": "", "level": "advanced", "allow_empty": true, "min_len": 8, "max_len": 63,
+          "empty_means": "the Wi-Fi password of the Pi",
+          "label": "Page password",
+          "help": "Asked by the browser (any user name), 8 to 63 characters. After a change the browser asks for the new one.",
+          "active_when": { "field": "Web.editor", "is": "true" }
+        },
+        {
+          "key": "port", "type": "port", "default": "80", "level": "advanced",
+          "label": "Page port",
+          "help": "80 = no number needed in the address. If another program uses it, the next free port is used and the start screen shows it.",
+          "examples": ["80", "8080"],
+          "active_when": { "field": "Web.editor", "is": "true" }
+        },
+        {
+          "key": "low_space_warning_mb", "type": "int", "min": 0, "max": 10000000, "unit": "MB", "default": "2048", "level": "advanced",
+          "form_scale": { "factor": 1024, "unit": "GB", "hint": "write a number of GB from 0 to 9765 (0 = never)." }, "slider": [1, 50],
+          "label": "Low space warning below",
+          "help": "This page warns when the free space where the photos are stored is below this (2 GB = about 100 - 200 photos). 0 = never."
+        }
+      ]
+    },
+    {
+      "name": "Validation",
+      "label": "Photo checks",
+      "help": "Checks before a photo is shown.",
+      "settings": [
+        {
+          "key": "stability_ms", "type": "int", "min": 0, "max": 10000, "unit": "ms", "default": "500", "level": "advanced",
+          "slider": [100, 1000], "slider_step": 50,
+          "label": "Wait until a file is complete",
+          "help": "A file must stay unchanged this long before it is read: files still being written are never shown."
+        },
+        {
+          "key": "max_megapixels", "type": "number", "min": 1, "max": 1000, "unit": "megapixels", "default": "100", "level": "advanced",
+          "slider": [8, 100],
+          "label": "Largest photo",
+          "help": "Larger photos are refused."
+        }
+      ]
+    },
+    {
+      "name": "Logging",
+      "label": "Log",
+      "help": "The log file, for finding problems.",
+      "settings": [
+        {
+          "key": "log_file", "type": "bool", "default": "true", "level": "advanced",
+          "label": "Write the log file",
+          "help": "lps-basic.log, kept small (two files of at most 1 MB)."
+        },
+        {
+          "key": "log_level", "type": "choice", "default": "info", "level": "advanced",
+          "options": [ { "value": "info", "label": "info" }, { "value": "warn", "label": "warn" }, { "value": "error", "label": "error" } ],
+          "label": "Detail",
+          "help": "info writes the most."
+        }
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "id": "ap-dhcp-together", "level": "error", "platforms": ["pi"],
+      "fields": ["Services.ap_wifi", "Services.dhcp_server"],
+      "message": "dhcp_server = external does not work with ap_wifi = builtin: on the Pi's own Wi-Fi only the Pi can give the addresses.",
+      "form_message": "On the Wi-Fi made by the Pi only the Pi can give the addresses: set the addresses to built-in, or use an external Wi-Fi."
+    },
+    {
+      "id": "ap-needs-password", "level": "error", "platforms": ["pi"],
+      "fields": ["AccessPoint.password", "Services.ap_wifi"],
+      "message": "[AccessPoint] password is required with ap_wifi = builtin.",
+      "form_message": "The Pi's own Wi-Fi needs a password of 8 to 63 characters."
+    },
+    {
+      "id": "channel-band", "level": "error", "platforms": ["pi"],
+      "fields": ["AccessPoint.channel", "AccessPoint.band"],
+      "message": "the channel is not valid for the band.",
+      "form_message": "This channel is not in the chosen band: auto, or 36, 40, 44, 48 at 5 GHz, or 1 to 13 at 2.4 GHz."
+    },
+    {
+      "id": "location-needed", "level": "error",
+      "fields": ["Source.location", "Services.ftp_server"],
+      "message": "[Source] location is required with ftp_server = external.",
+      "form_message": "With an external FTP server write its name or IP address."
+    },
+    {
+      "id": "remote-needs-external", "level": "error",
+      "fields": ["Source.location", "Services.ftp_server"],
+      "message": "a photo folder ftp://... needs ftp_server = external.",
+      "form_message": "An FTP server on the network receives the photos: set the photo storage FTP server to External."
+    },
+    {
+      "id": "dhcp-needs-address", "level": "error", "platforms": ["pi"],
+      "fields": ["Services.dhcp_server", "Network.server_address"],
+      "message": "dhcp_server = builtin needs [Network] server_address.",
+      "form_message": "The built-in address server needs the address of this device."
+    },
+    {
+      "id": "server-address-host", "level": "error", "platforms": ["pi"],
+      "fields": ["Network.server_address"],
+      "message": "the last number of server_address must be 1 to 254.",
+      "form_message": "The last number of the address of this device must be 1 to 254."
+    },
+    {
+      "id": "ftp-port-passive", "level": "error",
+      "fields": ["FTP server.port", "FTP server.passive_ports"],
+      "message": "the FTP port is inside the passive ports.",
+      "form_message": "The FTP port cannot be one of the passive ports."
+    },
+    {
+      "id": "pool-order", "level": "error", "platforms": ["pi"],
+      "fields": ["DHCP server.pool_start", "DHCP server.pool_end"],
+      "message": "pool_start is after pool_end.",
+      "form_message": "The first address is after the last one."
+    },
+    {
+      "id": "pool-is-server", "level": "error", "platforms": ["pi"],
+      "fields": ["DHCP server.pool_start", "DHCP server.pool_end", "Network.server_address"],
+      "message": "an address of the pool is the address of this device.",
+      "form_message": "The addresses given to the devices cannot include the address of this device."
+    },
+    {
+      "id": "pool-network", "level": "error", "platforms": ["pi"],
+      "fields": ["DHCP server.pool_start", "DHCP server.pool_end", "Network.server_address"],
+      "message": "an address of the pool is not in the network of server_address.",
+      "form_message": "The addresses given must be in the network of this device (the same first three numbers)."
+    },
+    {
+      "id": "web-port-ftp", "level": "error", "platforms": ["pi"],
+      "fields": ["Web.port", "FTP server.port", "FTP server.passive_ports"],
+      "message": "the page port is used by the FTP server.",
+      "form_message": "The page port is already used by the FTP server (its port or passive ports)."
+    },
+    {
+      "id": "wifi2-needs-ssid", "level": "error", "platforms": ["pi"],
+      "fields": ["Second Wi-Fi.ssid", "Second Wi-Fi.mode"],
+      "message": "[Second Wi-Fi] ssid is required.",
+      "form_message": "Write the name of the Wi-Fi network (1 to 32 characters)."
+    },
+    {
+      "id": "wifi2-same-ssid", "level": "error", "platforms": ["pi"],
+      "fields": ["Second Wi-Fi.ssid", "AccessPoint.ssid"],
+      "message": "[Second Wi-Fi] ssid is the name of [AccessPoint].",
+      "form_message": "The second Wi-Fi needs another name than the Wi-Fi network for the cameras."
+    },
+    {
+      "id": "wifi2-needs-ap", "level": "error", "platforms": ["pi"],
+      "fields": ["Second Wi-Fi.mode", "Services.ap_wifi"],
+      "message": "mode = access_point needs ap_wifi = builtin.",
+      "form_message": "A second Wi-Fi for cameras needs the Pi's own Wi-Fi (Wi-Fi for the cameras: built-in)."
+    },
+    {
+      "id": "wifi2-needs-password", "level": "error", "platforms": ["pi"],
+      "fields": ["Second Wi-Fi.password", "Second Wi-Fi.mode"],
+      "message": "[Second Wi-Fi] password is required with mode = access_point.",
+      "form_message": "A second Wi-Fi for cameras needs a password of 8 to 63 characters."
+    },
+    {
+      "id": "wifi2-address-network", "level": "error", "platforms": ["pi"],
+      "fields": ["Second Wi-Fi.address", "Second Wi-Fi.fallback_address", "Network.server_address"],
+      "message": "the address of the second Wi-Fi is in the network of the cameras.",
+      "form_message": "The address on the second Wi-Fi must be in another network than the address of this device (other first three numbers)."
+    }
+  ]
+}

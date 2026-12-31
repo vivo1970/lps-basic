@@ -423,7 +423,7 @@ namespace LpsBasic
                 if (TryTransition(tr, out t)) c.Transition = t;
                 else Add(p, ini, "Transition", "type", "= '" + tr + "' is not valid (CUT, FADE, SLIDE_LEFT, SLIDE_RIGHT, SLIDE_UP, SLIDE_DOWN, RANDOM).");
             }
-            c.TransitionMs = Int(ini, "Transition", "duration_ms", c.TransitionMs, 0, 5000, p);
+            c.TransitionMs = Int(ini, "Transition", "duration_ms", c.TransitionMs, 0, 10000, p);
             string rs = ini.Get("Transition", "random_set");
             if (rs != null)
             {

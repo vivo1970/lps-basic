@@ -175,7 +175,7 @@ fun main() {
         check(c2.screenOrientation == ScreenOrientation.AUTO, "bad orientation keeps default")
         check(c2.backgroundColor == 0xFF102030.toInt(), "background colour")
         check(c2.matchScreenOrientation, "yes accepted as true")
-        check(c2.transition == Transition.SLIDE_LEFT && c2.transitionMs == 5000, "transition parsed/clamped")
+        check(c2.transition == Transition.SLIDE_LEFT && c2.transitionMs == 10000, "transition parsed/clamped")
         check(c2.randomSet.size == 2, "random_set keeps valid entries")
         check(c2.builtinFtpServer, "builtin flag recorded")
         check(w2.all { it.startsWith("Line ") }, "every error has a line number: $w2")

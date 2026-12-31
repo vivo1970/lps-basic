@@ -90,7 +90,7 @@ window_height = 720
 ; CUT, FADE, SLIDE_LEFT, SLIDE_RIGHT, SLIDE_UP, SLIDE_DOWN or RANDOM.
 ; SLIDE_LEFT: the new photo comes in from the right and the old one leaves to the left (and so on).
 type = FADE
-; Duration in milliseconds (0 - 5000). Not used by CUT.
+; Duration in milliseconds (0 - 10000). Not used by CUT.
 duration_ms = 800
 ; Effects that RANDOM chooses from (comma separated).
 random_set = FADE, SLIDE_LEFT, SLIDE_RIGHT, SLIDE_UP, SLIDE_DOWN
@@ -116,8 +116,8 @@ interface = auto
 ssid = LPS-Basic
 ; Wi-Fi password (WPA2), 8 - 63 characters. REQUIRED with ap_wifi = builtin.
 password = {ap_password}
-; 5 (5 GHz, needs a 5 GHz USB adapter and a camera that supports it) or 2.4.
-; The Pi's built-in Wi-Fi only supports 2.4 GHz: without the USB adapter 2.4 GHz is used automatically.
+; 5 (5 GHz, needs a Wi-Fi adapter and a camera that support it) or 2.4.
+; An adapter without 5 GHz (for example the built-in Wi-Fi of older models) uses 2.4 GHz automatically.
 band = 5
 ; auto = at every start the Pi listens to the Wi-Fi networks around it and takes the least busy channel
 ;        (5 GHz: 36, 40, 44 or 48; 2.4 GHz: 1, 6 or 11), shown on the start screen. Empty = auto.
@@ -128,7 +128,7 @@ country = {country}
 {second_wifi}
 [Network]
 ; IPv4 address of this device on the camera's network. The camera's FTP server address is this.
-; Empty with ap_wifi = builtin: 192.168.50.1.
+; Empty with ap_wifi = builtin or dhcp_server = builtin: 192.168.50.1.
 ; Empty otherwise: the FTP server answers on every network; the start screen shows the addresses to use.
 server_address =
 
@@ -145,14 +145,16 @@ passive_ports = 50000-50100
 max_connections = 8
 
 [DHCP server]
-; Used when dhcp_server = builtin. Addresses given to the camera on the Pi's Wi-Fi network.
+; Used when dhcp_server = builtin. Addresses given to the cameras: on the Pi's own Wi-Fi network, or with
+; ap_wifi = external on the Ethernet port, where an access point is connected (its own DHCP server off).
 ; Empty = .100 to .199 of the server_address network.
 pool_start =
 pool_end =
 ; How long an address stays reserved for a device (minutes, 5 - 10080).
 lease_minutes = 720
-; Gateway announced to the devices: self (this device), none, or an address.
-router = self
+; Gateway announced to the devices: none (phones keep using their mobile data for the Internet), self (this
+; device), or the address of another gateway on the network.
+router = none
 
 [Web]
 ; Settings page in the browser (Raspberry Pi only): change this file from a phone or computer, with the same
@@ -217,7 +219,9 @@ def default_ini(platform, ap_password="", country="IT"):
     if pi:
         intro = ("; Default on the Raspberry Pi: the Pi creates its own Wi-Fi network (ap_wifi), gives the camera its\n"
                  "; address (dhcp_server) and receives the photos (ftp_server). No router needed.\n"
-                 "; Plugged into an existing network instead: write external for ap_wifi and dhcp_server.")
+                 "; Plugged into an existing network instead: write external for ap_wifi and dhcp_server.\n"
+                 "; A more powerful access point on the Ethernet port (its DHCP server off): ap_wifi = external,\n"
+                 "; dhcp_server = builtin.")
     else:
         intro = ("; Default: a Wi-Fi router that gives out the addresses, connected to this computer; Live Photo Show\n"
                  "; Basic provides the FTP server. ap_wifi and dhcp_server = builtin are available only on the Raspberry Pi.")

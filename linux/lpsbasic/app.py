@@ -25,6 +25,8 @@ log = logging.getLogger("lps")
 CONFIG_NAME = "lps-basic.ini"
 STATUS_REFRESH_S = 3.0
 CONFIG_POLL_S = 2.0
+# written by the settings page (Restart, service lps-basic-web): the program starts again with the same settings
+RESTART_REQUEST = "/run/lps-basic-web/restart"
 
 
 def default_config_path(platform):
@@ -121,9 +123,10 @@ def main(argv=None):
         deadline = time.monotonic() + args.exit_after if args.exit_after > 0 else None
         while True:
             outcome = Session(path, platform, deadline).run()
-            if outcome != "reload":
+            if outcome not in ("reload", "restart"):
                 return 0
-            log.info("Settings file changed: starting again.")
+            log.info("Restart asked on the settings page: starting again." if outcome == "restart" else
+                     "Settings file changed: starting again.")
     finally:
         single.release()
 
@@ -136,6 +139,7 @@ class Session:
         self.platform = platform
         self.deadline = deadline
         self.stamp = file_stamp(path)
+        self.restart_stamp = file_stamp(RESTART_REQUEST)
         self.errors = []
         self.warnings = []
         self.cfg = None
@@ -268,6 +272,8 @@ class Session:
                 next_config_check = now + CONFIG_POLL_S
                 if file_stamp(self.path) != self.stamp:
                     return "reload"
+                if file_stamp(RESTART_REQUEST) != self.restart_stamp:
+                    return "restart"
 
             if not self.display.animating:
                 try:

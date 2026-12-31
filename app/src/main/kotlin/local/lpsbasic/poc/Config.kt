@@ -270,7 +270,7 @@ class Config {
                 if (t != null) c.transition = t
                 else add("Transition", "type", "= '$raw' is not valid (CUT, FADE, SLIDE_LEFT, SLIDE_RIGHT, SLIDE_UP, SLIDE_DOWN, RANDOM).")
             }
-            c.transitionMs = int(ini, "Transition", "duration_ms", c.transitionMs, 0, 5000, p)
+            c.transitionMs = int(ini, "Transition", "duration_ms", c.transitionMs, 0, 10000, p)
             ini.get("Transition", "random_set")?.let { raw ->
                 val set = ArrayList<Transition>()
                 for (part in raw.split(',', ';', ' ').filter { it.isNotBlank() }) {
@@ -494,7 +494,7 @@ show_status_text = true
 ; CUT, FADE, SLIDE_LEFT, SLIDE_RIGHT, SLIDE_UP, SLIDE_DOWN or RANDOM.
 ; SLIDE_LEFT: the new photo comes in from the right and the old one leaves to the left (and so on).
 type = FADE
-; Duration in milliseconds (0 - 5000). Not used by CUT.
+; Duration in milliseconds (0 - 10000). Not used by CUT.
 duration_ms = 800
 ; Effects that RANDOM chooses from (comma separated).
 random_set = FADE, SLIDE_LEFT, SLIDE_RIGHT, SLIDE_UP, SLIDE_DOWN

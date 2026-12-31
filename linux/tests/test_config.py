@@ -48,7 +48,7 @@ class StructureTest(unittest.TestCase):
         _, errors = check(text)
         self.assertEqual(errors, [
             "Line 4: unknown setting 'tipe' in [Transition] (did you mean type?).",
-            "Line 5: [Transition] duration_ms = 99999 must be between 0 and 5000.",
+            "Line 5: [Transition] duration_ms = 99999 must be between 0 and 10000.",
         ])
 
     def test_unknown_section_suggestion(self):
@@ -161,8 +161,10 @@ class PlatformTest(unittest.TestCase):
                           "[AccessPoint]\npassword = secret123\n", "pi")
         self.assertEqual(len(errors), 1)
         self.assertIn("dhcp_server = external does not work with ap_wifi = builtin", errors[0])
-        _, errors = check("[Services]\nap_wifi = external\ndhcp_server = builtin\nftp_server = builtin\n", "pi")
-        self.assertIn("dhcp_server = builtin needs ap_wifi = builtin", errors[0])
+        # an external access point on the Ethernet port, the Pi gives the addresses there
+        cfg, errors = check("[Services]\nap_wifi = external\ndhcp_server = builtin\nftp_server = builtin\n", "pi")
+        self.assertEqual(errors, [])
+        self.assertEqual(cfg.server_address, "192.168.50.1")
 
     def test_access_point_values(self):
         base = "[Services]\nap_wifi = builtin\ndhcp_server = builtin\nftp_server = builtin\n[AccessPoint]\n"

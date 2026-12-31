@@ -16,7 +16,9 @@ What you need:
 - a screen or projector with an **HDMI** input and at least **720 pixels on the short side** (1280 x 720 or
   larger), and the HDMI cable;
 - recommended: a **USB Wi-Fi adapter** with an external antenna, for example the **TP-Link Archer T2U Plus**, for
-  more range and 5 GHz. Without it the Pi's built-in Wi-Fi is used: 2.4 GHz only, shorter range;
+  more range. Without it the Pi's built-in Wi-Fi is used: shorter range, but also 5 GHz on the Raspberry Pi 3 Model
+  B+, 4 and 5 (tested on a 3 Model B+); 2.4 GHz only on older models (Raspberry Pi 3 Model B, Zero W, Zero 2 W).
+  The settings page shows what the adapters found support;
 - a camera with FTP upload, set to send **JPEG** photos. HEIC/HEIF photos are not shown on the Raspberry Pi;
 - once, for the installation: an Internet connection for the Pi (Ethernet cable to your router, or your home
   Wi-Fi) and a computer to prepare the microSD card.
@@ -118,8 +120,8 @@ screen can read them: if the screen is in a public place, show a start picture o
 4. Connect. When the camera is on the Wi-Fi, the start screen shows it under "Connected to the Wi-Fi". When it
    logs in to the FTP server, the screen shows "Camera connected".
 
-**If the camera does not find the network:** some cameras use only 2.4 GHz for Wi-Fi/FTP. Set `band = 2.4` in the
-settings file (section 6).
+**If the camera does not find the network:** some cameras use only 2.4 GHz for Wi-Fi/FTP. Set the band to 2.4 GHz
+on the settings page ("Wi-Fi network for the cameras", `[AccessPoint] band = 2.4`; section 6).
 
 ## 5. Shoot
 
@@ -138,15 +140,33 @@ to change it:
   `http://192.168.50.1`. From your home network, open the Pi's home address, shown on the start screen (for example
   `http://192.168.1.20`). The browser asks
   for a user name and a password: any user name, and the **Wi-Fi password** of `LPS-Basic` (or the password in
-  `[Web]`, if you set one). Quicker: scan the QR code of the start screen for the phone's network. The page shows the whole file:
-  - **Check** lists the errors, with their line numbers. Tap an error to jump to its line.
-  - **Save & Restart** checks the file first. A file with errors is **never saved**: correct the lines shown and
-    save again. After saving, Live Photo Show Basic starts again with the new settings: the display shows the start
-    screen with its addresses and the QR codes. Pressed without changes, it simply restarts (useful after the show,
-    or if something seems stuck). The previous file is kept as `lps-basic.ini.previous`.
-  - **Defaults** loads the default settings into the editor (keeping the Wi-Fi name, the Wi-Fi password, the
-    country and the `[Web]` password). Nothing changes until you press Save & Restart.
-  - **Undo changes** throws away what you typed and shows the saved file again (only active after a change).
+  `[Web]`, if you set one). Quicker: scan the QR code of the start screen for the phone's network. The page is a
+  **form**:
+  - Every setting has a short explanation and the right field: a switch, a choice of buttons or a list, check
+    boxes, a number with a slider, a colour picker for the background, a password with **Show**. The settings used
+    less often are folded under **More settings**. A setting that is not used with the other choices is grey and
+    cannot be changed, with the reason ("Used only when ...").
+  - **Photo storage FTP server** first: **Builtin** (the camera sends the photos to the Pi) or **External** (an FTP
+    server already on the network, such as a NAS: write its name or IP address, the folder, the user and the
+    password).
+  - **Checked while you type**, with the same rules as the program. A wrong value is shown in red under its field,
+    with what you can write ("Write a port number from 1 to 65535"). Two settings that cannot go together are shown
+    on both, with one explanation (for example: the page port is one of the ports of the FTP server).
+    All the problems are also listed at the top. **Save** stays off until every error is corrected: a wrong
+    setting is **never saved**.
+  - **Save** saves only what you changed (the comments of the file stay). Live Photo Show Basic then starts again
+    with the new settings: the display shows the start screen with its addresses and the QR codes. The previous
+    file is kept as `lps-basic.ini.previous`. If someone else saved the settings meanwhile (another phone or
+    computer), the page says so and shows the new settings, instead of overwriting them.
+  - **Undo** throws away what you changed and shows the saved settings again.
+  - **Defaults** loads the default settings (keeping the Wi-Fi name, the Wi-Fi password, the country and the page
+    password). Nothing changes until you press Save.
+  - **Expert mode** shows the whole file, with the explanations as comments, as in earlier versions. **Check** lists
+    the errors with their line numbers (tap one to jump to its line); **Save** saves only a file without errors.
+    **Form** goes back to the form.
+  - **Restart** (bottom right) starts Live Photo Show Basic again with the saved settings, after a confirmation:
+    useful if something seems stuck. The display shows the start screen until the next photo arrives; the Wi-Fi
+    network stays on, so the phones and the camera stay connected. Changes not saved yet are not used.
   - **Delete photos** deletes the photos stored by Live Photo Show Basic, to free space on the microSD card: it
     shows how many photos and how much space, and asks for confirmation. Only the program's own folders are touched:
     the folder of the built-in FTP server (`[Source] location`, empty = `~/Pictures/LPS-Basic`) or, with
@@ -154,17 +174,22 @@ to change it:
     (JPEG, HEIC, RAW such as NEF, and the types in `extensions`), also in sub-folders; other files are kept. With
     `ftp_server = external` and a folder of another FTP program, nothing is deleted. Deleted photos cannot be
     recovered; the photo on the display stays until the next one arrives.
-  - **Export** saves a copy of the saved settings file: **Download to this phone or computer** (the browser's
-    downloads, for example `lps-basic-Studio-PC-20261228-113000.ini`), or **Save a copy on** the device, in the folder
-    `lps-basic-exports` next to `lps-basic.ini` (the newest 20 copies are kept). The file holds the passwords of the
-    settings: keep it safe.
-  - **Import** loads a settings file into the editor: one chosen on this phone or computer, or one of the copies saved
-    on the device. It is checked at once; nothing changes until Save & Restart. If the imported file has another
-    `[Web] password`, the browser asks for that one after saving.
-  - The bar under the title shows the **free space** where the photos are stored. Below `[Web] low_space_warning_mb`
-    (default 2048 = 2 GB, about 100 - 200 photos; 0 = off) it turns red and a warning appears over the page, with a
-    shortcut to Delete photos. The warning is shown only on this page, never on the display that the guests see.
-  - The title shows `[Display] device_name` (empty = the Pi's host name), to tell several devices apart.
+  - **Export** saves the saved settings to a text file: **Save to this phone or computer** suggests the name
+    `LPS-Basic_Settings_20261230_153000.ini` (date and time) and, where the browser allows it (Chrome or Edge on a
+    computer), asks where to save it; otherwise the file goes to the browser's downloads. **Save a copy on** the
+    device puts it in the folder `lps-basic-exports` next to `lps-basic.ini` (the newest 20 copies are kept). The
+    file holds the passwords of the settings: keep it safe.
+  - **Import** reads a settings file: one chosen on this phone or computer, or one of the copies saved on the
+    device. It is checked at once and its settings are shown in the form, with any errors on their fields (a file
+    with problems the form cannot show, such as a misspelt name, opens in expert mode). Nothing changes until Save.
+    If the imported file has another page password, the browser asks for that one after saving.
+  - The line under the title shows the **free space** where the photos are stored. Below "Low space warning below"
+    (in GB on the page; `[Web] low_space_warning_mb` in the file, default 2048 MB = 2 GB = about 100 - 200 photos;
+    0 = off) it turns red and a warning
+    appears over the page, with a shortcut to Delete photos. The warning is shown only on this page, never on the
+    display that the guests see.
+  - The title shows the name of the device (`[Display] device_name`, empty = the Pi's host name) and the version,
+    to tell several devices apart.
 
   After a change of the Wi-Fi name or password your phone loses the connection: connect again to the new network.
 - **On a computer:** switch the Pi off, put the microSD card into your computer and open the drive called
@@ -194,9 +219,47 @@ The settings you may want to change:
 
 Every setting is explained by comments inside the file.
 
-**Plugged into an existing network instead of its own Wi-Fi:** write `ap_wifi = external` and
-`dhcp_server = external` in `[Services]`. Leave `server_address` empty. The camera and the Pi must then be on the
-same network, and the start screen shows the Pi's address for the camera's FTP profile.
+**Who makes the network for the cameras.** Three setups, chosen in "Network services" (`[Services]`); the page
+shows under the two choices which setup they give:
+
+| Setup | Wi-Fi for the cameras | Addresses for the cameras | Settings |
+|---|---|---|---|
+| 1. The Pi alone (default) | the Pi | the Pi | `ap_wifi = builtin`, `dhcp_server = builtin` |
+| 2. A router | the router | the router | `ap_wifi = external`, `dhcp_server = external` |
+| 3. An access point without DHCP | the access point | the Pi | `ap_wifi = external`, `dhcp_server = builtin` |
+
+```
+ 1:  camera ))) Wi-Fi ))) Pi
+ 2:  camera ))) Wi-Fi ))) router ---- cable ---- Pi        (or: router ))) Wi-Fi ))) Pi)
+ 3:  camera ))) Wi-Fi ))) access point (DHCP off) ---- cable ---- Ethernet port of the Pi
+```
+
+- **2. A router:** the router makes the Wi-Fi and gives the addresses to the cameras and to the Pi. Connect the Pi to
+  the router with a cable, or let the Pi join the router's Wi-Fi: on the page "Wi-Fi of the Pi: join a router or
+  access point" (`[Second Wi-Fi] mode = client`, with the name and password of that Wi-Fi), or `mode = off` to keep
+  the Wi-Fi chosen when the microSD card was written. Leave "Address of this device" (`server_address`) empty: the
+  start screen shows the Pi's address for the camera's FTP profile. The router may give the Pi another address after
+  a restart: reserve the Pi's address in the router (DHCP reservation). Write a **Page password** (`[Web] password`):
+  without the Pi's own Wi-Fi there is no Wi-Fi password to use, and without a page password the page stays off.
+- **3. An access point without DHCP**, for example a more powerful one: connect it to the Ethernet port of the Pi
+  and switch off the access point's own DHCP server. The Pi takes the address `server_address` (empty =
+  `192.168.50.1`) on its Ethernet port and gives the addresses to the cameras and phones through the access point.
+  For safety the Pi first checks whether another DHCP server (a router) already answers on the Ethernet port: then it
+  gives no addresses and the start screen says so, because two DHCP servers on one network give conflicting
+  addresses. Never connect the Pi to a router in this setup (use setup 2 for that).
+
+**The Wi-Fi adapters.** The Pi has its internal Wi-Fi (built into the board); a USB Wi-Fi adapter can be added. The
+page lists the adapters found now, what each supports (2.4 and 5 GHz, or 2.4 GHz only) and what each one does now,
+and warns when a choice needs one that is missing. After plugging or unplugging an adapter press **Check again**
+next to the list: the Pi needs about 20 seconds to start using it.
+
+| What | Internal Wi-Fi only | Internal Wi-Fi + USB adapter |
+|---|---|---|
+| The Pi makes the network for the cameras (setup 1) | yes, also at 5 GHz on the Raspberry Pi 3 Model B+, 4 and 5 | yes, with the USB adapter (5 GHz if it supports it) |
+| The Pi joins the Wi-Fi of a router or access point (setup 2) | yes | yes |
+| A router or access point on the cable (setups 2 and 3) | yes | yes |
+| Setup 1 and, at the same time, the Pi in your home or venue Wi-Fi | no (only by cable) | yes: `[Second Wi-Fi] mode = client` |
+| Two networks for the cameras (5 GHz and 2.4 GHz) | no | yes: `[Second Wi-Fi] mode = access_point` |
 
 **The camera uploads to a NAS (or another FTP server) instead:** write `ftp_server = external` in `[Services]` and,
 in `[Source]`, `location = ftp://192.168.1.10/photos` (the NAS address and folder) with `remote_user` and
@@ -231,7 +294,7 @@ starts. The screen lists every error with its **line number**, for example:
 
 ```
 Line 51: unknown setting 'tipe' in [Transition] (did you mean type?).
-Line 52: [Transition] duration_ms = 99999 must be between 0 and 5000.
+Line 52: [Transition] duration_ms = 99999 must be between 0 and 10000.
 ```
 
 Correct the file (section 6). As soon as it is saved without errors, the program starts.
@@ -240,13 +303,14 @@ The browser page never saves a file with errors, so these errors can only come f
 or over SSH. An error in the network sections (`[Services]`, `[AccessPoint]`, `[Second Wi-Fi]`, `[Network]`, `[DHCP server]`) also keeps
 the Wi-Fi network off. Then correct the file on a computer, or open the page from your home network.
 **`channel = auto`** (the default, also when `channel` is empty): every time the Wi-Fi network starts (power-on,
-Save & Restart) the Pi first listens for a few seconds to the Wi-Fi networks around it and takes the channel where
+Save on the settings page) the Pi first listens for a few seconds to the Wi-Fi networks around it and takes the channel where
 they disturb least: the closer and stronger a network, the more it counts; at 2.4 GHz also networks on nearby
 channels and the wide (40 MHz) ones. It chooses among 1, 6 and 11 at 2.4 GHz (the channels that do not overlap) and
 36, 40, 44 and 48 at 5 GHz (no radar channels). The start screen says "chosen automatically" after the channel; the
 log has the measurements (`journalctl -u lps-basic-network | grep "Channel auto"`). If the scan fails, channel 36
 (5 GHz) or 6 (2.4 GHz) is used and the start screen says so. The choice is made at the start only: if the Wi-Fi
-around changes during the event, Save & Restart on the settings page chooses again. A number instead of `auto` fixes
+around changes during the event, Save on the settings page chooses again (in expert mode Save works also without
+changes). A number instead of `auto` fixes
 the channel.
 
 ## 8. Troubleshooting
@@ -256,7 +320,7 @@ the channel.
 | `Wi-Fi network not running: no Wi-Fi interface found` | Plug the USB adapter in. Without an adapter, check that the built-in Wi-Fi is not switched off. |
 | `This Wi-Fi interface has no 5 GHz: using 2.4 GHz` | The USB adapter is missing or its driver is not installed: run `sudo ./setup-pi.sh` again with the adapter plugged in. |
 | `the Wi-Fi adapter ... refused the access point settings` | Try `band = 2.4`, or another `channel`. |
-| The camera loses the connection often, photos arrive slowly | Too many networks around on the same channel: with `channel = auto` press Save & Restart on the settings page to choose again; or try the other `band`. |
+| The camera loses the connection often, photos arrive slowly | Too many networks around on the same channel: with `channel = auto` open Expert mode on the settings page and press Save to choose again; or try the other `band`. |
 | The camera does not see the network | Check the country code. Try `band = 2.4`. Move the camera closer to the adapter's antenna. |
 | The camera is connected to the Wi-Fi but FTP fails | Check server `192.168.50.1`, port 21, user and password, passive mode, no SSL/TLS. |
 | `FTP login refused for user ...` | User or password in the camera differ from `[FTP server]`. |
