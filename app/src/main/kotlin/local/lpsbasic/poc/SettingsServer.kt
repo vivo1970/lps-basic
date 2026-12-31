@@ -15,7 +15,7 @@ import java.security.SecureRandom
  * The settings page of this phone (docs/SETTINGS-DESIGN.md): the HTTP server of SettingsHttp with the settings file,
  * and the form and schema from the assets (copied at build time from linux/lpsbasic, the same files as on the
  * Raspberry Pi and Windows). It runs in the app's process: inside the phone always (a long-press opens it in a
- * WebView), on the network when a page password is set ([Web] password, editor = true).
+ * WebView), on the network with the page password ([Web] password, livephotoshow until changed; editor = true).
  */
 object SettingsServer {
     private const val TAG = "LPS"
@@ -163,6 +163,8 @@ object SettingsServer {
             override fun exportFolder(): File = File(file.parentFile, "lps-basic-exports")
 
             override fun deviceName(cfg: Config): String = MainActivity.deviceName(app, cfg)
+
+            override fun battery(): Pair<BatteryReading?, Int?> { BatteryWatch.start(app); return BatteryWatch.reading to BatteryWatch.minutesLeft() }
 
             override fun devices(): List<Map<String, Any?>> = Discovery.find(null, Discovery.WAIT_MS, http?.networkPort ?: 0)
 

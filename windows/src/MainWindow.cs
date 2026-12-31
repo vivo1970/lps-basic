@@ -249,7 +249,7 @@ namespace LpsBasic
             services.Start();
 
             // settings page in the browser; Save and Restart start the program again (start screen, new settings)
-            if (cfg.WebEditor && cfg.WebPassword.Length > 0)
+            if (cfg.WebEditor)
             {
                 web = new WebSettings(configPath, cfg, delegate
                 {
@@ -637,8 +637,7 @@ namespace LpsBasic
                 // the camera network's address first, then the PC's addresses on its other networks (phones there)
                 List<string> addrs = NetworkServices.LocalAddresses(cfg.ServerAddress);
                 foreach (string a in NetworkServices.LocalAddresses("")) if (!addrs.Contains(a)) addrs.Add(a);
-                if (cfg.WebPassword.Length == 0) lines.Add("Settings page in the browser: off (set [Web] password)");
-                else if (web == null || (!web.Running && web.Error.Length == 0)) lines.Add("Settings page in the browser: starting...");
+                if (web == null || (!web.Running && web.Error.Length == 0)) lines.Add("Settings page in the browser: starting...");
                 else if (web.Error.Length > 0) lines.Add("Settings page in the browser not running: " + web.Error);
                 else
                 {
@@ -647,7 +646,7 @@ namespace LpsBasic
                     for (int i = 0; i < addrs.Count && i < 2; i++) urls.Add("http://" + addrs[i] + suffix);
                     foreach (string u in urls) settingsQr.Add(new KeyValuePair<string, string>(u, u.Substring(7)));
                     lines.Add("Settings in the browser:  " + (urls.Count > 0 ? string.Join("  or  ", urls.ToArray()) : "(no network)") +
-                        "   (Password: " + cfg.WebPassword + ")" + (web.Port != cfg.WebPort ? "   (port " + cfg.WebPort + " is used by another program)" : ""));
+                        "   (Password: " + cfg.WebPassword + (cfg.WebDefaultPassword ? ", still the default: change it in the settings" : "") + ")" + (web.Port != cfg.WebPort ? "   (port " + cfg.WebPort + " is used by another program)" : ""));
                 }
             }
             lines.Add("Settings: " + configPath + "   (Esc = quit)");

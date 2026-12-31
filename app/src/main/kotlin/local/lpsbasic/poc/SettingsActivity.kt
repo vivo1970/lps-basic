@@ -19,8 +19,8 @@ import android.widget.Toast
 
 /**
  * The settings form (assets/settings-form.html, the same page as on the Raspberry Pi and Windows) in a WebView,
- * served by SettingsServer inside the phone. The same page opens from a computer on the network when a page password
- * is set. When the page cannot run, the plain text editor (ConfigActivity) opens instead.
+ * served by SettingsServer inside the phone. The same page opens from a computer on the network, with the page
+ * password. When the page cannot run, the plain text editor (ConfigActivity) opens instead.
  */
 class SettingsActivity : Activity() {
     private var web: WebView? = null

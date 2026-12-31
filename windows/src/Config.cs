@@ -336,6 +336,11 @@ namespace LpsBasic
         // [Web] settings page in the browser
         public const int MaxDeviceName = 40;
 
+        /// <summary>[Web] password: the same on every Live Photo Show device until the user changes it; an empty value
+        /// in the file means it too.</summary>
+        public const string DefaultWebPassword = "livephotoshow";
+        public const int MinWebPassword = 4, MaxWebPassword = 64;
+
         /// <summary>The smallest screen for a photo show: 720 pixels on the short side (1280 x 720, or 720 x 1280 turned).
         /// The start screen is laid out for it and larger; a smaller screen still works, with a notice.</summary>
         public const int MinScreenSide = 720;
@@ -353,7 +358,23 @@ namespace LpsBasic
 
         public bool WebEditor = true;
         public int WebPort = 80;
-        public string WebPassword = "";        // "" = page off
+        public string WebPassword = DefaultWebPassword;   // empty in the file = DefaultWebPassword
+
+        /// <summary>True while the settings page still has the password that every Live Photo Show device starts with.</summary>
+        public bool WebDefaultPassword { get { return WebPassword == DefaultWebPassword; } }
+
+        /// <summary>Why a [Web] password cannot be used, or "": empty (= the default) or 4 to 64 characters of any kind
+        /// (letters, accented letters, digits, symbols, spaces), but no control characters.</summary>
+        public static string WebPasswordProblem(string pw)
+        {
+            if (string.IsNullOrEmpty(pw)) return "";
+            int n = 0;
+            for (int i = 0; i < pw.Length; i++) if (!char.IsLowSurrogate(pw[i])) n++;   // characters, as Python counts them
+            if (n < MinWebPassword || n > MaxWebPassword) return "must be " + MinWebPassword + " to " + MaxWebPassword + " characters.";
+            foreach (char ch in pw)
+                if (ch < 32 || ch == 127) return "must not contain control characters (letters, digits, symbols and spaces are all right).";
+            return "";
+        }
         public int LowSpaceWarningMb = 2048;   // the settings page warns below this free space; 0 = never
 
         // [Logging]
@@ -563,11 +584,9 @@ namespace LpsBasic
             string wp = ini.Get("Web", "password");
             if (wp != null)
             {
-                c.WebPassword = wp;
-                bool printable = true;
-                foreach (char ch in wp) if (ch < 32 || ch > 126) printable = false;
-                if (wp.Length > 0 && (wp.Length < 8 || wp.Length > 63 || !printable))
-                    Add(p, ini, "Web", "password", "must be 8 to 63 characters (letters, digits and symbols, no accented letters).", "length");
+                c.WebPassword = wp.Length > 0 ? wp : DefaultWebPassword;
+                string problem = WebPasswordProblem(wp);
+                if (problem.Length > 0) Add(p, ini, "Web", "password", problem, "length");
             }
 
             // ---- Logging

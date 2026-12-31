@@ -399,15 +399,14 @@ class Session:
 
     def _web_line(self):
         cfg = self.cfg
-        if not cfg.web_login_password():
-            return "Settings page in the browser: off (set [Web] password)"
         urls, port, error, busy_by = self._web_state()
         if error:
             return "Settings page in the browser not running: %s" % error
         note = "   (port %d is used by %s)" % (cfg.web_port, busy_by) if port != cfg.web_port else ""
+        password = ("%s, still the default: change it in the settings" % cfg.web_login_password()
+                    if cfg.web_default_password() else "the [Web] password")
         return "Settings in the browser:  %s   (Password: %s)%s" % (
-            "  or  ".join(u + ("  (%s)" % where if where else "") for u, where in urls) or "(no network)", "the [Web] password" if cfg.web_password else "the Wi-Fi password",
-            note)
+            "  or  ".join(u + ("  (%s)" % where if where else "") for u, where in urls) or "(no network)", password, note)
 
     def _web_qr(self):
         """Settings page addresses for the start screen QR codes: [(url, caption)], at most two - one for phones on

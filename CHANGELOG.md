@@ -11,6 +11,21 @@ All notable changes to Live Photo Show Basic are documented in this file.
   its settings page. A device is listed while its settings page is on the network; each page asks for its own
   password. UDP port 48080, local network only (`docs/SETTINGS-DESIGN.md`, section 8).
 
+- **Android: low battery warnings.** While the battery runs down (not while it charges), the settings page warns at
+  30% and, at 15%, the screen also shows a blinking box over the photos or the start screen with the battery level,
+  the time left when it can be estimated, whether the charger is too weak, and what to do. The box shows for a minute
+  every three minutes (always at 5% or below). New section `[Battery]`: `page_warning`, `screen_warning` (percent,
+  0 = never); `/api/battery` on the settings page.
+
+### Changed
+
+- **One starting page password on every device: `livephotoshow`.** The settings page answers on the network from
+  the start (Android too), with this password; the start screen and the form remind you to change it, because
+  everyone can know it. The page password may now be 4 to 64 characters of any kind (accented letters, symbols,
+  spaces). An empty `[Web] password` means `livephotoshow`: on Android and Windows the page is then on the network,
+  on the Raspberry Pi it no longer uses the Wi-Fi password. Windows no longer makes a random password at the first
+  start. A password you chose is kept.
+
 ## [0.3.4] - 2026-12-31
 
 All editions: the settings page is a form on Android, Windows and the Raspberry Pi / Linux.

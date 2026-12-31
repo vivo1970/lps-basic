@@ -648,10 +648,34 @@ fun main(args: Array<String>) {
         check(e.size == 1 && e[0].contains("[Hotspot] password must be 8 to 63"), "short hotspot password: $e")
         e.clear(); Config.parse("[Hotspot]\npassword = secret123\n", e)
         check(e.size == 1 && e[0].contains("ssid is empty"), "hotspot password without name: $e")
+
+        // [Web] password: livephotoshow by default (and when empty), then 4 to 64 characters of any kind
+        val d = Config.parse(DEFAULT_INI, ArrayList())
+        check(d.webPassword == "livephotoshow" && d.webDefaultPassword && d.webOnNetwork, "default page password livephotoshow, page on the network")
+        check(Config().webPassword == "livephotoshow", "page password livephotoshow without a [Web] section")
+        e.clear(); val empty = Config.parse("[Web]\npassword =\n", e)
+        check(e.isEmpty() && empty.webPassword == "livephotoshow" && empty.webOnNetwork, "empty page password = livephotoshow: $e")
+        e.clear(); val own = Config.parse("[Web]\npassword = own-pass\n", e)
+        check(e.isEmpty() && own.webPassword == "own-pass" && !own.webDefaultPassword, "own page password")
+        for ((w, want) in listOf("abcd" to "abcd", "x".repeat(64) to "x".repeat(64), "pàss wörd" to "pàss wörd", "a;b#c=d:e" to "a;b#c=d:e",
+                "\" spaced \"" to " spaced ", "日本語\uD83D\uDE00" to "日本語\uD83D\uDE00")) {
+            e.clear(); val c2 = Config.parse("[Web]\npassword = $w\n", e)
+            check(e.isEmpty() && c2.webPassword == want, "page password of any kind: $want $e")
+        }
+        check(Config.webPasswordProblem("x".repeat(60) + "\uD83D\uDE00".repeat(4)).isEmpty(), "64 characters with emoji")
+        for (w in listOf("abc", "x".repeat(65))) {
+            e.clear(); Config.parse("[Web]\npassword = $w\n", e)
+            check(e.size == 1 && e[0].contains("[Web] password must be 4 to 64 characters."), "page password length: $e")
+        }
+        e.clear(); Config.parse("[Web]\npassword = ab\tcd\n", e)
+        check(e.size == 1 && e[0].contains("[Web] password must not contain control characters"), "control character in the page password: $e")
+        e.clear(); val off = Config.parse("[Web]\neditor = false\n", e)
+        check(e.isEmpty() && !off.webOnNetwork, "editor = false: not from the network")
     }
 
     section("Settings schema, parser and API") { settingsChecks(args.firstOrNull()) }
     section("Devices list (discovery)") { discoveryChecks() }
+    section("Battery warnings") { batteryChecks() }
 
     println()
     println("$checks checks, $failures failed")
@@ -758,7 +782,7 @@ private fun settingsChecks(schemaPath: String?) {
     fun hint(id: String) = SettingsSchema.hint(all.first { it.id == id })
     check(hint("Source.poll_interval_seconds") == "Write a number from 0.5 to 60 seconds.", "hint of a number: ${hint("Source.poll_interval_seconds")}")
     check(hint("Display.match_screen_orientation") == "Write true or false.", "hint of a switch")
-    check(hint("Web.password") == "Write a password of 8 to 63 characters. Empty = only in this app, not from the network.", "hint of the page password: ${hint("Web.password")}")
+    check(hint("Web.password") == "Write a password of 4 to 64 characters. Empty = livephotoshow.", "hint of the page password: ${hint("Web.password")}")
     check(hint("Display.device_name").contains("Empty = the name of the phone"), "hint of the device name: ${hint("Display.device_name")}")
     check(SettingsSchema.revision("abc") == "ba7816bf8f01cfea414140de", "revision as on the Pi and Windows")
 
@@ -779,6 +803,7 @@ private fun apiChecks(full: String) {
         var file = DEFAULT_INI
         var saves = 0
         var restarts = 0
+        var batteryNow: BatteryReading? = BatteryReading(25, false, false, false, false)
         val host = object : SettingsApi.Host {
             override fun read() = file
             override fun write(text: String) { file = text; saves++ }
@@ -789,6 +814,7 @@ private fun apiChecks(full: String) {
             override fun exportFolder() = File(dir, "exports")
             override fun deviceName(cfg: Config) = cfg.deviceName.ifEmpty { "Galaxy A12" }
             override fun devices() = listOf(mapOf<String, Any?>("device_name" to "Stage left", "self" to false))
+            override fun battery() = batteryNow to 40
             override fun onSaved(before: Config, after: Config) {}
             override fun log(msg: String) {}
         }
@@ -848,6 +874,15 @@ private fun apiChecks(full: String) {
         val dl = api.handle("GET", "/api/download", "")
         check(dl.code == 200 && dl.headers["Content-Disposition"]?.contains("lps-basic-Hall-") == true && String(dl.body, Charsets.UTF_8) == file, "download")
         check(call("POST", "/api/restart").first == 200 && restarts == 1, "restart")
+        val (cb, bat) = call("GET", "/api/battery")
+        check(cb == 200 && bat["level"] == 25L && bat["low"] == true && bat["screen_low"] == false && bat["page_warning"] == 30L &&
+            bat["screen_warning"] == 15L && bat["state"] == "Battery 25%, running down: about 40 minutes left." &&
+            (bat["advice"] as List<*>).first().toString().startsWith("Connect the charger"), "battery: low on the page, not yet on the screen: $bat")
+        check((call("GET", "/api/info").second["features"] as List<*>).contains("battery"), "battery listed in the features")
+        batteryNow = BatteryReading(25, true, true, false, false)
+        check(call("GET", "/api/battery").second.let { it["low"] == false && it["state"] == "Battery 25%, charging." && (it["advice"] as List<*>).isEmpty() }, "battery charging: no warning")
+        batteryNow = null
+        check(call("GET", "/api/battery").second.let { it["error"] != null && it["page_warning"] == 30L }, "battery unknown")
         val (csp, sp) = call("GET", "/api/space")
         check(csp == 200 && (sp["warn"] as Number).toLong() == 2048L * 1048576 && (sp["free"] as Number).toLong() > 0, "space with the warning: $sp")
 
@@ -870,12 +905,66 @@ private fun apiChecks(full: String) {
         check(req("POST", "/api/check", lan, mapOf("authorization" to auth, "x-lps" to "1", "content-type" to "text/plain"), "{\"text\":\"\"}") == 403, "POST with a body needs JSON")
         check(req("GET", "/logo.png", lan) == 200 && req("GET", "/other", lan) == 404, "the logo without password; other paths not found")
         file = SettingsSchema.setValue(file, "Web", "password", "")
-        check(req("GET", "/api/info", lan, mapOf("authorization" to auth)) == 403 && req("GET", "/api/info", lo) == 403, "without a page password: not from the network, nor without the token")
+        check(req("GET", "/api/info", lan, mapOf("authorization" to auth)) == 403 && req("GET", "/api/info", lo) == 403, "page off from the network: not from the network, nor without the token")
     } finally {
         dir.deleteRecursively()
     }
 }
 
+
+private fun batteryChecks() {
+    val cfg = Config()
+    check(cfg.batteryPageWarning == 30 && cfg.batteryScreenWarning == 15, "[Battery] defaults 30% and 15%")
+    val d = Config.parse(DEFAULT_INI, ArrayList())
+    check(d.batteryPageWarning == 30 && d.batteryScreenWarning == 15, "[Battery] in the default file")
+    val e = ArrayList<String>()
+    val c2 = Config.parse("[Battery]\npage_warning = 40\nscreen_warning = 0\n", e)
+    check(e.isEmpty() && c2.batteryPageWarning == 40 && c2.batteryScreenWarning == 0, "[Battery] read: $e")
+    e.clear(); Config.parse("[Battery]\npage_warning = 101\n", e)
+    check(e.size == 1 && e[0].contains("[Battery] page_warning = 101 must be between 0 and 100"), "[Battery] range: $e")
+
+    fun r(level: Int, plugged: Boolean = false, charging: Boolean = false, full: Boolean = false, hot: Boolean = false) =
+        BatteryReading(level, plugged, charging, full, hot)
+    check(!BatteryAdvice.pageLow(r(31), cfg) && BatteryAdvice.pageLow(r(30), cfg) && !BatteryAdvice.screenLow(r(16), cfg) && BatteryAdvice.screenLow(r(15), cfg),
+        "levels: at the warning level or below")
+    check(!BatteryAdvice.pageLow(r(10, plugged = true, charging = true), cfg) && !BatteryAdvice.screenLow(r(10, plugged = true, full = true), cfg),
+        "charging or full: no warning")
+    check(BatteryAdvice.screenLow(r(10, plugged = true), cfg), "a charger connected but the battery running down: a warning")
+    check(!BatteryAdvice.pageLow(r(1), c2.also { it.batteryPageWarning = 0 }) && !BatteryAdvice.screenLow(r(1), c2), "0 = never")
+    check(BatteryAdvice.state(r(14), null) == "Battery 14%, running down.", "state without an estimate")
+    check(BatteryAdvice.state(r(14), 0) == "Battery 14%, running down: about 1 minute left.", "at least a minute")
+    check(BatteryAdvice.state(r(60), 150) == "Battery 60%, running down: about 3 hours left.", "hours: ${BatteryAdvice.state(r(60), 150)}")
+    check(BatteryAdvice.state(r(14, plugged = true), 30).startsWith("Battery 14%, running down although a charger is connected") &&
+        BatteryAdvice.state(r(14, plugged = true), 30).endsWith("At this pace: about 30 minutes left."), "weak charger")
+    val unplugged = BatteryAdvice.advice(r(14))
+    check(unplugged.first().startsWith("Connect the charger") && unplugged.any { it.contains("brightness") } && unplugged.none { it.contains("is hot") }, "advice: connect")
+    val weak = BatteryAdvice.advice(r(14, plugged = true, hot = true))
+    check(weak.first().startsWith("Use a stronger charger") && weak.any { it.contains("cable") } && weak.any { it.contains("is hot") }, "advice: stronger charger, heat")
+    check(BatteryAdvice.advice(r(14, plugged = true, charging = true)).isEmpty(), "no advice while charging")
+
+    // the time left: at least 2% down over at least 5 minutes, again from the start after charging
+    val est = BatteryEstimate()
+    val min = 60_000L
+    est.add(r(50), 0); est.add(r(50), 2 * min)
+    check(est.minutesLeft(3 * min) == null, "no estimate yet")
+    est.add(r(49), 5 * min); est.add(r(48), 10 * min)
+    check(est.minutesLeft(10 * min) == 240, "2% in 10 minutes, 48% left: 240 minutes, got ${est.minutesLeft(10 * min)}")
+    est.add(r(48, plugged = true, charging = true), 11 * min)
+    check(est.minutesLeft(11 * min) == null, "charging: starts again")
+    est.add(r(60), 12 * min); est.add(r(58), 14 * min)
+    check(est.minutesLeft(14 * min) == null, "2% in 2 minutes: too short to tell")
+
+    // the box on the screen: a minute, then two minutes off; again at once 5% lower; always at 5% or below
+    val s = BatteryAlertSchedule()
+    check(!s.visible(false, 50, 0), "not low: hidden")
+    check(s.visible(true, 15, 1000) && s.visible(true, 15, 1000 + 59_000) && !s.visible(true, 15, 1000 + 61_000) &&
+        !s.visible(true, 15, 1000 + 179_000) && s.visible(true, 15, 1000 + 181_000), "a minute shown, two minutes hidden, again")
+    check(s.visible(true, 10, 1000 + 100_000), "5% lower: shown again at once")
+    check(s.visible(true, 9, 101_000 + 59_000) && !s.visible(true, 9, 101_000 + 61_000), "the new minute counts from there")
+    check(s.visible(true, 5, 10_000_000) && s.visible(true, 4, 10_100_000), "at 5% or below: always shown")
+    check(!s.visible(false, 4, 10_200_000) && s.visible(true, 14, 10_300_000), "charging hides it; low again: shown at once")
+    check(BatteryAlertSchedule.blinkOn(0) && !BatteryAlertSchedule.blinkOn(700) && BatteryAlertSchedule.blinkOn(1400), "blinks every 0.7 s")
+}
 
 private fun discoveryChecks() {
     val ip = { a: String -> java.net.InetAddress.getByName(a) }

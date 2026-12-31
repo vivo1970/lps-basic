@@ -185,12 +185,20 @@ ftp_server = external
    - **Devices** lists the Live Photo Show programs found on the same network in a second or two: other Raspberry
      Pis, Windows PCs and phones with Live Photo Show Basic or Send, each with its name, version and a link to its
      settings page (each page asks for its own password). A device is listed while its settings page is on the network
-     (in the Android apps: after a page password is set). It uses UDP port 48080 on the local network only. This phone
+     (on from the start). It uses UDP port 48080 on the local network only. This phone
      answers too while its page is on the network.
-   - **From a computer or another phone** on the same network: set a **page password** ("This settings page" > Page password,
-     8 to 63 characters) and Save. The start screen then shows "Settings page: http://<phone address>:8081/" and an
-     orange **Settings** QR code; the browser asks for the password (any user name). Without a password the page
-     opens only in the app. Port 8081 because 8080 is the page of Live Photo Show Send, which can run on the same
+   - **Battery**: while the phone charges all is well. While the battery runs down, the settings page warns at 30%
+     (a red line at the top and a message once), and at 15% the screen also shows a **blinking box** over the photos
+     or the start screen: the battery level, whether a charger is connected but too weak, the time left once it can
+     be estimated, and what to do (connect a wall charger of at least 15 W, a short good cable, lower brightness,
+     keep the phone cool). The box shows for a minute every three minutes, again at once when the level falls
+     another 5%, and all the time at 5% or below; it disappears as soon as the phone charges. Both levels are in
+     "Battery of this phone" (0 = never).
+   - **From a computer or another phone** on the same network: the start screen shows "Settings page:
+     http://<phone address>:8081/" and an orange **Settings** QR code; the browser asks for the **page password**
+     (any user name). Every Live Photo Show device starts with the page password **`livephotoshow`**: change it
+     ("This settings page" > Page password, 4 to 64 characters of any kind), because everyone can know it. Until
+     then the start screen and the form remind you. "Settings page on" off: the page opens only in the app. Port 8081 because 8080 is the page of Live Photo Show Send, which can run on the same
      phone; if another app uses the port, the next free one is used and the start screen says so.
    - "Hotspot of this phone": the network name and password of the phone's hotspot, written in the settings, give a **Wi-Fi** QR
      code on the start screen for the camera or a second phone (the hotspot itself is still set in the phone's
@@ -219,6 +227,6 @@ The screen stays on while Live Photo Show Basic is in front. Keep the phone on t
 | Screen goes black by itself | a magnetic case or a magnet near the top of the phone acts as a "cover closed" sensor on Samsung phones; remove it. Also check the battery saver |
 | Photo shown sideways | camera's orientation recording on; try `match_screen_orientation` and `screen_orientation` in the settings |
 | "The settings file lps-basic.ini has errors" | correct the lines listed (long-press opens the settings page, Expert mode shows the file) and Save; for misspelt names the message suggests the right one |
-| The settings page does not open from a computer | a page password is set ("This settings page" > Page password); the computer is on the same network as the phone; use the address on the start screen (the port may differ from 8081) |
+| The settings page does not open from a computer | "Settings page on" is on and you use the page password (`livephotoshow` until changed); the computer is on the same network as the phone; use the address on the start screen (the port may differ from 8081) |
 
 Scope, technical decisions and what was verified: [ANDROID-V01-SCOPE.md](ANDROID-V01-SCOPE.md).

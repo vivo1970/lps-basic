@@ -19,7 +19,7 @@ import java.util.concurrent.Semaphore
  *
  * Who may ask:
  * - inside the app (the WebView, address 127.0.0.1): the token made at each start, sent as the header X-LPS-Token;
- * - from the network: only when [Access.network] is on (a page password is set), only from private addresses (local
+ * - from the network: only when [Access.network] is on ([Web] editor = true), only from private addresses (local
  *   network, hotspot), with HTTP Basic authentication (any user name, the [Web] password).
  * Every POST needs the header X-LPS: 1 (and a JSON body when it has one), so that another web site open in the same
  * browser cannot send one (the browser refuses such a request to another address without asking this server first).

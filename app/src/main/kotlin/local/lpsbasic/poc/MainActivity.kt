@@ -11,9 +11,13 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.Log
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -57,6 +61,12 @@ class MainActivity : Activity() {
     private lateinit var contact: TextView            // the website, below the status text
     private lateinit var cardsView: QrCardsView       // QR cards (StartQr) below the text, moving the other way
     private var cardsKey = ""
+    private lateinit var batteryBox: LinearLayout     // the low battery warning over the photos (Battery.kt)
+    private lateinit var batteryTitle: TextView
+    private lateinit var batteryText: TextView
+    private val batteryBack = GradientDrawable()
+    private val batterySchedule = BatteryAlertSchedule()
+    private var batteryShown = ""
     private var cardsBeside = false                   // the cards in a column beside the text (wide screen, long text)
     private var motion: TimeAnimator? = null          // runs while the start screen shows (StartMotion)
     private var current: ImageView? = null
@@ -82,19 +92,67 @@ class MainActivity : Activity() {
         loadConfig()
         buildViews()
         applyWindowSettings()
-        SettingsServer.ensure(this)   // the settings page: in the app, and on the network with a page password
+        SettingsServer.ensure(this)   // the settings page: in the app, and on the network with the page password
+        BatteryWatch.start(this)
     }
 
     override fun onStart() {
         super.onStart()
         started = WeakReference(this)
         startPlayback()
+        stage.removeCallbacks(batteryTick)
+        batteryTick.run()
     }
 
     override fun onStop() {
         super.onStop()
         if (started?.get() === this) started = null
+        stage.removeCallbacks(batteryTick)
         stopPlayback()
+    }
+
+    // ---- low battery: a blinking box over the photos or the start screen ([Battery] screen_warning)
+
+    private val batteryTick = object : Runnable {
+        override fun run() {
+            updateBatteryBox()
+            stage.postDelayed(this, BatteryAlertSchedule.BLINK_MS)
+        }
+    }
+
+    private fun updateBatteryBox() {
+        val r = BatteryWatch.reading
+        val now = SystemClock.elapsedRealtime()
+        val low = r != null && BatteryAdvice.screenLow(r, cfg)
+        if (r == null || !batterySchedule.visible(low, r.level, now)) {
+            if (batteryBox.visibility != View.GONE) { batteryBox.visibility = View.GONE; batteryShown = "" }
+            return
+        }
+        val title = "Low battery: ${r.level}%"
+        val body = (listOf(BatteryAdvice.state(r, BatteryWatch.minutesLeft())) + BatteryAdvice.advice(r).map { "\u2022 $it" }).joinToString("\n")
+        val w = stage.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+        val h = stage.height.takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
+        val key = "$title\n$body\n$w x $h"
+        if (key != batteryShown) {
+            batteryShown = key
+            // large enough to read from a few steps away, on a phone or on a big screen
+            val short = minOf(w, h).toFloat()
+            batteryTitle.setTextSize(TypedValue.COMPLEX_UNIT_PX, short * 0.06f)
+            batteryText.setTextSize(TypedValue.COMPLEX_UNIT_PX, short * 0.033f)
+            batteryTitle.text = title
+            batteryText.text = body
+            val pad = (short * 0.03f).toInt()
+            batteryBox.setPadding(pad, pad, pad, pad)
+            batteryBack.cornerRadius = short * 0.02f
+            batteryBack.setStroke(maxOf(4, (short * 0.006f).toInt()), Color.rgb(255, 82, 82))
+            (batteryBox.layoutParams as FrameLayout.LayoutParams).apply {
+                width = (w * if (w > h) 0.8f else 0.94f).toInt()
+                bottomMargin = (h * 0.03f).toInt()
+            }
+            batteryBox.requestLayout()
+        }
+        batteryBack.setColor(if (BatteryAlertSchedule.blinkOn(now)) Color.rgb(198, 40, 40) else Color.rgb(26, 26, 26))
+        batteryBox.visibility = View.VISIBLE
     }
 
     /** Plays with the settings of the file (read again when it was changed, or when a restart was asked). */
@@ -292,6 +350,25 @@ class MainActivity : Activity() {
         stage.addView(imgA)
         stage.addView(imgB)
         stage.addView(startPanel)
+        batteryTitle = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        batteryText = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            setLineSpacing(0f, 1.15f)
+        }
+        batteryBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = batteryBack
+            visibility = View.GONE
+            translationZ = 10f                         // above the photos and their transitions
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+            addView(batteryTitle)
+            addView(batteryText)
+        }
+        stage.addView(batteryBox)
         stage.setOnLongClickListener {
             openEditor()
             true
@@ -352,7 +429,10 @@ class MainActivity : Activity() {
             }
         }
         lines += "Long-press the screen to change the settings."
-        SettingsServer.networkUrls().takeIf { it.isNotEmpty() }?.let { lines += "Settings page: " + it.joinToString("  or  ") }
+        SettingsServer.networkUrls().takeIf { it.isNotEmpty() }?.let {
+            lines += "Settings page: " + it.joinToString("  or  ") +
+                (if (cfg.webDefaultPassword) "   (password: ${Config.DEFAULT_WEB_PASSWORD}, still the default: change it in the settings)" else "")
+        }
         SettingsServer.portNote().takeIf { it.isNotEmpty() }?.let { lines += it }
         StartLayout.screenNotice(stage.width, stage.height).takeIf { it.isNotEmpty() }?.let { lines += "! $it" }
         // The phone's name on its own line, right below the program name.

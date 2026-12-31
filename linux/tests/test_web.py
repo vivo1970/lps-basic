@@ -29,7 +29,7 @@ class WebEditorTest(unittest.TestCase):
         self.srv.server_close()
         shutil.rmtree(self.dir, ignore_errors=True)
 
-    def call(self, method, path, body=None, password="secret123", header=True):
+    def call(self, method, path, body=None, password="livephotoshow", header=True):
         c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
         h = {}
         if password is not None:
@@ -134,7 +134,7 @@ class WebEditorTest(unittest.TestCase):
         self.assertNotIn("error", sp)
         # download to the browser: the saved file, with a file name
         c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
-        c.request("GET", "/api/download", headers={"Authorization": "Basic " + base64.b64encode(b"any:secret123").decode()})
+        c.request("GET", "/api/download", headers={"Authorization": "Basic " + base64.b64encode(b"any:livephotoshow").decode()})
         r = c.getresponse()
         data = r.read()
         c.close()
@@ -288,17 +288,19 @@ class WebPortTest(unittest.TestCase):
         s.cfg.ap_password, s.cfg.server_address = "secret123", "192.168.50.1"
         none = mock.patch("lpsbasic.services.local_addresses", lambda configured: [configured] if configured else [])
         with none:
-            self.assertEqual(s._web_line(), "Settings in the browser:  http://192.168.50.1   (Password: the Wi-Fi password)")
+            self.assertEqual(s._web_line(), "Settings in the browser:  http://192.168.50.1   (Password: livephotoshow, still the default: change it in the settings)")
             webedit.write_status({"state": "running", "port": 81, "wanted": 80, "busy_by": "lighttpd"})
-            self.assertEqual(s._web_line(), "Settings in the browser:  http://192.168.50.1:81   (Password: the Wi-Fi "
+            s.cfg.web_password = "own-pass"       # the user's own password is never shown
+            self.assertEqual(s._web_line(), "Settings in the browser:  http://192.168.50.1:81   (Password: the [Web] "
                                             "password)   (port 80 is used by lighttpd)")
+            s.cfg.web_password = ""
             self.assertIn("(http://192.168.50.1:81)",
                           s._how_to_edit.__func__(type("S", (), {"cfg": s.cfg, "platform": "pi"})()))
             webedit.write_status({"state": "error", "error": "no free port from 80 to 100", "wanted": 80})
             self.assertEqual(s._web_line(), "Settings page in the browser not running: no free port from 80 to 100")
             webedit.write_status({"state": "running", "port": 81, "wanted": 80})   # written for the older file
             s.cfg.web_port = 8080
-            self.assertEqual(s._web_line(), "Settings in the browser:  http://192.168.50.1:8080   (Password: the Wi-Fi password)")
+            self.assertEqual(s._web_line(), "Settings in the browser:  http://192.168.50.1:8080   (Password: livephotoshow, still the default: change it in the settings)")
 
     def test_start_screen_addresses_on_other_networks(self):
         """Phones on the home network reach the Pi at its home address, not at the address of its own Wi-Fi."""
@@ -312,7 +314,7 @@ class WebPortTest(unittest.TestCase):
         found = ["192.168.1.206", "192.168.50.1", "192.168.1.219", "10.0.0.5"]
         with mock.patch("lpsbasic.services.local_addresses", lambda configured: [configured] if configured else found):
             self.assertEqual(s._web_line(), "Settings in the browser:  http://192.168.50.1  (Wi-Fi LPS-Basic)  or  "
-                             "http://192.168.1.206  or  http://192.168.1.219   (Password: the Wi-Fi password)")
+                             "http://192.168.1.206  or  http://192.168.1.219   (Password: livephotoshow, still the default: change it in the settings)")
             codes = s._web_qr()
             self.assertEqual(codes, [("http://192.168.50.1", "Wi-Fi LPS-Basic"), ("http://192.168.1.206", "192.168.1.206")])
             self.assertEqual(qr.encode(codes[1][0]), qr.encode("http://192.168.1.206"))

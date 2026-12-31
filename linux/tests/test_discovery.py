@@ -99,7 +99,7 @@ class WebTest(unittest.TestCase):
                 import base64, http.client
                 with mock.patch.object(D, "discover", return_value=[{"device_name": "x"}]) as m:
                     c = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=10)
-                    c.request("GET", "/api/devices", headers={"Authorization": "Basic " + base64.b64encode(b"a:secret123").decode()})
+                    c.request("GET", "/api/devices", headers={"Authorization": "Basic " + base64.b64encode(b"a:livephotoshow").decode()})
                     r = c.getresponse()
                     self.assertEqual((r.status, json.loads(r.read())), (200, {"devices": [{"device_name": "x"}]}))
                     c.close()

@@ -279,7 +279,7 @@
         { "when": { "all": [ { "field": "Services.ap_wifi", "is": "builtin" }, { "field": "Services.dhcp_server", "is": "builtin" } ] },
           "text": "Setup: the Pi makes the Wi-Fi network for the cameras and gives the addresses. No router needed." },
         { "when": { "all": [ { "field": "Services.ap_wifi", "is": "external" }, { "field": "Services.dhcp_server", "is": "external" } ] },
-          "text": "Setup: a router makes the Wi-Fi network and gives the addresses. Connect the Pi to the router with a cable, or let it join the router's Wi-Fi (Wi-Fi of the Pi, below).\nThe router may give the Pi another address after a restart: reserve the Pi's address in the router.\nWrite a Page password (This settings page): without it this page stays off." },
+          "text": "Setup: a router makes the Wi-Fi network and gives the addresses. Connect the Pi to the router with a cable, or let it join the router's Wi-Fi (Wi-Fi of the Pi, below).\nThe router may give the Pi another address after a restart: reserve the Pi's address in the router." },
         { "when": { "all": [ { "field": "Services.ap_wifi", "is": "external" }, { "field": "Services.dhcp_server", "is": "builtin" } ] },
           "text": "Setup: an access point with its own DHCP server off, connected to the Ethernet port of the Pi; the Pi gives the addresses.\nThe Pi gives no addresses where a router already gives them: never connect the Pi to a router in this setup." }
       ],
@@ -593,7 +593,7 @@
       "name": "Web",
       "label": "This settings page",
       "help": "The settings page in the browser of a phone or computer.",
-      "overrides": { "android": { "help": "The settings page: in this app (long-press the screen), and in the browser of a computer or another phone on the same network when a page password is set." } },
+      "overrides": { "android": { "help": "The settings page: in this app (long-press the screen), and in the browser of a computer or another phone on the same network, with the page password." } },
       "settings": [
         {
           "key": "editor", "type": "bool", "default": "true", "level": "advanced",
@@ -603,13 +603,13 @@
             "android": { "help": "Off: the page does not answer from the network; in this app it always opens." } }
         },
         {
-          "key": "password", "type": "password", "default": "", "level": "advanced", "allow_empty": true, "min_len": 8, "max_len": 63,
-          "empty_means": "the Wi-Fi password of the Pi",
+          "key": "password", "type": "password", "default": "livephotoshow", "level": "basic", "allow_empty": true, "min_len": 4, "max_len": 64,
+          "empty_means": "livephotoshow",
+          "default_warning": "Still the starting password livephotoshow, the same on every Live Photo Show device: everyone can know it. Write your own.",
           "label": "Page password",
-          "help": "Asked by the browser (any user name), 8 to 63 characters. After a change the browser asks for the new one.",
-          "overrides": { "windows": { "empty_means": "this page is off" },
-            "android": { "empty_means": "only in this app, not from the network",
-              "help": "Asked by the browser of a computer or another phone (any user name), 8 to 63 characters.\nWithout it the page opens only in this app." } },
+          "help": "Asked by the browser (any user name): 4 to 64 characters, letters, digits, symbols and spaces.\nAfter a change the browser asks for the new one.",
+          "overrides": { "android": {
+              "help": "Asked by the browser of a computer or another phone (any user name): 4 to 64 characters, letters, digits, symbols and spaces.\nIn this app the page opens without it." } },
           "active_when": { "field": "Web.editor", "is": "true" }
         },
         {
@@ -626,6 +626,26 @@
           "form_scale": { "factor": 1024, "unit": "GB", "hint": "write a number of GB from 0 to 9765 (0 = never)." }, "slider": [1, 50],
           "label": "Low space warning below",
           "help": "This page warns when the free space where the photos are stored is below this (2 GB = about 100 - 200 photos). 0 = never."
+        }
+      ]
+    },
+    {
+      "name": "Battery",
+      "label": "Battery of this phone",
+      "help": "While the phone charges all is well. While the battery runs down, two warnings leave time to connect the charger.",
+      "platforms": ["android"],
+      "settings": [
+        {
+          "key": "page_warning", "type": "int", "min": 0, "max": 100, "unit": "%", "default": "30", "level": "advanced",
+          "slider": [0, 80], "slider_step": 5,
+          "label": "Warning on this page at",
+          "help": "This page warns when the battery runs down to this level or below. 0 = never."
+        },
+        {
+          "key": "screen_warning", "type": "int", "min": 0, "max": 100, "unit": "%", "default": "15", "level": "advanced",
+          "slider": [0, 50], "slider_step": 5,
+          "label": "Warning on the screen at",
+          "help": "At this level or below the screen also shows a blinking box over the photos for a minute, every three minutes (always at 5% or below), with the state of the battery and what to do. 0 = never."
         }
       ]
     },

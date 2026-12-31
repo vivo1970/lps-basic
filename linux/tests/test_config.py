@@ -202,12 +202,32 @@ class PlatformTest(unittest.TestCase):
         cfg, errors = check(base, "pi")
         self.assertEqual(errors, [])
         self.assertTrue(cfg.web_editor)
-        self.assertEqual((cfg.web_port, cfg.web_login_password()), (80, "secret123"))
+        # no [Web] password (or an empty one): the starting password of every device, not the Wi-Fi password
+        self.assertEqual((cfg.web_port, cfg.web_login_password(), cfg.web_default_password()), (80, "livephotoshow", True))
+        cfg, errors = check(base + "password =\n", "pi")
+        self.assertEqual((errors, cfg.web_login_password(), cfg.web_default_password()), ([], "livephotoshow", True))
         cfg, errors = check(base + "password = other-pass\nport = 8080\n", "pi")
         self.assertEqual(errors, [])
-        self.assertEqual((cfg.web_port, cfg.web_login_password()), (8080, "other-pass"))
-        _, errors = check(base + "password = short\n", "pi")
-        self.assertIn("[Web] password must be 8 to 63 characters", errors[0])
+        self.assertEqual((cfg.web_port, cfg.web_login_password(), cfg.web_default_password()), (8080, "other-pass", False))
+        # 4 to 64 characters of any kind: accented letters, symbols, ; and #, spaces (outer ones in quotes)
+        for pw, expected in (("abcd", "abcd"), ("x" * 64, "x" * 64), ("pàss wörd", "pàss wörd"), ("a;b#c=d:e", "a;b#c=d:e"),
+                             ('" spaced "', " spaced "), ("日本語です", "日本語です")):
+            cfg, errors = check(base + "password = %s\n" % pw, "pi")
+            self.assertEqual((errors, cfg.web_login_password()), ([], expected), pw)
+        for pw in ("abc", "x" * 65):
+            _, errors = check(base + "password = %s\n" % pw, "pi")
+            self.assertIn("[Web] password must be 4 to 64 characters.", errors[0])
+        _, errors = check(base + "password = ab\tcd\n", "pi")
+        self.assertIn("[Web] password must not contain control characters", errors[0])
+        from lpsbasic.default_ini import default_ini
+        from lpsbasic import settings_schema
+        for platform in ("pi", "linux", "windows", "android"):
+            if platform != "android":
+                cfg, errors = check(default_ini(platform, "secret123"), platform)
+                self.assertEqual((errors, cfg.web_login_password()), ([], "livephotoshow"), platform)
+            web = settings_schema.setting(settings_schema.for_platform(platform), "Web", "password")[1]
+            self.assertEqual((web["default"], web["min_len"], web["max_len"]), ("livephotoshow", 4, 64), platform)
+            self.assertIn("livephotoshow", web["default_warning"])
         _, errors = check(base + "port = 21\n", "pi")
         self.assertIn("[Web] port = 21 is already used by the FTP server", errors[0])
         _, errors = check(base + "port = 50050\n", "pi")
@@ -215,7 +235,7 @@ class PlatformTest(unittest.TestCase):
         cfg, errors = check(MIN + "[Web]\neditor = false\nport = 21\n", "linux")
         self.assertEqual(errors, [])  # known names everywhere; only checked on the Pi
         cfg, errors = check("[Services]\nftp_server = builtin\n", "pi")
-        self.assertEqual((errors, cfg.web_login_password()), ([], ""))  # no password: page off, not an error
+        self.assertEqual((errors, cfg.web_login_password()), ([], "livephotoshow"))
 
     def test_ftp_max_connections(self):
         cfg, errors = check(MIN)

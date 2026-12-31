@@ -193,6 +193,11 @@ QR scan already do), then the parser checks the **whole** text before anything i
 
 Kept as today: `/api/download`, `/api/export`, `/api/exports`, `/api/photos`, `/api/space`, `/api/delete-photos`.
 
+Android only: `GET /api/battery` (feature `battery`): `level`, `plugged`, `charging`, `full`, `hot`, `discharging`,
+`minutes_left` (null until it can be estimated: at least 2% down over 5 minutes), the levels `page_warning` and
+`screen_warning` of `[Battery]`, `low` / `screen_low`, and the texts `state` and `advice` (the same as the blinking box
+on the screen, `Battery.kt`). The form shows the line at the top and a message once while `low`.
+
 `revision` is a hash of the file: two people editing the same device cannot overwrite each other without seeing it.
 
 ### 6. One form page
@@ -229,8 +234,11 @@ a hash in its build, updated by a script.
 
 **Security** (the same on every edition):
 
-- password: HTTP Basic authentication as today (`[Web] password`; on the Pi the Wi-Fi password when empty). Android
-  Basic and Live Photo Show Send: until a page password is set, the page answers only inside the app;
+- password: HTTP Basic authentication (`[Web] password`). Every edition starts with the same page password,
+  `livephotoshow` (an empty value means it too, so files written before keep a working page), and the page is on the
+  network from the start; the start screen and the form (`default_warning` of the schema, shown under the field while
+  the password is still the default) ask to change it. 4 to 64 characters of any kind (accented letters, symbols,
+  spaces; outer spaces are written in quotes), no control characters;
 - the WebView inside the app uses `127.0.0.1` with a random token made at each start (no password needed there);
 - every `POST` needs a custom header (`X-LPS: 1`) and a JSON body: another web site open in the same browser cannot
   send a request (protection against cross-site requests);
@@ -249,8 +257,7 @@ a hash in its build, updated by a script.
     `{"lps_discovery":1,"product":"lps-send","name":"Live Photo Show Send","version":"0.3.3","platform":"android","device_name":"Galaxy A50","port":8080}`.
     `port` is the TCP port of the settings page on the network; the link is `http://<address of the reply>:<port>/`.
     Texts are cut at 80 characters.
-  - A program answers only while its settings page answers on the network (Android: with a page password; the Pi
-    and Windows: the page on), only to private, link-local or loopback addresses, at most 10 replies a second. The
+  - A program answers only while its settings page answers on the network (the page on, the default), only to private, link-local or loopback addresses, at most 10 replies a second. The
     reply holds nothing secret, and each page still asks for its own password. Live Photo Show Basic and Send may
     run on the same phone: both bind port 48080 with address reuse. On Android the app keeps a Wi-Fi multicast lock
     while its page is on the network, because Wi-Fi chips may drop broadcasts to save power.

@@ -73,7 +73,7 @@ namespace LpsBasic.Tests
             // a 0.1.0 file: old section names, no [Web], one changed value, one setting this version does not know
             string old = "[Source]\r\nfolder = D:\\Photos\r\n\r\n[FTP]\r\nport = 2121\r\nuser = cam\r\n\r\n" +
                 "[DHCP]\r\nlease_minutes = 30\r\n\r\n[Display]\r\nmystery = 1\r\n";
-            string up = Program.UpgradedText(old, tpl, "Abc123xyz9");
+            string up = Program.UpgradedText(old, tpl);
             Check(up != null, "an old file is upgraded");
             List<string> errors = new List<string>();
             IniFile ini = IniFile.Parse(up);
@@ -81,18 +81,18 @@ namespace LpsBasic.Tests
             Check(ini.Get("FTP server", "port") == "2121" && ini.Get("FTP server", "user") == "cam", "[FTP] values moved to [FTP server]");
             Check(ini.Get("DHCP server", "lease_minutes") == "30", "[DHCP] values moved to [DHCP server]");
             Check(ini.Get("Display", "mystery") == "1", "unknown setting kept");
-            Check(ini.Get("Web", "password") == "Abc123xyz9", "a password is set when the old file had none");
+            Check(ini.Get("Web", "password") == Config.DefaultWebPassword, "an old file without a page password gets livephotoshow");
             Check(ini.Get("FTP server", "max_connections") == "8", "new setting with its default");
             Check(!up.Contains("[FTP]\r") && !up.Contains("[FTP]\n"), "old section name gone");
-            Check(Program.UpgradedText(up, tpl, "Other12345") == null, "upgrading again changes nothing");
+            Check(Program.UpgradedText(up, tpl) == null, "upgrading again changes nothing");
             // an empty password chosen by the user stays empty
-            string noWeb = Program.UpgradedText(Config.SetValue(tpl, "Web", "password", ""), tpl, "Abc123xyz9");
+            string noWeb = Program.UpgradedText(Config.SetValue(tpl, "Web", "password", ""), tpl);
             Check(noWeb == null, "an up-to-date file with an empty password is left alone");
             // a file whose lines cannot be read is left for the check to show
-            Check(Program.UpgradedText("[Source\nfolder = x\n", tpl, "Abc123xyz9") == null, "broken file not touched");
-            Check(Program.UpgradedText("\uFEFF" + up, tpl, "x") == null, "byte order mark ignored");
+            Check(Program.UpgradedText("[Source\nfolder = x\n", tpl) == null, "broken file not touched");
+            Check(Program.UpgradedText("\uFEFF" + up, tpl) == null, "byte order mark ignored");
             // value with outer spaces keeps its quotes
-            string q = Program.UpgradedText("[Source]\nfolder = \"  D:\\\\x  \"\n[Web]\npassword = p\n", tpl, "x");
+            string q = Program.UpgradedText("[Source]\nfolder = \"  D:\\\\x  \"\n[Web]\npassword = p\n", tpl);
             Check(q != null && IniFile.Parse(q).Get("Source", "location") == "  D:\\\\x  ", "quoted value read back the same");
             // [Source] folder (0.3.0 and earlier) is read as location and renamed by the upgrade
             Check(up.Contains("\nlocation = D:\\Photos") && !System.Text.RegularExpressions.Regex.IsMatch(up, "(?m)^folder\\s*="),
@@ -940,14 +940,30 @@ namespace LpsBasic.Tests
         {
             List<string> e = new List<string>();
             Config c = Config.Parse("[Services]\nftp_server = builtin\n", e);
-            Check(c.WebEditor && c.WebPort == 80 && c.WebPassword == "", "[Web] defaults: on, port 80, no password (page off)");
-            e = Errors("[Services]\nftp_server = builtin\n[Web]\npassword = short\n");
-            Check(Has(e, "[Web] password must be 8 to 63 characters"), "short page password");
+            Check(c.WebEditor && c.WebPort == 80 && c.WebPassword == "livephotoshow" && c.WebDefaultPassword, "[Web] defaults: on, port 80, password livephotoshow");
+            c = Config.Parse("[Services]\nftp_server = builtin\n[Web]\npassword =\n", e = new List<string>());
+            Check(e.Count == 0 && c.WebPassword == "livephotoshow" && c.WebDefaultPassword, "empty page password = livephotoshow (page on)");
+            c = Config.Parse("[Services]\nftp_server = builtin\n[Web]\npassword = own-pass\n", e = new List<string>());
+            Check(e.Count == 0 && c.WebPassword == "own-pass" && !c.WebDefaultPassword, "own page password");
+            foreach (string[] pw4 in new string[][] { new[] { "abcd", "abcd" }, new[] { new string('x', 64), new string('x', 64) },
+                new[] { "p\u00e0ss w\u00f6rd", "p\u00e0ss w\u00f6rd" }, new[] { "a;b#c=d:e", "a;b#c=d:e" }, new[] { "\" spaced \"", " spaced " },
+                new[] { "\u65e5\u672c\u8a9e\ud83d\ude00", "\u65e5\u672c\u8a9e\ud83d\ude00" } })
+            {
+                c = Config.Parse("[Services]\nftp_server = builtin\n[Web]\npassword = " + pw4[0] + "\n", e = new List<string>());
+                Check(e.Count == 0 && c.WebPassword == pw4[1], "page password of any kind: " + pw4[1]);
+            }
+            Check(Config.WebPasswordProblem(new string('x', 60) + "\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00") == "", "64 characters with emoji (counted as characters)");
+            e = Errors("[Services]\nftp_server = builtin\n[Web]\npassword = abc\n");
+            Check(Has(e, "[Web] password must be 4 to 64 characters."), "short page password");
+            e = Errors("[Services]\nftp_server = builtin\n[Web]\npassword = " + new string('x', 65) + "\n");
+            Check(Has(e, "[Web] password must be 4 to 64 characters."), "long page password");
+            e = Errors("[Services]\nftp_server = builtin\n[Web]\npassword = ab\tcd\n");
+            Check(Has(e, "[Web] password must not contain control characters"), "control character in the page password");
             e = Errors("[Services]\nftp_server = builtin\n[Web]\nport = 21\n");
             Check(Has(e, "[Web] port = 21 is already used by the FTP server"), "page port = FTP port");
-            string pw = WebSettings.NewPassword();
-            Check(pw.Length == 10 && Config.Parse(Config.SetValue(WebSettings.DefaultText(), "Web", "password", pw), e = new List<string>()).WebPassword == pw && e.Count == 0,
-                "first start: default file with a generated page password");
+            Check(IniFile.Parse(WebSettings.DefaultText()).Get("Web", "password") == "livephotoshow" &&
+                Config.Parse(WebSettings.DefaultText(), e = new List<string>()).WebDefaultPassword && e.Count == 0,
+                "first start: default file with the page password livephotoshow");
 
             string dir = Path.Combine(Path.GetTempPath(), "lps-web-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(dir);

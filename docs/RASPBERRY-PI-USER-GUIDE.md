@@ -139,8 +139,9 @@ to change it:
 - **In a browser (smartphone, tablet, laptop):** connect to the Pi's Wi-Fi network (`LPS-Basic`) and open
   `http://192.168.50.1`. From your home network, open the Pi's home address, shown on the start screen (for example
   `http://192.168.1.20`). The browser asks
-  for a user name and a password: any user name, and the **Wi-Fi password** of `LPS-Basic` (or the password in
-  `[Web]`, if you set one). Quicker: scan the QR code of the start screen for the phone's network. The page is a
+  for a user name and a password: any user name, and the **page password** (`[Web] password`). Every Live Photo
+  Show device starts with **`livephotoshow`**: change it in the form ("This settings page" > Page password, 4 to 64
+  characters of any kind), because everyone can know it; until then the start screen and the form remind you. Quicker: scan the QR code of the start screen for the phone's network. The page is a
   **form**:
   - Every setting has a short explanation and the right field: a switch, a choice of buttons or a list, check
     boxes, a number with a slider, a colour picker for the background, a password with **Show**. The settings used
@@ -188,8 +189,8 @@ to change it:
     If the imported file has another page password, the browser asks for that one after saving.
   - **Devices** lists the Live Photo Show programs found on the same network in a second or two: other Raspberry Pis,
     Windows PCs and phones with Live Photo Show Basic or Send, each with its name, version and a link to its settings
-    page (each page asks for its own password). A device is listed while its settings page is on the network (in the
-    Android apps: after a page password is set). It uses UDP port 48080 on the local network only.
+    page (each page asks for its own password). A device is listed while its settings page is on the network (on
+    from the start). It uses UDP port 48080 on the local network only.
   - The line under the title shows the **free space** where the photos are stored. Below "Low space warning below"
     (in GB on the page; `[Web] low_space_warning_mb` in the file, default 2048 MB = 2 GB = about 100 - 200 photos;
     0 = off) it turns red and a warning
@@ -222,7 +223,7 @@ The settings you may want to change:
 | `[Display]` | `match_screen_orientation` | turn portrait photos to fill a landscape screen |
 | `[Display]` | `background_color` | colour around the photos, e.g. `#000000` |
 | `[Display]` | `start_image` | a picture shown until the first photo arrives |
-| `[Web]` | `editor`, `port`, `password` | the settings page in the browser: on/off, port (80; if another program uses it, the next free port, shown on the start screen), its own password |
+| `[Web]` | `editor`, `port`, `password` | the settings page in the browser: on/off, port (80; if another program uses it, the next free port, shown on the start screen), its password (`livephotoshow` until changed; empty = `livephotoshow`) |
 
 Every setting is explained by comments inside the file.
 
@@ -246,8 +247,7 @@ shows under the two choices which setup they give:
   access point" (`[Second Wi-Fi] mode = client`, with the name and password of that Wi-Fi), or `mode = off` to keep
   the Wi-Fi chosen when the microSD card was written. Leave "Address of this device" (`server_address`) empty: the
   start screen shows the Pi's address for the camera's FTP profile. The router may give the Pi another address after
-  a restart: reserve the Pi's address in the router (DHCP reservation). Write a **Page password** (`[Web] password`):
-  without the Pi's own Wi-Fi there is no Wi-Fi password to use, and without a page password the page stays off.
+  a restart: reserve the Pi's address in the router (DHCP reservation).
 - **3. An access point without DHCP**, for example a more powerful one: connect it to the Ethernet port of the Pi
   and switch off the access point's own DHCP server. The Pi takes the address `server_address` (empty =
   `192.168.50.1`) on its Ethernet port and gives the addresses to the cameras and phones through the access point.

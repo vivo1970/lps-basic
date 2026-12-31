@@ -223,14 +223,21 @@ class Config {
     var hotspotSsid = ""
     var hotspotPassword = ""
 
-    // [Web]: the settings page; in the app always, from the network only with a page password
+    // [Web]: the settings page; in the app always, from the network with the page password
     var webEditor = true
-    var webPassword = ""
+    var webPassword = DEFAULT_WEB_PASSWORD   // empty in the file = DEFAULT_WEB_PASSWORD
     var webPort = 8081                      // 8080 is the page of Live Photo Show Send, maybe on the same phone
     var lowSpaceWarningMb = 2048
 
+    // [Battery]: warnings while the battery runs down (percent, 0 = never): on the settings page, and on the screen
+    var batteryPageWarning = 30
+    var batteryScreenWarning = 15
+
     /** The settings page answers to computers and phones on the network. */
     val webOnNetwork: Boolean get() = webEditor && webPassword.isNotEmpty()
+
+    /** The settings page still has the password that every Live Photo Show device starts with. */
+    val webDefaultPassword: Boolean get() = webPassword == DEFAULT_WEB_PASSWORD
 
     val sourceMode: SourceMode
         get() = when {
@@ -252,6 +259,20 @@ class Config {
         /** location when it is empty with ftp_server = external: where Camera Port stores the photos. */
         const val CAMERA_PORT_FOLDER = "DCIM/CameraPort"
         const val MAX_DEVICE_NAME = 40
+        /** [Web] password: the same on every Live Photo Show device until the user changes it; empty means it too. */
+        const val DEFAULT_WEB_PASSWORD = "livephotoshow"
+        const val MIN_WEB_PASSWORD = 4
+        const val MAX_WEB_PASSWORD = 64
+
+        /** Why a [Web] password cannot be used, or "": empty (= the default) or 4 to 64 characters of any kind
+         *  (letters, accented letters, digits, symbols, spaces), but no control characters. */
+        fun webPasswordProblem(pw: String): String {
+            if (pw.isEmpty()) return ""
+            val n = pw.codePointCount(0, pw.length)            // characters, as Python counts them
+            if (n < MIN_WEB_PASSWORD || n > MAX_WEB_PASSWORD) return "must be $MIN_WEB_PASSWORD to $MAX_WEB_PASSWORD characters."
+            if (pw.any { it < ' ' || it == '\u007f' }) return "must not contain control characters (letters, digits, symbols and spaces are all right)."
+            return ""
+        }
 
         /** Parses the text; every entry added to [errors] is a blocking error ("Line n: ..."), in file order. */
         fun parse(text: String, errors: MutableList<String>): Config {
@@ -359,11 +380,13 @@ class Config {
 
             c.webEditor = bool(ini, "Web", "editor", c.webEditor, p)
             ini.get("Web", "password")?.let { v ->
-                c.webPassword = v
-                if (v.isNotEmpty() && (v.length < 8 || v.length > 63)) add("Web", "password", "must be 8 to 63 characters (empty = the page only in this app).", "length")
+                c.webPassword = v.ifEmpty { DEFAULT_WEB_PASSWORD }
+                webPasswordProblem(v).takeIf { it.isNotEmpty() }?.let { add("Web", "password", it, "length") }
             }
             c.webPort = int(ini, "Web", "port", c.webPort, 1024, 65535, p)
             c.lowSpaceWarningMb = int(ini, "Web", "low_space_warning_mb", c.lowSpaceWarningMb, 0, 10000000, p)
+            c.batteryPageWarning = int(ini, "Battery", "page_warning", c.batteryPageWarning, 0, 100, p)
+            c.batteryScreenWarning = int(ini, "Battery", "screen_warning", c.batteryScreenWarning, 0, 100, p)
 
             // ---- combinations that cannot work (rules of settings-schema.json)
             if (c.hotspotPassword.isNotEmpty() && c.hotspotSsid.isEmpty())
@@ -589,14 +612,23 @@ password =
 
 [Web]
 ; The settings page. In this app it always opens (long-press the screen). From a computer or another phone on the
-; same network (http://<phone address>:<port>/, shown on the start screen) only with a page password.
+; same network (http://<phone address>:<port>/, shown on the start screen) with the page password below.
 ; false = the page does not answer from the network.
 editor = true
-; 8 to 63 characters, asked by the browser (any user name). Empty = the page opens only in this app.
-password =
+; Asked by the browser (any user name): 4 to 64 characters of any kind. Every Live Photo Show device starts with
+; livephotoshow (empty = livephotoshow too): change it, everyone can know it.
+password = livephotoshow
 ; Android apps cannot use ports below 1024 (8080 is the page of Live Photo Show Send). If another app uses it,
 ; the next free port is used.
 port = 8081
 ; The settings page warns when the free space where the photos are stored is below this (MB; 0 = never).
 low_space_warning_mb = 2048
+
+[Battery]
+; Warnings while the battery runs down (not while it charges), so that there is time to connect the charger.
+; The settings page warns at this level or below (percent; 0 = never).
+page_warning = 30
+; The screen (photos or start screen) also shows a blinking box at this level or below, with what to do
+; (percent; 0 = never).
+screen_warning = 15
 """

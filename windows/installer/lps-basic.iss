@@ -6,7 +6,7 @@
 ; What the installer does (each step is shown before "Install"; the user never has to type anything):
 ;   - copies LPS-Basic.exe, setup-network.ps1, the user guide and the license to C:\Program Files\LPS-Basic;
 ;   - creates C:\ProgramData\LPS-Basic (writable by the users of the PC) with the settings file lps-basic.ini,
-;     made by the program itself (it gets its own settings page password); an existing file is kept;
+;     made by the program itself (settings page password livephotoshow); an existing file is kept;
 ;   - adds the Windows Firewall rule "Live Photo Show Basic" for the program (task, checked by default);
 ;   - Start menu shortcuts (program, settings file, user guide) and, if chosen, a desktop shortcut.
 ; Uninstalling removes the program, the shortcuts and the firewall rule; the settings file and the photos are kept.

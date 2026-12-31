@@ -49,7 +49,7 @@ home or office network): two DHCP servers disturb every device on that network.
    - **Ready to Install**: the list of what will be done > **Install**;
    - **Finish**, with "Launch Live Photo Show Basic".
 4. What it does: the program goes to `C:\Program Files\LPS-Basic`; the settings file `lps-basic.ini` is created in
-   `C:\ProgramData\LPS-Basic` (one file for all users of the PC, with its own settings page password); the Windows
+   `C:\ProgramData\LPS-Basic` (one file for all users of the PC); the Windows
    Firewall rule "Live Photo Show Basic" is added; the Start menu gets **Live Photo Show Basic**, **Live Photo Show
    Basic settings file** (opens `lps-basic.ini` in Notepad) and **Live Photo Show Basic user guide**.
 5. To update, run the installer of the new version: the settings file is kept (and updated to the new version at the
@@ -216,8 +216,9 @@ already have a DHCP server.
 
 The settings can also be changed from a phone, tablet or another computer on the same network: scan the QR code of
 the start screen, or open the address shown there (for example `http://192.168.1.20`). The browser asks for a user
-name and a password: any user name, and the password shown on the start screen (`[Web] password`, created at the
-first start; change it there if you like). On the PC itself, open `http://localhost` (or with the port shown on the
+name and a password: any user name, and the password shown on the start screen (`[Web] password`). Every Live Photo
+Show device starts with **`livephotoshow`**: change it in the form ("This settings page" > Page password, 4 to 64
+characters of any kind), because everyone can know it; until then the start screen and the form remind you. On the PC itself, open `http://localhost` (or with the port shown on the
 start screen). The page is a **form**, the same as on the Raspberry Pi:
 
 - Every setting has a short explanation and the right field: a switch, a choice of buttons or a list, check boxes, a
@@ -268,8 +269,8 @@ start screen). The page is a **form**, the same as on the Raspberry Pi:
   imported file has another `[Web] password`, the browser asks for that one after saving.
 - **Devices** lists the Live Photo Show programs found on the same network in a second or two: other Raspberry Pis,
   Windows PCs and phones with Live Photo Show Basic or Send, each with its name, version and a link to its settings
-  page (each page asks for its own password). A device is listed while its settings page is on the network (in the
-  Android apps: after a page password is set). It uses UDP port 48080 on the local network only.
+  page (each page asks for its own password). A device is listed while its settings page is on the network (on
+  from the start). It uses UDP port 48080 on the local network only.
 - The line under the title shows the **free space** where the photos are stored. Below "Low space warning below"
   (in GB on the page; `[Web] low_space_warning_mb` in the file, default 2048 MB = 2 GB, about 100 - 200 photos; 0 = off) it turns red and a warning appears over the page, with a
   shortcut to Delete photos. The warning is shown only on this page, never on the display that the guests see.
@@ -282,7 +283,7 @@ networks, the QR code holds the first address shown: if the phone cannot open it
 
 **Updating from an older version:** at its first start the new version adds the new settings and comments to your
 `lps-basic.ini` and keeps all your values (the old file is kept as `lps-basic.ini.previous`; the start screen says
-so). A file from before the settings page also gets its own `[Web] password`.
+so). A file from before the settings page gets the page password `livephotoshow`; a password you chose is kept.
 
 ## Settings errors
 

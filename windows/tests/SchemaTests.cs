@@ -192,7 +192,7 @@ namespace LpsBasic.Tests
             Check(hint("Source", "poll_interval_seconds") == "Write a number from 0.5 to 60 seconds.", "hint number: " + hint("Source", "poll_interval_seconds"));
             Check(hint("Validation", "stability_ms") == "Write a whole number from 0 to 10000 ms.", "hint int");
             Check(hint("Display", "fullscreen") == "Write true or false.", "hint bool");
-            Check(hint("Web", "password") == "Write a password of 8 to 63 characters. Empty = this page is off.", "hint password: " + hint("Web", "password"));
+            Check(hint("Web", "password") == "Write a password of 4 to 64 characters. Empty = livephotoshow.", "hint password: " + hint("Web", "password"));
             Check(hint("Display", "device_name").Contains("Empty = the name of this PC."), "hint with the Windows text");
             Check(hint("Transition", "random_set") == "Write at least 1 of: CUT, FADE, SLIDE_LEFT, SLIDE_RIGHT, SLIDE_UP, SLIDE_DOWN, separated by commas.", "hint multichoice");
 

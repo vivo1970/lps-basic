@@ -177,7 +177,7 @@ namespace LpsBasic
             try
             {
                 string old = File.ReadAllText(path, System.Text.Encoding.UTF8);
-                string text = UpgradedText(old, WebSettings.DefaultText(), WebSettings.NewPassword());
+                string text = UpgradedText(old, WebSettings.DefaultText());
                 if (text == null) return null;
                 WebSettings.Save(path, text);
                 return "The settings file was updated to this version (your values are kept; the old file is " +
@@ -190,18 +190,14 @@ namespace LpsBasic
         }
 
         /// <summary>The upgraded text, or null when the file is already up to date or cannot be read safely
-        /// (lines with errors: the check shows them first). A file from before the settings page gets its own password.</summary>
-        public static string UpgradedText(string old, string template, string newPassword)
+        /// (lines with errors: the check shows them first). A file from before the settings page gets the template's
+        /// page password (livephotoshow).</summary>
+        public static string UpgradedText(string old, string template)
         {
             if (old.Length > 0 && old[0] == '\uFEFF') old = old.Substring(1);
             IniFile ini = IniFile.Parse(old);
             if (ini.HasStructuralProblems) return null;
             string text = Config.Upgrade(old, template);
-            bool hasPassword = false;
-            foreach (string[] e in ini.Entries())
-                if (string.Equals(e[0], "Web", StringComparison.OrdinalIgnoreCase) &&
-                    string.Equals(e[1], "password", StringComparison.OrdinalIgnoreCase)) hasPassword = true;
-            if (!hasPassword) text = Config.SetValue(text, "Web", "password", newPassword);
             if (Normalized(text) == Normalized(old)) return null;
             return text;
         }
@@ -215,8 +211,8 @@ namespace LpsBasic
 
         private static void WriteDefaultConfig(string path)
         {
-            // with its own password, so that the settings page in the browser works from the start
-            string text = Config.SetValue(WebSettings.DefaultText(), "Web", "password", WebSettings.NewPassword());
+            // with the page password livephotoshow, so that the settings page in the browser works from the start
+            string text = WebSettings.DefaultText();
             using (FileStream fs = new FileStream(path, FileMode.CreateNew, FileAccess.Write))
             {
                 byte[] b = new System.Text.UTF8Encoding(false).GetBytes(text);

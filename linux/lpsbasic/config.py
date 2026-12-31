@@ -21,6 +21,9 @@ DEFAULT_AP_ADDRESS = "192.168.50.1"
 # screen is laid out for it and larger; a smaller screen still works, with a notice.
 MIN_SCREEN_SIDE = 720
 DEFAULT_WIFI2_ADDRESS = "192.168.51.1"
+# [Web] password: the same on every Live Photo Show device until the user changes it; an empty value means it too
+DEFAULT_WEB_PASSWORD = "livephotoshow"
+WEB_PASSWORD_MIN, WEB_PASSWORD_MAX = 4, 64
 WIFI2_SECTION = "Second Wi-Fi"
 
 
@@ -102,7 +105,7 @@ class Config:
         self.web_editor = True
         self.web_port = 80
         self.low_space_warning_mb = 2048   # the settings page warns below this free space; 0 = never
-        self.web_password = ""              # empty = the Wi-Fi password of [AccessPoint]
+        self.web_password = DEFAULT_WEB_PASSWORD   # empty in the file = DEFAULT_WEB_PASSWORD
         # [Logging]
         self.log_file = True
         self.log_level = 2                  # 0 error, 1 warn, 2 info
@@ -115,8 +118,12 @@ class Config:
         return bool(self.remote_host)
 
     def web_login_password(self):
-        """Password of the settings page: [Web] password, otherwise the Wi-Fi password."""
-        return self.web_password or self.ap_password
+        """Password of the settings page: [Web] password; empty = DEFAULT_WEB_PASSWORD."""
+        return self.web_password or DEFAULT_WEB_PASSWORD
+
+    def web_default_password(self):
+        """True while the settings page still has the password that every Live Photo Show device starts with."""
+        return self.web_login_password() == DEFAULT_WEB_PASSWORD
 
     def wifi2_pool(self):
         """(first, last) addresses given to cameras on the second Wi-Fi network: .100 - .199."""
@@ -392,9 +399,9 @@ def check(text, platform):
     wp = ini.get("Web", "password")
     if wp is not None:
         c.web_password = wp
-        if wp and not (8 <= len(wp) <= 63 and all(32 <= ord(ch) <= 126 for ch in wp)):
-            ck.add("Web", "password", "must be 8 to 63 characters (letters, digits and symbols, no accented letters).",
-                   code="length")
+        problem = web_password_problem(wp)
+        if problem:
+            ck.add("Web", "password", problem, code="length")
 
     # ---- Logging
     c.log_file = ck.bool("Logging", "log_file", c.log_file)
@@ -611,6 +618,18 @@ def effective_device_name(cfg):
         return cfg.device_name
     import socket
     return socket.gethostname() or "device"
+
+
+def web_password_problem(pw):
+    """Why a [Web] password cannot be used, or "": empty (= the default) or 4 to 64 characters of any kind (letters,
+    accented letters, digits, symbols, spaces), but no control characters."""
+    if not pw:
+        return ""
+    if not WEB_PASSWORD_MIN <= len(pw) <= WEB_PASSWORD_MAX:
+        return "must be %d to %d characters." % (WEB_PASSWORD_MIN, WEB_PASSWORD_MAX)
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in pw):
+        return "must not contain control characters (letters, digits, symbols and spaces are all right)."
+    return ""
 
 
 class _Checker:

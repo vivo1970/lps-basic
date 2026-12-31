@@ -165,9 +165,9 @@ editor = true
 ; TCP port of the page (80 = no number needed in the address). If another program already uses it, the next
 ; free port is used (81, 82, ...) and the start screen shows the address with that port.
 port = 80
-; Password asked by the browser (any user name), 8 - 63 characters. Empty = the Wi-Fi password of [AccessPoint].
-; With ap_wifi = external and no password here the page stays off.
-password =
+; Password asked by the browser (any user name): 4 to 64 characters of any kind. Every Live Photo Show device
+; starts with livephotoshow (empty = livephotoshow too): change it, everyone can know it.
+password = livephotoshow
 ; The settings page shows the free space where the photos are stored, and a warning when it is below this many
 ; megabytes (2048 = 2 GB, about 100 - 200 photos). 0 = no warning.
 low_space_warning_mb = 2048

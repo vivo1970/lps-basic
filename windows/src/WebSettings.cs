@@ -680,17 +680,6 @@ namespace LpsBasic
             return text.Length > 0 && text[0] == '\uFEFF' ? text.Substring(1) : text;
         }
 
-        /// <summary>A password for the page, written into a new settings file: 10 letters and digits, no look-alikes.</summary>
-        public static string NewPassword()
-        {
-            const string chars = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-            byte[] rnd = new byte[10];
-            using (RNGCryptoServiceProvider rng = new RNGCryptoServiceProvider()) rng.GetBytes(rnd);
-            StringBuilder sb = new StringBuilder();
-            foreach (byte b in rnd) sb.Append(chars[b % chars.Length]);
-            return sb.ToString();
-        }
-
         private static byte[] Resource(string name)
         {
             using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream(name))
