@@ -179,7 +179,8 @@ class WebEditorTest(unittest.TestCase):
     def test_logo_in_the_browser_tab(self):
         status, page = self.call("GET", "/")
         self.assertIn('<link rel="icon" href="/favicon.ico"', page)
-        self.assertIn('<header><img id="logo"', page)                            # logo before name and version
+        self.assertRegex(page, r'<header><button id="home" class="hidden"[^>]*>.*?</button><img id="logo"')   # Home (Android apps only), then the logo
+        self.assertLess(page.index('<img id="logo"'), page.index('<h1 id="title"'))          # logo before name and version
         self.assertEqual(self.call("GET", "/api/info")[1]["logo"], "/logo.png")
         self.assertIn('<link rel="apple-touch-icon" href="/icon-180.png">', page)
         for path, ctype, magic in (("/favicon.ico", "image/x-icon", b"\x00\x00\x01\x00"),

@@ -53,6 +53,8 @@ All notable changes to Live Photo Show Basic are documented in this file.
   in a browser the button is **Save to this device**. Import: **Choose a file on this device**, and a **Delete**
   button next to each copy saved on the device (after a confirmation). In the Android app the questions of the page
   are the app's own dialogs, without the page address above them.
+- **Android: a Home button** (a house) at the top left of the settings page closes it and goes back to the main
+  screen of the app, after asking when there are changes not saved.
 
 ## [0.3.4] - 2026-12-31
 
