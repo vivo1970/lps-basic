@@ -157,6 +157,44 @@ def local_addresses(ip_output=None):
     return result
 
 
+def is_local(address):
+    """True when [address] belongs to this device: only an own address can be bound (works without "ip", for
+    example in a service without netlink)."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.bind((address, 0))
+        return True
+    except OSError:
+        return False
+    finally:
+        s.close()
+
+
+def primary_address():
+    """The address this device uses towards other networks (its main network), or None without such a route. A UDP
+    socket that is only connected sends nothing."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("8.8.8.8", 53))
+        return s.getsockname()[0]
+    except OSError:
+        return None
+    finally:
+        s.close()
+
+
+def one_self(devices, primary=None):
+    """This device answers once on each of its networks (Wi-Fi, Ethernet, virtual adapters, 127.0.0.1): only one of
+    those stays in the list - the address of its main network, else one that is not 127.x or 169.254.x, else the
+    first."""
+    mine = [d for d in devices if d["self"]]
+    if len(mine) < 2:
+        return list(devices)
+    keep = next((d for d in mine if d["address"] == primary), None) or \
+        next((d for d in mine if not d["address"].startswith(("127.", "169.254."))), None) or mine[0]
+    return [d for d in devices if not d["self"] or d is keep]
+
+
 def discover(targets=None, wait=WAIT_S, own_port=None, port=PORT):
     """The programs that answer within [wait] seconds: a list of devices (address, port, url, product, name, version,
     platform, device_name, self), this device first, then by name."""
@@ -195,8 +233,9 @@ def discover(targets=None, wait=WAIT_S, own_port=None, port=PORT):
                 break
             d = parse_reply(data, addr[0])
             if d and is_private(addr[0]):
-                d["self"] = bool(own_port) and d["port"] == own_port and addr[0] in mine
+                d["self"] = bool(own_port) and d["port"] == own_port and (addr[0] in mine or is_local(addr[0]))
                 found.setdefault((addr[0], d["port"]), d)
     finally:
         s.close()
-    return sorted(found.values(), key=lambda d: (not d["self"], d["device_name"].lower(), d["address"]))
+    devices = one_self(list(found.values()), primary_address() if own_port else None)
+    return sorted(devices, key=lambda d: (not d["self"], d["device_name"].lower(), d["address"]))

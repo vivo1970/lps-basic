@@ -872,6 +872,10 @@ private fun apiChecks(full: String) {
         val (cl, list) = call("GET", "/api/exports")
         check(cl == 200 && (list["files"] as List<*>).map { (it as Map<*, *>)["name"] } == listOf(name), "copies listed")
         check(call("GET", "/api/exports/$name").second["text"] == file && call("GET", "/api/exports/..%2Fx.ini").first == 404, "copy read, unsafe name refused")
+        check(listOf("lps-basic.ini", "lps-basic-x/../../y.ini", "../lps-basic-a.ini").all { call("POST", "/api/delete-export", mapOf("name" to it)).first == 404 } &&
+            call("POST", "/api/delete-export", mapOf("name" to 5)).first == 400, "delete: only copies of the folder")
+        check(call("POST", "/api/delete-export", mapOf("name" to name)).first == 200 && (call("GET", "/api/exports").second["files"] as List<*>).isEmpty() &&
+            call("POST", "/api/delete-export", mapOf("name" to name)).first == 404, "copy deleted")
         val dl = api.handle("GET", "/api/download", "")
         check(dl.code == 200 && dl.headers["Content-Disposition"]?.contains("lps-basic-Hall-") == true && String(dl.body, Charsets.UTF_8) == file, "download")
         check(call("POST", "/api/restart").first == 200 && restarts == 1, "restart")
@@ -1075,6 +1079,14 @@ private fun batteryChecks() {
 }
 
 private fun discoveryChecks() {
+    // this device answers once on each of its networks: one line only
+    fun dev(a: String, me: Boolean) = mapOf<String, Any?>("address" to a, "self" to me)
+    val many = listOf(dev("127.0.0.1", true), dev("192.168.56.1", true), dev("192.168.43.1", true), dev("192.168.43.20", false))
+    check(Discovery.oneSelf(many, "192.168.43.1").map { it["address"] } == listOf("192.168.43.1", "192.168.43.20"), "this device once: its main network")
+    check(Discovery.oneSelf(many, null).map { it["address"] } == listOf("192.168.56.1", "192.168.43.20"), "this device once: not 127.x without a main network")
+    check(Discovery.oneSelf(listOf(dev("127.0.0.1", true), dev("169.254.3.4", true)), null).map { it["address"] } == listOf("127.0.0.1"), "this device once: else the first")
+    check(Discovery.oneSelf(listOf(dev("192.168.1.5", false), dev("192.168.50.9", false)), null).size == 2, "other devices all stay")
+    Discovery.primaryAddress().let { check(it == null || it.count { c -> c == '.' } == 3, "main network address: $it") }
     val ip = { a: String -> java.net.InetAddress.getByName(a) }
     for (a in listOf("10.1.2.3", "172.16.0.1", "172.31.255.255", "192.168.50.23", "169.254.1.1", "127.0.0.1")) check(Discovery.isPrivate(ip(a)), "private: $a")
     for (a in listOf("8.8.8.8", "172.32.0.1", "172.15.0.1", "100.64.0.1", "192.169.0.1", "::1", "fd00::1")) check(!Discovery.isPrivate(ip(a)), "not private: $a")

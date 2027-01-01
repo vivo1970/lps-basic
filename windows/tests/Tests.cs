@@ -1078,6 +1078,13 @@ namespace LpsBasic.Tests
                 Check(Http(port, "GET", "/api/exports/" + copyName, "secret123", null, false, out text) == 200 && text.Contains("port = 2122"), "copy read for Import");
                 Check(Http(port, "GET", "/api/exports/lps-basic-x%2F..%2F..%2Flps-basic.ini", "secret123", null, false, out text) == 404 &&
                     Http(port, "GET", "/api/exports/lps-basic.ini", "secret123", null, false, out text) == 404, "only copies of the export folder can be read");
+                Check(Http(port, "POST", "/api/delete-export", "secret123", "{\"name\":\"lps-basic.ini\"}", true, out text) == 404 &&
+                    Http(port, "POST", "/api/delete-export", "secret123", "{\"name\":\"lps-basic-x/../../lps-basic.ini\"}", true, out text) == 404 &&
+                    Http(port, "POST", "/api/delete-export", "secret123", "{\"name\":5}", true, out text) == 404 && File.Exists(path), "delete: only copies of the export folder");
+                Check(Http(port, "POST", "/api/delete-export", "secret123", "{\"name\":" + WebSettings.Js(copyName) + "}", false, out text) == 403, "delete needs the header of the page");
+                Check(Http(port, "POST", "/api/delete-export", "secret123", "{\"name\":" + WebSettings.Js(copyName) + "}", true, out text) == 200 &&
+                    Http(port, "GET", "/api/exports", "secret123", null, false, out text) == 200 && !text.Contains(copyName), "copy deleted: " + text);
+                Check(Http(port, "POST", "/api/delete-export", "secret123", "{\"name\":" + WebSettings.Js(copyName) + "}", true, out text) == 404, "deleted copy: gone");
             }
             finally
             {

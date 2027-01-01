@@ -427,7 +427,8 @@ namespace LpsBasic
         private void HandlePost(NetworkStream ns, Request r, string from)
         {
             bool settings = r.Path == "/api/validate" || r.Path == "/api/save" || r.Path == "/api/save-text" || r.Path == "/api/check";
-            bool action = r.Path == "/api/restart" || r.Path == "/api/export" || r.Path == "/api/delete-photos" || r.Path == "/api/copy";
+            bool action = r.Path == "/api/restart" || r.Path == "/api/export" || r.Path == "/api/delete-photos" || r.Path == "/api/copy" ||
+                          r.Path == "/api/delete-export";
             if (!settings && !action) { Json(ns, 404, Obj("error", "not found")); return; }
             if (!PageHeader(ns, r)) return;
             if (settings)
@@ -463,6 +464,20 @@ namespace LpsBasic
                 }
                 Log.Info("Settings page: settings copied to other devices, asked from {0}: {1}", from, string.Join(", ", lines.ToArray()));
                 Json(ns, 200, result);
+                return;
+            }
+            if (r.Path == "/api/delete-export")
+            {
+                Dictionary<string, object> body = Body(ns, r);
+                if (body == null) return;
+                object n;
+                string name = body.TryGetValue("name", out n) ? n as string : null;
+                bool done;
+                try { lock (saveLock) done = DeleteExport(configPath, name); }
+                catch (Exception ex) { Json(ns, 500, Obj("error", "cannot delete the copy: " + ex.Message)); return; }
+                if (!done) { Json(ns, 404, Obj("error", "no such copy")); return; }
+                Log.Info("Settings page: copy of the settings {0} deleted, asked from {1}", name, from);
+                Json(ns, 200, Obj("deleted", name));
                 return;
             }
             if (r.Path == "/api/export")
@@ -708,6 +723,16 @@ namespace LpsBasic
             if (!File.Exists(p)) return null;
             string text = File.ReadAllText(p, Encoding.UTF8);
             return text.Length > 0 && text[0] == '\uFEFF' ? text.Substring(1) : text;
+        }
+
+        /// <summary>Deletes a copy in the export folder: false when there is no such copy (unknown or unsafe name).</summary>
+        public static bool DeleteExport(string configPath, string name)
+        {
+            if (name == null || !ExportName.IsMatch(name) || name.Contains("..")) return false;
+            string p = Path.Combine(ExportFolder(configPath), name);
+            if (!File.Exists(p)) return false;
+            File.Delete(p);
+            return true;
         }
 
         private static byte[] Resource(string name)

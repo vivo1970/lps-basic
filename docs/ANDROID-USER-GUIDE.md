@@ -178,9 +178,11 @@ ftp_server = external
      The same file is in `Android/data/com.andreavivoda.lps.basic/files/` and can be edited from a PC over USB.
      If the file was changed from the PC and has errors, Live Photo Show Basic shows no photos, lists the errors and
      opens the settings page directly.
-   - **Export** saves a copy of the settings in a file you choose (`LPS-Basic_Settings_YYYYMMDD_HHMMSS.ini`);
-     **Import** opens such a file and shows its settings in the form, with any errors on their fields: nothing is
-     saved until Save. **Defaults** puts back the default values, keeping the device name, the hotspot QR code
+   - **Export**: **Send to another device** hands the settings file (`LPS-Basic_Settings_YYYYMMDD_HHMMSS.ini`) to
+     the app you choose in the Android share menu (e-mail, Google Drive, another cloud, Bluetooth...); **Save a copy
+     on** the phone keeps it in the app (the newest 20 copies are kept). **Import** opens a file (**Choose a file on
+     this device**) or one of those copies, and shows its settings in the form, with any errors on their fields:
+     nothing is saved until Save. **Delete** next to a copy removes it. **Defaults** puts back the default values, keeping the device name, the hotspot QR code
      and the page password.
    - **Devices** lists the Live Photo Show programs found on the same network in a second or two: other Raspberry
      Pis, Windows PCs and phones with Live Photo Show Basic or Send, each with its name, version and a link to its

@@ -43,5 +43,11 @@
             android:exported="false"
             android:theme="@android:style/Theme.Material.Light"
             android:windowSoftInputMode="adjustResize" />
+        <!-- Export > "Send to another device": the settings file for the app chosen in the share sheet (ShareProvider) -->
+        <provider
+            android:name=".ShareProvider"
+            android:authorities="${applicationId}.share"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>

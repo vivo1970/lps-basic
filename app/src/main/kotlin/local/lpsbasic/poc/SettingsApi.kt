@@ -126,6 +126,11 @@ class SettingsApi(schemaJson: String, private val host: Host) {
                 (r["results"] as List<*>).joinToString(", ") { (it as Map<*, *>).let { m -> "${m["url"]} ${m["status"]}" } })
             ok(r)
         }
+        "/api/delete-export" -> {
+            val name = obj(body)["name"] as? String ?: throw BadRequest("bad request")
+            if (!synchronized(lock) { deleteExport(name) }) json(404, mapOf("error" to "no such copy"))
+            else { host.log("Settings page: copy of the settings $name deleted"); ok(mapOf("deleted" to name)) }
+        }
         "/api/delete-photos" -> {
             host.log("Settings page: delete photos asked")
             host.photos("delete").let { json(if (it.containsKey("error")) 500 else 200, it) }
@@ -226,6 +231,12 @@ class SettingsApi(schemaJson: String, private val host: Host) {
         File(folder, name).writeText(text)
         for (old in exports().drop(MAX_EXPORTS)) old.delete()
         return name
+    }
+
+    private fun deleteExport(name: String): Boolean {
+        if (!EXPORT_NAME.matches(name) || name.contains("..")) return false
+        val f = File(host.exportFolder(), name)
+        return f.isFile && f.delete()
     }
 
     private fun readExport(name: String): String? {

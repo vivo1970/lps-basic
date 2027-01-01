@@ -262,7 +262,7 @@ namespace LpsBasic
                     if (!found.ContainsKey(key)) found[key] = d;
                 }
             }
-            List<Dictionary<string, object>> list = new List<Dictionary<string, object>>(found.Values);
+            List<Dictionary<string, object>> list = OneSelf(new List<Dictionary<string, object>>(found.Values), ownPort > 0 ? PrimaryAddress() : null);
             list.Sort(delegate (Dictionary<string, object> a, Dictionary<string, object> b)
             {
                 int c = ((bool)b["self"]).CompareTo((bool)a["self"]);
@@ -271,6 +271,34 @@ namespace LpsBasic
                 return c;
             });
             return list;
+        }
+
+        /// <summary>The address this computer uses towards other networks (its main network), or null without such a
+        /// route. A UDP socket that is only connected sends nothing.</summary>
+        public static string PrimaryAddress()
+        {
+            try
+            {
+                using (Socket s = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp))
+                {
+                    s.Connect(new IPEndPoint(IPAddress.Parse("8.8.8.8"), 53));
+                    return ((IPEndPoint)s.LocalEndPoint).Address.ToString();
+                }
+            }
+            catch (Exception) { return null; }
+        }
+
+        /// <summary>This computer answers once on each of its networks (Ethernet, Wi-Fi, virtual adapters, 127.0.0.1):
+        /// only one of those stays in the list - the address of its main network, else one that is not 127.x or
+        /// 169.254.x, else the first.</summary>
+        public static List<Dictionary<string, object>> OneSelf(List<Dictionary<string, object>> devices, string primary)
+        {
+            List<Dictionary<string, object>> mine = devices.FindAll(delegate (Dictionary<string, object> d) { return (bool)d["self"]; });
+            if (mine.Count < 2) return devices;
+            Dictionary<string, object> keep = mine.Find(delegate (Dictionary<string, object> d) { return (string)d["address"] == primary; }) ??
+                mine.Find(delegate (Dictionary<string, object> d) { string a = (string)d["address"]; return !a.StartsWith("127.") && !a.StartsWith("169.254."); }) ??
+                mine[0];
+            return devices.FindAll(delegate (Dictionary<string, object> d) { return !(bool)d["self"] || d == keep; });
         }
 
         private static void SendAll(Socket s, IList<IPEndPoint> targets)

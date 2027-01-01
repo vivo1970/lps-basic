@@ -178,15 +178,17 @@ to change it:
     (JPEG, HEIC, RAW such as NEF, and the types in `extensions`), also in sub-folders; other files are kept. With
     `ftp_server = external` and a folder of another FTP program, nothing is deleted. Deleted photos cannot be
     recovered; the photo on the display stays until the next one arrives.
-  - **Export** saves the saved settings to a text file: **Save to this phone or computer** suggests the name
+  - **Export** saves the saved settings to a text file: **Save to this device** (the phone or computer of the
+    browser) suggests the name
     `LPS-Basic_Settings_20261230_153000.ini` (date and time) and, where the browser allows it (Chrome or Edge on a
     computer), asks where to save it; otherwise the file goes to the browser's downloads. **Save a copy on** the
     device puts it in the folder `lps-basic-exports` next to `lps-basic.ini` (the newest 20 copies are kept). The
     file holds the passwords of the settings: keep it safe.
-  - **Import** reads a settings file: one chosen on this phone or computer, or one of the copies saved on the
+  - **Import** reads a settings file: one chosen on this device (**Choose a file on this device**), or one of the copies saved on the
     device. It is checked at once and its settings are shown in the form, with any errors on their fields (a file
     with problems the form cannot show, such as a misspelt name, opens in expert mode). Nothing changes until Save.
-    If the imported file has another page password, the browser asks for that one after saving.
+    If the imported file has another page password, the browser asks for that one after saving. **Delete** next to
+    a copy removes it from the device.
   - **Devices** lists the Live Photo Show programs found on the same network in a second or two: other Raspberry Pis,
     Windows PCs and phones with Live Photo Show Basic or Send, each with its name, version and a link to its settings
     page (each page asks for its own password). A device is listed while its settings page is on the network (on

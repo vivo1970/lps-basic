@@ -34,6 +34,11 @@ All notable changes to Live Photo Show Basic are documented in this file.
 
 - A test of the settings page port failed at random when the system gave a port just below 50000: the FTP passive
   ports 50000 - 50100 left no free candidate. The test now keeps them apart.
+- **Devices** listed this device once for each of its networks (a Windows PC with virtual network adapters five
+  times): now once, with the address of its main network (every edition, and Live Photo Show Send).
+- Raspberry Pi: the settings page service could not read the addresses of the Pi ("ip addr" needs netlink), so the
+  Devices list did not mark the Pi as this device and searched only through one network (phones on the Wi-Fi of
+  the Pi were missed). `setup-pi.sh` now allows it, and the Pi recognises its own addresses also without it.
 
 ### Changed
 
@@ -43,6 +48,11 @@ All notable changes to Live Photo Show Basic are documented in this file.
   spaces). An empty `[Web] password` means `livephotoshow`: on Android and Windows the page is then on the network,
   on the Raspberry Pi it no longer uses the Wi-Fi password. Windows no longer makes a random password at the first
   start. A password you chose is kept.
+- **Export and Import** (every edition): in the Android app, **Send to another device** opens the Android share
+  menu (e-mail, Google Drive, another cloud, Bluetooth...) instead of saving in another folder of the same phone;
+  in a browser the button is **Save to this device**. Import: **Choose a file on this device**, and a **Delete**
+  button next to each copy saved on the device (after a confirmation). In the Android app the questions of the page
+  are the app's own dialogs, without the page address above them.
 
 ## [0.3.4] - 2026-12-31
 

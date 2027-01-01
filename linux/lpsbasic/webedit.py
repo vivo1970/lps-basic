@@ -169,6 +169,17 @@ def read_export(path, name):
         return None
 
 
+def delete_export(path, name):
+    """Deletes a copy: True, False when there is no such copy (unknown or unsafe name); OSError when it cannot."""
+    if not name or not _EXPORT_NAME.match(name) or ".." in name:
+        return False
+    p = os.path.join(export_folder(path), name)
+    if not os.path.isfile(p):
+        return False
+    os.remove(p)
+    return True
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "LPS-Basic"
     protocol_version = "HTTP/1.1"
@@ -420,6 +431,23 @@ class Handler(BaseHTTPRequestHandler):
             log.info("Settings copied from %s: %s", self.address_string(),
                      ", ".join("%s %s" % (r["url"], r["status"]) for r in result["results"]))
             self._json(200, result)
+            return
+        if self.path == "/api/delete-export":
+            body = self._read_body()
+            if body is None:
+                return
+            name = body.get("name")
+            try:
+                with self.server.lock:
+                    done = isinstance(name, str) and delete_export(self.server.config_path, name)
+            except OSError as ex:
+                self._json(500, {"error": "cannot delete the copy: %s" % (ex.strerror or ex)})
+                return
+            if not done:
+                self._json(404, {"error": "no such copy"})
+                return
+            log.info("Copy of the settings %s deleted, asked from %s", name, self.address_string())
+            self._json(200, {"deleted": name})
             return
         if self.path == "/api/export":
             if not self._page_header():

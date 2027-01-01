@@ -153,6 +153,14 @@ class WebEditorTest(unittest.TestCase):
         self.assertEqual((status, got["text"]), (200, self.file()))
         self.assertEqual(self.call("GET", "/api/exports/lps-basic-x%2F..%2F..%2Flps-basic.ini")[0], 404)
         self.assertEqual(self.call("GET", "/api/exports/lps-basic.ini")[0], 404)
+        # delete a copy (Import > Delete)
+        self.assertEqual(self.call("POST", "/api/delete-export", {"name": e["name"]}, header=False)[0], 403)
+        for bad in ("lps-basic.ini", "lps-basic-x/../../lps-basic.ini", "../lps-basic-a.ini", 5, None):
+            self.assertEqual(self.call("POST", "/api/delete-export", {"name": bad})[0], 404, bad)
+        self.assertTrue(os.path.isfile(self.path))
+        self.assertEqual(self.call("POST", "/api/delete-export", {"name": e["name"]}), (200, {"deleted": e["name"]}))
+        self.assertEqual(self.call("GET", "/api/exports")[1]["files"], [])
+        self.assertEqual(self.call("POST", "/api/delete-export", {"name": e["name"]})[0], 404)
 
     def test_export_names_and_limit(self):
         import datetime

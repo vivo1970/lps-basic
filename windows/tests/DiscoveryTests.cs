@@ -57,6 +57,17 @@ namespace LpsBasic.Tests
 
             Check(Discovery.BroadcastAddresses().Contains(IPAddress.Broadcast), "broadcast addresses include 255.255.255.255");
 
+            // this computer answers once on each of its networks: one line only
+            Func<string, bool, Dictionary<string, object>> dev = delegate (string ad, bool me) { Dictionary<string, object> x = new Dictionary<string, object>(); x["address"] = ad; x["self"] = me; return x; };
+            List<Dictionary<string, object>> many = new List<Dictionary<string, object>> { dev("127.0.0.1", true), dev("192.168.56.1", true), dev("192.168.1.204", true), dev("192.168.1.206", false) };
+            Func<List<Dictionary<string, object>>, string> addrs = delegate (List<Dictionary<string, object>> l) { return string.Join(",", l.ConvertAll(delegate (Dictionary<string, object> x) { return (string)x["address"]; }).ToArray()); };
+            Check(addrs(Discovery.OneSelf(many, "192.168.1.204")) == "192.168.1.204,192.168.1.206", "this computer once: its main network");
+            Check(addrs(Discovery.OneSelf(many, null)) == "192.168.56.1,192.168.1.206", "this computer once: not 127.x without a main network");
+            Check(addrs(Discovery.OneSelf(new List<Dictionary<string, object>> { dev("127.0.0.1", true), dev("169.254.3.4", true) }, null)) == "127.0.0.1", "this computer once: else the first");
+            Check(addrs(Discovery.OneSelf(new List<Dictionary<string, object>> { dev("192.168.1.5", false), dev("192.168.50.9", false) }, null)) == "192.168.1.5,192.168.50.9", "other devices all stay");
+            string primary = Discovery.PrimaryAddress();
+            Check(primary == null || IPAddress.Parse(primary) != null, "main network address: " + primary);
+
             // real sockets on this computer
             Discovery a = new Discovery(delegate { return Fields("Stage left", 8080); });
             Dictionary<string, object> fb = Fields("Another", 8081);

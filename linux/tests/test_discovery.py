@@ -57,6 +57,20 @@ class ProtocolTest(unittest.TestCase):
         self.assertIsNotNone(r.answer(D.REQUEST, "192.168.1.10", now=1.5))
         self.assertIsNone(D.Responder(lambda: None).answer(D.REQUEST, "192.168.1.10"))
 
+    def test_one_self(self):
+        def dev(address, me, name="HP"):
+            return {"address": address, "self": me, "device_name": name}
+        many = [dev("127.0.0.1", True), dev("192.168.56.1", True), dev("192.168.1.204", True), dev("192.168.1.206", False, "lps")]
+        self.assertEqual([d["address"] for d in D.one_self(many, "192.168.1.204")], ["192.168.1.204", "192.168.1.206"])
+        self.assertEqual([d["address"] for d in D.one_self(many, None)], ["192.168.56.1", "192.168.1.206"])
+        self.assertEqual([d["address"] for d in D.one_self([dev("127.0.0.1", True), dev("169.254.3.4", True)], None)], ["127.0.0.1"])
+        two = [dev("192.168.1.5", False, "lps"), dev("192.168.50.9", False, "lps")]      # two devices with the same name stay
+        self.assertEqual(D.one_self(two, None), two)
+        self.assertTrue(D.is_local("127.0.0.1"))
+        self.assertFalse(D.is_local("192.0.2.77"))
+        p = D.primary_address()
+        self.assertTrue(p is None or D.is_private(p) or p.count(".") == 3)
+
     def test_addresses(self):
         self.assertEqual(D.broadcast_addresses(IP_OUTPUT), ["192.168.1.255", "192.168.50.255", "255.255.255.255"])
         self.assertEqual(D.broadcast_addresses(""), ["255.255.255.255"])
