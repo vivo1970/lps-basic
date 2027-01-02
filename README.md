@@ -12,8 +12,7 @@
 <img src="assets/LPS%20logo%20quadro%20256.png" width="96" alt="Live Photo Show Basic logo">
 
 Live Photo Show (LPS) Basic is a free, open-source application for photographers and events. While you shoot, the camera uploads
-each photo by FTP; Live Photo Show Basic picks the newest **completely received** photo and shows it on a monitor, projector,
-PC or phone screen:
+each photo by FTP; Live Photo Show Basic picks the newest **completely received** photo and shows it on a monitor, projector, PC, tablet or phone screen:
 
 - never a half-received or corrupt photo (stability check plus JPEG/HEIC structure validation);
 - always the newest photo: after a burst it jumps to the last one, no backlog;
