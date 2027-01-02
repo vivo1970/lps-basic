@@ -136,13 +136,53 @@ class _SoftwareBackend:
         pass
 
 
+SCREEN_RETRY_S = 3          # without a screen: try again this often
+SCREEN_LOG_EVERY_S = 300    # and say so in the log this often
+
+
+def _hdmi_status():
+    """"HDMI-A-1 disconnected" (Linux without a desktop), for the log; "" when unknown."""
+    import glob
+    found = []
+    for path in sorted(glob.glob("/sys/class/drm/card*-HDMI-*/status")):
+        try:
+            with open(path) as f:
+                found.append("%s %s" % (os.path.basename(os.path.dirname(path)).split("-", 1)[1], f.read().strip()))
+        except OSError:
+            pass
+    return ", ".join(found)
+
+
+def init_video(sleep=time.sleep):
+    """pygame.display.init(). Without a screen (Raspberry Pi: nothing on HDMI, or a screen in standby that no longer
+    answers) the player waits for one instead of failing, and starts by itself when the screen is back."""
+    waited = 0
+    while True:
+        try:
+            pygame.display.init()
+            if waited:
+                log.info("Screen found after %d s: starting.", waited)
+            return waited
+        except pygame.error as ex:
+            if waited % SCREEN_LOG_EVERY_S == 0:
+                hdmi = _hdmi_status()
+                log.warning("No screen (%s%s): waiting for one; the player starts when the screen is back.",
+                            ex, "; " + hdmi if hdmi else "")
+            try:
+                pygame.display.quit()
+            except pygame.error:
+                pass
+            sleep(SCREEN_RETRY_S)
+            waited += SCREEN_RETRY_S
+
+
 class Display:
     def __init__(self, cfg, title, warnings):
         self.cfg = cfg
         self.warnings = warnings
         if not cfg.keep_awake:
             os.environ["SDL_VIDEO_ALLOW_SCREENSAVER"] = "1"
-        pygame.display.init()
+        init_video()
         pygame.font.init()
         if pygame.display.get_driver().lower() == "kmsdrm":
             # Without a desktop SDL would pick its desktop OpenGL renderer, which the Raspberry Pi does not have:

@@ -341,7 +341,7 @@ the channel.
 | `FTP login refused for user ...` | User or password in the camera differ from `[FTP server]`. |
 | A photo does not appear | Only JPEG is shown. Photos larger than `max_megapixels` are refused. |
 | The browser page does not open | Check that the phone is on `LPS-Basic` (some phones leave a Wi-Fi without internet: allow it to stay). Type `http://`, not `https://`. The page is off when `[Web] editor = false`. Use the address of the start screen: if port 80 is busy it has a port number, for example `http://192.168.50.1:81`. |
-| Black screen, no text | Check the HDMI cable and the screen's input. The program log tells more: `journalctl -u lps-basic -u lps-basic-network -b` |
+| Black screen, no text | Check the HDMI cable and the screen's input. Without a screen the program waits and starts by itself when the screen answers again (log: "No screen ... waiting for one"). The program log tells more: `journalctl -u lps-basic -u lps-basic-network -b` |
 | The Pi restarted by itself | See [The system log](#the-system-log) below: it tells what happened before the restart. |
 
 ### The system log

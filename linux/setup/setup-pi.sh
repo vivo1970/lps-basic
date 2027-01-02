@@ -280,6 +280,23 @@ systemctl restart systemd-journald 2>/dev/null && journalctl --flush 2>/dev/null
 if [ -f "$BOOT/cmdline.txt" ] && ! grep -q consoleblank "$BOOT/cmdline.txt"; then
     sed -i '1 s/$/ consoleblank=0/' "$BOOT/cmdline.txt"
 fi
+# HDMI: for Linux the screen is always there. A screen in standby or on another input may stop answering on HDMI,
+# and a restart of the player (after Save) would then find no screen at all. Forced on in the mode the screen uses
+# now, at most 1920x1080 (the most a Raspberry Pi 3 shows at 60 Hz); left as it is when no screen answers now.
+if [ -f "$BOOT/cmdline.txt" ] && ! grep -q "video=HDMI-" "$BOOT/cmdline.txt"; then
+    FORCED=""
+    for c in /sys/class/drm/card[0-9]-HDMI-A-[0-9]; do
+        [ "$(cat "$c/status" 2>/dev/null)" = connected ] || continue
+        mode=$(awk -Fx '$2 !~ /i/ && $1+0 <= 1920 && $2+0 <= 1080 { print; exit }' "$c/modes" 2>/dev/null)
+        if [ -n "$mode" ]; then FORCED="$FORCED video=${c##*/card[0-9]-}:${mode}@60D"; fi
+    done
+    if [ -n "$FORCED" ]; then
+        sed -i "1 s/\$/$FORCED/" "$BOOT/cmdline.txt"
+        NEED_REBOOT=1
+    else
+        warn "no screen answers on HDMI now: turn it on and run this setup again, so that it stays on for Linux"
+    fi
+fi
 systemctl daemon-reload
 systemctl enable lps-basic-network.service lps-basic.service lps-basic-web.service >/dev/null
 

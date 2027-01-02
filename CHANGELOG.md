@@ -39,6 +39,11 @@ All notable changes to Live Photo Show Basic are documented in this file.
 - Raspberry Pi: the settings page service could not read the addresses of the Pi ("ip addr" needs netlink), so the
   Devices list did not mark the Pi as this device and searched only through one network (phones on the Wi-Fi of
   the Pi were missed). `setup-pi.sh` now allows it, and the Pi recognises its own addresses also without it.
+- **Raspberry Pi: black screen after a restart of the player** when the screen had stopped answering on HDMI (in
+  standby, or on another input): the player failed every few seconds until the screen came back. Now it waits
+  calmly for a screen (one line in the log every 5 minutes) and starts by itself, and `setup-pi.sh` keeps the HDMI
+  screen on for Linux (`video=HDMI-A-1:<mode>@60D` in `cmdline.txt`, the mode the screen uses during the setup, at
+  most 1920x1080; only when a screen answers then; a restart of the Pi is needed).
 
 ### Changed
 
