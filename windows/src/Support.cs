@@ -2,9 +2,21 @@ using System;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Web.Script.Serialization;
 
 namespace LpsBasic
 {
+    /// <summary>The JSON reader and writer of the program (texts up to 16 MB).</summary>
+    public static class JsonText
+    {
+        public static JavaScriptSerializer Make()
+        {
+            JavaScriptSerializer js = new JavaScriptSerializer();
+            js.MaxJsonLength = 16 * 1024 * 1024;
+            return js;
+        }
+    }
+
     /// <summary>Small bounded log file next to the program. Never throws.</summary>
     public static class Log
     {

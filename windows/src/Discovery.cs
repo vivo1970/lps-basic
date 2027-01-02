@@ -99,7 +99,7 @@ namespace LpsBasic
         public static Dictionary<string, object> ParseReply(byte[] data, int length, IPAddress from)
         {
             Dictionary<string, object> o;
-            try { o = SettingsSchema.Json().DeserializeObject(new UTF8Encoding(false, true).GetString(data, 0, length)) as Dictionary<string, object>; }
+            try { o = JsonText.Make().DeserializeObject(new UTF8Encoding(false, true).GetString(data, 0, length)) as Dictionary<string, object>; }
             catch (Exception) { return null; }
             object v;
             if (o == null || !o.TryGetValue("lps_discovery", out v) || !(v is int) || (int)v != 1) return null;
@@ -205,7 +205,7 @@ namespace LpsBasic
             return list;
         }
 
-        private static List<UnicastIPAddressInformation> LocalUnicast()
+        internal static List<UnicastIPAddressInformation> LocalUnicast()
         {
             List<UnicastIPAddressInformation> list = new List<UnicastIPAddressInformation>();
             try

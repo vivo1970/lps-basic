@@ -1,0 +1,9 @@
+#!/bin/sh
+# Live Photo Show Manager for Linux: the Live Photo Show devices on the network, in a page of the browser of this
+# computer (see MANAGER-USER-GUIDE.md).   lps-manager [--no-browser] [--port N]
+HERE="$(cd "$(dirname "$0")" && pwd)"
+if ! command -v python3 >/dev/null 2>&1; then
+    echo "Live Photo Show Manager needs Python 3 (python3): install it, for example: sudo apt install python3" >&2
+    exit 1
+fi
+PYTHONPATH="$HERE" exec python3 -m lpsbasic.manager "$@"

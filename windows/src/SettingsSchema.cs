@@ -27,12 +27,7 @@ namespace LpsBasic
             public ChangeError(string message) : base(message) { }
         }
 
-        public static JavaScriptSerializer Json()
-        {
-            JavaScriptSerializer js = new JavaScriptSerializer();
-            js.MaxJsonLength = 16 * 1024 * 1024;
-            return js;
-        }
+        public static JavaScriptSerializer Json() { return JsonText.Make(); }
 
         public static string Text()
         {
