@@ -9,7 +9,6 @@ with its own FTP server and optional DHCP server.
 | Path | Content |
 |---|---|
 | `src/` | program sources (C# 5) |
-| `manager/` | Live Photo Show Manager (`LPS-Manager.exe`, [guide](../docs/MANAGER-USER-GUIDE.md)): its own sources; it also uses `src/Discovery.cs`, `src/DeviceHttp.cs`, `src/Support.cs` and the page `linux/lpsbasic/manager.html` |
 | `tests/` | automated checks |
 | `lps-basic.default.ini` | settings file written on first start (embedded in the exe) |
 | `setup-network.ps1` | firewall rule; optional fixed adapter address for the built-in DHCP |
@@ -20,7 +19,7 @@ with its own FTP server and optional DHCP server.
 ## Build
 
 ```powershell
-.\build.ps1          # builds dist\LPS-Basic.exe and dist\LPS-Manager.exe (uses the C# compiler included in Windows)
+.\build.ps1          # builds dist\LPS-Basic.exe (uses the C# compiler included in Windows)
 .\build.ps1 -Test    # also runs the automated checks (configuration, JPEG/HEIC validation, EXIF orientation 1-8
                      # on real pixels, watcher with slow/partial/corrupt uploads, FTP uploads in passive and active
                      # mode, connection limit, photos from another FTP server, QR code, settings page in the browser,

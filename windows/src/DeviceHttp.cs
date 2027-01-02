@@ -7,8 +7,8 @@ using System.Text.RegularExpressions;
 
 namespace LpsBasic
 {
-    /// <summary>The requests to the settings page of another device (SettingsCopy.cs; Live Photo Show Manager passes
-    /// the requests of its page with them too): only to private addresses.</summary>
+    /// <summary>The requests to the settings page of another device (SettingsCopy.cs): only to private
+    /// addresses.</summary>
     public static partial class SettingsCopy
     {
         public const int TimeoutMs = 8000;

@@ -22,7 +22,6 @@ runs on a Linux desktop and, for tests, on Windows.
 | `lpsbasic/single.py` | only one copy of the player at a time (flock on `/run/lock/lps-basic.lock`) |
 | `setup/setup-pi.sh` | installation on Raspberry Pi OS Lite, Archer T2U Plus driver, systemd services, system log kept across restarts |
 | `package.sh` | release archive `dist/LPS-Basic-<version>-linux.tar.gz` |
-| `lpsbasic/manager.py`, `manager.html`, `manager/lps-manager`, `package-manager.sh` | Live Photo Show Manager for Linux and its archive `dist/LPS-Manager-<version>-linux.tar.gz` ([guide](../docs/MANAGER-USER-GUIDE.md)); `manager.html` is also the page of `LPS-Manager.exe` |
 | `tests/` | automated tests (`python3 -m unittest discover -s tests -t .`) |
 
 ## Run on a desktop

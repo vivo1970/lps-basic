@@ -48,7 +48,6 @@ namespace LpsBasic.Tests
             Run("Devices list (discovery)", DiscoveryTests);
             Run("Battery of a notebook", BatteryTests);
             Run("Copy the settings to other devices", CopyTests);
-            Run("Live Photo Show Manager", ManagerTests);
             Console.WriteLine();
             Console.WriteLine("{0} checks, {1} failed", checks, failures);
             return failures == 0 ? 0 : 1;

@@ -4,19 +4,10 @@ All notable changes to Live Photo Show Basic are documented in this file.
 
 ## [1.0.0] - 2027-01-02
 
-The first complete version. New: Live Photo Show Manager for Windows and Linux (all devices on the network, their
-state, settings copied between them, also of another kind); Android from version 5.
+The first complete version. New: Android from version 5, and the settings as text when the WebView is too old.
 
 ### Added
 
-- **Live Photo Show Manager** for Windows (`LPS-Manager.exe`) and Linux (`lps-manager`, Python 3), a separate
-  download: it finds the Live Photo Show devices on the network by itself (also a device added by its address) and
-  shows them in a page of the browser of the PC: kind, version, settings problems, photos, free space, battery, a link
-  to each settings page and Restart. **Copy settings** sends the settings you choose from one device to others, also
-  of another kind: each device gets only the settings it also has, checks them, and the ones it refuses stay as they
-  are there (named in the result). One page password for all devices, a device with its own one asks for it; the
-  passwords stay in the page only. The program answers only on the PC and only to the page it opened
-  (`docs/MANAGER-USER-GUIDE.md`).
 - **Android 5 and later** (was 9): tested on a tablet with Android 5.0.2. Before Android 9 the photos are read with
   BitmapFactory, turned by their EXIF orientation and decoded smaller when memory is short; HEIC photos are shown
   from Android 9 only (set the camera to JPEG). Launcher icons for Android 5 to 7.

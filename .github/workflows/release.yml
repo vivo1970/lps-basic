@@ -96,8 +96,6 @@ jobs:
             echo "Windows guide: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/docs/WINDOWS-USER-GUIDE.md"
             echo
             echo "Raspberry Pi guide: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/docs/RASPBERRY-PI-USER-GUIDE.md"
-            echo
-            echo "Live Photo Show Manager (all devices on the network from a Windows or Linux PC): $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/docs/MANAGER-USER-GUIDE.md"
           } >> notes.md
           {
             echo
@@ -109,8 +107,6 @@ jobs:
               echo "- \`LPS-Basic-$V-android.apk\`: Android 5 or later (install from the file; allow installing unknown apps)."
             fi
             echo "- \`LPS-Basic-$V-linux.tar.gz\`: Raspberry Pi (Raspberry Pi OS Lite 64-bit; run setup-pi.sh inside, see RASPBERRY-PI-USER-GUIDE.md)."
-            echo "- \`LPS-Manager-$V-windows.zip\`: Live Photo Show Manager for Windows 10/11 (unzip, open LPS-Manager.exe): finds the Live Photo Show devices on the network, shows their state and copies settings between them."
-            echo "- \`LPS-Manager-$V-linux.tar.gz\`: Live Photo Show Manager for Linux with Python 3 (unpack, run lps-manager)."
             echo "- \`.sha256\` files: checksums."
           } >> notes.md
           prerelease=""
@@ -195,15 +191,7 @@ jobs:
           Copy-Item "windows\dist\$setup" $setup
           $hash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLower()
           [System.IO.File]::WriteAllText("$setup.sha256", "$hash  $setup`n")
-          $mname = "LPS-Manager-$env:V-windows"
-          $mpkg = Join-Path $env:RUNNER_TEMP $mname
-          New-Item -ItemType Directory -Force $mpkg | Out-Null
-          Copy-Item windows\dist\LPS-Manager.exe, windows\dist\MANAGER-USER-GUIDE.md, LICENSE $mpkg
-          $mzip = "$mname.zip"
-          Compress-Archive -Path "$mpkg\*" -DestinationPath $mzip -Force
-          $hash = (Get-FileHash $mzip -Algorithm SHA256).Hash.ToLower()
-          [System.IO.File]::WriteAllText("$mzip.sha256", "$hash  $mzip`n")
-          gh release upload $env:TAG $zip "$zip.sha256" $setup "$setup.sha256" $mzip "$mzip.sha256" --clobber
+          gh release upload $env:TAG $zip "$zip.sha256" $setup "$setup.sha256" --clobber
           if ($LASTEXITCODE -ne 0) { throw 'upload failed' }
 
   linux:
@@ -227,8 +215,6 @@ jobs:
           sudo find linux -name __pycache__ -prune -exec rm -rf {} +
           bash -n linux/setup/setup-pi.sh
           linux/package.sh
-          linux/package-manager.sh
           f="linux/dist/LPS-Basic-$V-linux.tar.gz"
-          m="linux/dist/LPS-Manager-$V-linux.tar.gz"
-          test -f "$f" && test -f "$m"
-          gh release upload "$TAG" "$f" "$f.sha256" "$m" "$m.sha256" --clobber
+          test -f "$f"
+          gh release upload "$TAG" "$f" "$f.sha256" --clobber

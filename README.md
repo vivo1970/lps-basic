@@ -7,7 +7,7 @@
 | Name | **Live Photo Show** |
 | Acronym | **LPS**: used in folder and file names (`LPS-Basic.exe`, `lps-basic.ini`, `Pictures\LPS-Basic`) and where the full name does not fit (the label under the Android icon) |
 | Edition | **Basic** (free, open source) |
-| Release | **1.0.0** (Android, Windows, Raspberry Pi / Linux; Live Photo Show Manager for Windows and Linux) |
+| Release | **1.0.0** (Android, Windows, Raspberry Pi / Linux) |
 
 <img src="assets/LPS%20logo%20quadro%20256.png" width="96" alt="Live Photo Show Basic logo">
 
@@ -41,11 +41,6 @@ Settings) that also drift sideways, from the middle apart, against burn-in (Rasp
 
 Ready-made files for Windows, Android and the Raspberry Pi: see [Download](#download).
 
-**Live Photo Show Manager** (Windows and Linux PC): finds all Live Photo Show devices on the network (Basic on every
-platform, and Send), shows their state (settings problems, photos, free space, battery) and copies the settings you
-choose from one device to the others, also to devices of another kind, with one page password for all of them. Guide:
-[docs/MANAGER-USER-GUIDE.md](docs/MANAGER-USER-GUIDE.md).
-
 ## Quick start (Windows)
 
 1. Connect a Wi-Fi Router (using its external DHCP server*) to the PC (better by cable).
@@ -72,8 +67,7 @@ Step-by-step instructions in the [Android guide](docs/ANDROID-USER-GUIDE.md#how-
 
 Ready-made files are on the [Releases](../../releases) page: `LPS-Basic-<version>-windows-setup.exe` (installer),
 `LPS-Basic-<version>-windows.zip` (the same program without installation), `LPS-Basic-<version>-android.apk` and `LPS-Basic-<version>-linux.tar.gz` (Raspberry Pi);
-Live Photo Show Manager as `LPS-Manager-<version>-windows.zip` and `LPS-Manager-<version>-linux.tar.gz`; each with a `.sha256`
-checksum. They are built from this repository by GitHub
+each with a `.sha256` checksum. They are built from this repository by GitHub
 Actions (`.github/workflows/release.yml`).
 
 The Android APK is signed with the release key of Andrea Vivoda; certificate SHA-256 fingerprint:
