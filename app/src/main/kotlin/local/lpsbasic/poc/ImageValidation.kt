@@ -65,6 +65,50 @@ object ImageValidation {
         }
     }
 
+    /** The EXIF orientation (1 to 8) of a JPEG, 1 when it has none: needed before Android 9, where BitmapFactory
+     *  ignores it. Reads the APP1 "Exif" segment before the image data (TIFF header, IFD0, tag 0x0112). */
+    fun jpegOrientation(d: ByteArray, len: Int = d.size): Int {
+        if (len < 4 || u(d, 0) != 0xFF || u(d, 1) != 0xD8) return 1
+        var p = 2
+        while (p + 4 <= len) {
+            if (u(d, p) != 0xFF) return 1
+            val m = u(d, p + 1)
+            if (m == 0xFF) { p++; continue }
+            if (m == 0xDA || m == 0xD9) return 1
+            if (m == 0x01 || m in 0xD0..0xD7) { p += 2; continue }
+            val segLen = (u(d, p + 2) shl 8) or u(d, p + 3)
+            if (segLen < 2) return 1
+            val start = p + 4
+            val end = minOf(len, p + 2 + segLen)
+            if (m == 0xE1 && end - start >= 14 && String(d, start, 6, Charsets.ISO_8859_1) == "Exif\u0000\u0000")
+                return tiffOrientation(d, start + 6, end)
+            p += 2 + segLen
+        }
+        return 1
+    }
+
+    private fun tiffOrientation(d: ByteArray, t: Int, end: Int): Int {
+        val little = when {
+            u(d, t) == 'I'.code && u(d, t + 1) == 'I'.code -> true
+            u(d, t) == 'M'.code && u(d, t + 1) == 'M'.code -> false
+            else -> return 1
+        }
+        fun u16(i: Int): Int = if (i < t || i + 2 > end) -1 else if (little) u(d, i) or (u(d, i + 1) shl 8) else (u(d, i) shl 8) or u(d, i + 1)
+        fun u32(i: Int): Long = if (i < t || i + 4 > end) -1L
+            else if (little) (u16(i).toLong() or (u16(i + 2).toLong() shl 16)) else ((u16(i).toLong() shl 16) or u16(i + 2).toLong())
+        if (u16(t + 2) != 42) return 1
+        val ifd = u32(t + 4)
+        if (ifd < 8 || ifd > end - t) return 1
+        val pos = t + ifd.toInt()
+        val n = u16(pos)
+        for (i in 0 until maxOf(n, 0)) {
+            val e = pos + 2 + 12 * i
+            if (e + 12 > end) return 1
+            if (u16(e) == 0x0112) return if (u16(e + 2) == 3) u16(e + 8).takeIf { it in 1..8 } ?: 1 else 1
+        }
+        return 1
+    }
+
     /** HEIC/HEIF is an ISO box file: the top-level boxes must tile the file exactly, with ftyp, meta and mdat present. */
     fun validateHeic(d: ByteArray, len: Int): ValidationResult {
         val k = ImageKind.HEIC

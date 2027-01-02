@@ -88,7 +88,7 @@ namespace LpsBasic
             {
                 int no = i + 1;
                 string line = lines[i].Trim();
-                if (i == 0 && line.Length > 0 && line[0] == '﻿') line = line.Substring(1).Trim();
+                if (i == 0 && line.Length > 0 && line[0] == '\uFEFF') line = line.Substring(1).Trim();
                 if (line.Length == 0 || line[0] == ';' || line[0] == '#') continue;
                 if (line[0] == '[')
                 {

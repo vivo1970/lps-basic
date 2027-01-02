@@ -64,7 +64,11 @@ object PhotoCleaner {
         return out
     }
 
-    private fun isLink(f: File): Boolean = try { java.nio.file.Files.isSymbolicLink(f.toPath()) } catch (e: Exception) { false }
+    /** A symbolic link, never followed: by the canonical path (java.nio.file exists on Android only from 8.0). */
+    private fun isLink(f: File): Boolean = try {
+        val parent = f.absoluteFile.parentFile?.canonicalFile
+        parent != null && File(parent, f.name).let { it.canonicalPath != it.absolutePath }
+    } catch (e: Exception) { false }
 
     private fun removeEmptySubfolders(dir: File, isRoot: Boolean) {
         for (d in dir.listFiles() ?: return) if (d.isDirectory && !isLink(d)) removeEmptySubfolders(d, false)
@@ -73,7 +77,7 @@ object PhotoCleaner {
 
     /** ftp_server = external: why nothing can be deleted in the phone folder [relativePath] ("DCIM/CameraPort/"), or "".
      *  Never a main folder of the phone (DCIM, Pictures...) or the folder of the phone's camera (DCIM/Camera): the user's
-     *  own photos are there. Android 9 and 10 ([sdk] 28, 29) have no way to ask the user before deleting the photos of another app. */
+     *  own photos are there. Before Android 11 ([sdk] < 30) there is no way to ask the user before deleting the photos of another app. */
     fun mediaRefusal(relativePath: String, sdk: Int): String {
         val folder = relativePath.trim('/')
         return when {
@@ -81,7 +85,7 @@ object PhotoCleaner {
                 "Live Photo Show Basic does not delete photos there. Choose a folder only for the photos, or delete them in the Gallery."
             folder.equals("DCIM/Camera", ignoreCase = true) -> "The photo folder is $folder, the folder of the phone's camera: " +
                 "Live Photo Show Basic does not delete photos there. Delete them in the Gallery."
-            sdk < 30 -> "The photos are in $folder, the folder of the other FTP app: on Android 9 and 10 Live Photo Show Basic cannot delete " +
+            sdk < 30 -> "The photos are in $folder, the folder of the other FTP app: before Android 11 Live Photo Show Basic cannot delete " +
                 "them. Delete them with that app or in the Gallery."
             else -> ""
         }

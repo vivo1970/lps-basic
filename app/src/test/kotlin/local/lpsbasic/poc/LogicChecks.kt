@@ -590,8 +590,8 @@ fun main(args: Array<String>) {
     section("Delete photos in the folder of another FTP app") {
         // ftp_server = external: Android asks before the photos of the other app are deleted; never in a main folder
         check(PhotoCleaner.mediaRefusal("DCIM/CameraPort/", 30) == "", "DCIM/CameraPort on Android 11")
-        check(PhotoCleaner.mediaRefusal("DCIM/CameraPort/", 29).contains("on Android 9 and 10"), "not on Android 10")
-        check(PhotoCleaner.mediaRefusal("DCIM/CameraPort/", 28).contains("on Android 9 and 10"), "not on Android 9")
+        check(PhotoCleaner.mediaRefusal("DCIM/CameraPort/", 29).contains("before Android 11"), "not on Android 10")
+        check(PhotoCleaner.mediaRefusal("DCIM/CameraPort/", 21).contains("before Android 11"), "not on Android 5")
         check(PhotoCleaner.mediaRefusal("DCIM/", 34).contains("a main folder of the phone"), "never in DCIM itself")
         check(PhotoCleaner.mediaRefusal("Pictures/", 34).contains("a main folder"), "never in Pictures itself")
         check(PhotoCleaner.mediaRefusal("/", 34).contains("a main folder"), "never in the main folder")
@@ -701,6 +701,7 @@ fun main(args: Array<String>) {
     section("Settings schema, parser and API") { settingsChecks(args.firstOrNull()) }
     section("Devices list (discovery)") { discoveryChecks() }
     section("Battery warnings") { batteryChecks() }
+    section("Old Android (5 to 8)") { oldAndroidChecks() }
 
     println()
     println("$checks checks, $failures failed")
@@ -1161,4 +1162,67 @@ private fun discoveryChecks() {
         check(Discovery.find(listOf(java.net.InetSocketAddress("127.0.0.1", quiet.localPort)), 300, 0).isEmpty(), "nobody answers: empty list")
     }
     check(Discovery.find(listOf(java.net.InetSocketAddress("127.0.0.1", pa)), 300, 0).isEmpty(), "stopped: no more answers")
+}
+
+/** A JPEG whose APP1 Exif segment has the [orientation] tag (0: no tag), in Intel or Motorola byte order. */
+private fun exifJpeg(orientation: Int, little: Boolean, xmpFirst: Boolean = false): ByteArray {
+    val o = java.io.ByteArrayOutputStream()
+    fun u16(v: Int) { if (little) { o.write(v and 0xFF); o.write(v shr 8) } else { o.write(v shr 8); o.write(v and 0xFF) } }
+    fun u32(v: Int) { if (little) { u16(v and 0xFFFF); u16(v ushr 16) } else { u16(v ushr 16); u16(v and 0xFFFF) } }
+    o.write(if (little) 'I'.code else 'M'.code); o.write(if (little) 'I'.code else 'M'.code); u16(42); u32(8)
+    if (orientation == 0) { u16(1); u16(0x010F); u16(2); u32(4); o.write("LPS\u0000".toByteArray()) }   // Make only
+    else { u16(2); u16(0x010F); u16(2); u32(4); o.write("LPS\u0000".toByteArray()); u16(0x0112); u16(3); u32(1); u16(orientation); u16(0) }
+    u32(0)
+    val tiff = o.toByteArray()
+    val jpeg = java.io.ByteArrayOutputStream()
+    fun segment(marker: Int, payload: ByteArray) {
+        jpeg.write(0xFF); jpeg.write(marker); jpeg.write((payload.size + 2) shr 8); jpeg.write((payload.size + 2) and 0xFF); jpeg.write(payload)
+    }
+    jpeg.write(0xFF); jpeg.write(0xD8)
+    segment(0xE0, "JFIF\u0000\u0001\u0001\u0000\u0000\u0001\u0000\u0001\u0000\u0000".toByteArray(Charsets.ISO_8859_1))
+    if (xmpFirst) segment(0xE1, "http://ns.adobe.com/xap/1.0/\u0000<x/>".toByteArray(Charsets.ISO_8859_1))
+    segment(0xE1, "Exif\u0000\u0000".toByteArray(Charsets.ISO_8859_1) + tiff)
+    segment(0xC0, byteArrayOf(8, 0, 1, 0, 1, 1, 1, 0x11, 0))
+    segment(0xDA, byteArrayOf(1, 1, 0, 0, 63, 0))
+    jpeg.write(0x12); jpeg.write(0xFF); jpeg.write(0xD9)
+    return jpeg.toByteArray()
+}
+
+private fun oldAndroidChecks() {
+    // java.util.Base64 is missing before Android 8: Base64Text, the same results
+    val rnd = java.util.Random(7)
+    var same = true
+    for (n in 0..40) {
+        val bytes = ByteArray(n).also { rnd.nextBytes(it) }
+        val std = java.util.Base64.getEncoder().encodeToString(bytes)
+        if (Base64Text.encode(bytes) != std || !Base64Text.decode(std).contentEquals(bytes)) same = false
+        if (!Base64Text.decode(std.trimEnd('=')).contentEquals(bytes)) same = false
+    }
+    check(same, "Base64Text = java.util.Base64, 0 to 40 bytes, with and without padding")
+    check(Base64Text.encode("lps:livephotoshow".toByteArray()) == "bHBzOmxpdmVwaG90b3Nob3c=", "Basic login encoded")
+    for (bad in listOf("a", "ab!c", "abc===", "ab=c", "a=bc", "abcde"))
+        check(try { Base64Text.decode(bad); false } catch (e: IllegalArgumentException) { true }, "not Base64: $bad")
+    check(SettingsHttp.passwordOk("Basic " + Base64Text.encode("lps:secret-1".toByteArray()), "secret-1") &&
+        !SettingsHttp.passwordOk("Basic !!!", "secret-1"), "page password checked with Base64Text")
+
+    // the settings page needs WebView 86 or later; older ones: the text editor
+    val ua95 = "Mozilla/5.0 (Linux; Android 5.1.1; SM-T280 Build/LMY47V; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/95.0.4638.74 Safari/537.36"
+    val ua44 = "Mozilla/5.0 (Linux; Android 5.1.1; SM-T280 Build/LMY47V; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/44.0.2403.119 Safari/537.36"
+    check(WebViewCheck.chromeMajor(ua95) == 95 && WebViewCheck.refusal(ua95) == "", "WebView 95 (Android 5 updated): the page")
+    check(WebViewCheck.chromeMajor(ua44) == 44 && WebViewCheck.refusal(ua44).contains("86 or later: this device has 44"), "WebView 44 (Android 5 as sold): the text editor")
+    check(WebViewCheck.refusal("Mozilla/5.0 (Linux; Android 5.0.2; VF-1497 Build/LRX22G; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/86.0.4240.75 Safari/537.36") == "", "WebView 86 (Vodafone Tab Prime 6): the page")
+    check(WebViewCheck.refusal("Mozilla/5.0 (Linux; Android 7.0) Chrome/85.0.4183.127 Mobile Safari/537.36").isNotEmpty(), "WebView 85: the text editor")
+    check(WebViewCheck.refusal(null).contains("does not work") && WebViewCheck.refusal("Mozilla/5.0 AppleWebKit/534.30 Version/4.0").contains("not Android System WebView"),
+        "no WebView, or not a Chrome one: the text editor")
+
+    // EXIF orientation, applied by hand before Android 9 (BitmapFactory ignores it)
+    for (o in 1..8) check(ImageValidation.jpegOrientation(exifJpeg(o, true)) == o && ImageValidation.jpegOrientation(exifJpeg(o, false)) == o,
+        "EXIF orientation $o, Intel and Motorola byte order")
+    check(ImageValidation.validate(exifJpeg(6, true)).verdict == Verdict.OK, "the test JPEG is a complete JPEG")
+    check(ImageValidation.jpegOrientation(exifJpeg(6, false, xmpFirst = true)) == 6, "XMP segment before the Exif one")
+    check(ImageValidation.jpegOrientation(exifJpeg(0, true)) == 1, "no orientation tag: 1")
+    check(ImageValidation.jpegOrientation(exifJpeg(9, true)) == 1, "orientation out of range: 1")
+    val cut = exifJpeg(6, true)
+    check((4 until cut.size).all { ImageValidation.jpegOrientation(cut, it) in 1..8 }, "cut anywhere: no crash")
+    check(ImageValidation.jpegOrientation(byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte())) == 1, "not a JPEG: 1")
 }

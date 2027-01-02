@@ -12,7 +12,7 @@ import java.util.Locale
 /**
  * Image files in one MediaStore folder (default DCIM/CameraPort, where Camera Port stores the FTP uploads).
  * Camera Port publishes a file through MediaStore when it is complete, and MediaStore hides files that are
- * still pending; the stability and structure checks of the [Watcher] remain as a safety net. Read-only. Android 9 has no
+ * still pending; the stability and structure checks of the [Watcher] remain as a safety net. Read-only. Before Android 10 there is no
  * RELATIVE_PATH column: there the folder comes from the file path (DATA).
  */
 class MediaStoreSource(private val resolver: ContentResolver, private val cfg: Config) : CandidateSource {
@@ -21,7 +21,7 @@ class MediaStoreSource(private val resolver: ContentResolver, private val cfg: C
     @Suppress("DEPRECATION")
     override fun list(): List<Candidate> {
         val path = cfg.relativePath
-        val legacy = Build.VERSION.SDK_INT < 29                  // Android 9: the file path instead of RELATIVE_PATH
+        val legacy = Build.VERSION.SDK_INT < 29                  // before Android 10: the file path instead of RELATIVE_PATH
         val root = if (legacy) Environment.getExternalStorageDirectory().absolutePath.trimEnd('/') else ""
         val folderColumn = if (legacy) MediaStore.MediaColumns.DATA else MediaStore.MediaColumns.RELATIVE_PATH
         val selection: String

@@ -185,7 +185,7 @@ class MainActivity : Activity() {
             SourceMode.REMOTE_FTP -> { startRemote(); startWatcher() }
             SourceMode.MEDIA_FOLDER ->
                 if (hasPermission()) startWatcher()
-                else requestPermissions(arrayOf(mediaPermission()), REQUEST_MEDIA)
+                else requestPermissions(arrayOf(mediaPermission()), REQUEST_MEDIA)   // from Android 6 (before: hasPermission)
         }
     }
 
@@ -249,7 +249,7 @@ class MainActivity : Activity() {
         }
         if (cfg.keepAwake) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        window.attributes = window.attributes.also {
+        if (Build.VERSION.SDK_INT >= 28) window.attributes = window.attributes.also {   // screens with a notch exist from Android 9
             it.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(cfg.backgroundColor))
@@ -599,7 +599,8 @@ class MainActivity : Activity() {
     private fun mediaPermission() =
         if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE
 
-    private fun hasPermission() = checkSelfPermission(mediaPermission()) == PackageManager.PERMISSION_GRANTED
+    /** Before Android 6 the permissions are given when the app is installed. */
+    private fun hasPermission() = Build.VERSION.SDK_INT < 23 || checkSelfPermission(mediaPermission()) == PackageManager.PERMISSION_GRANTED
 
     private fun receivedFolder(): File = receivedFolder(this)
 
@@ -837,7 +838,8 @@ class MainActivity : Activity() {
         /** [Display] device_name, or the phone's name (Settings > About phone), or its model. */
         fun deviceName(context: Context, cfg: Config): String {
             if (cfg.deviceName.isNotEmpty()) return cfg.deviceName
-            val name = try { android.provider.Settings.Global.getString(context.contentResolver, android.provider.Settings.Global.DEVICE_NAME) } catch (e: Exception) { null }
+            val name = if (Build.VERSION.SDK_INT < 25) null     // the phone's name is a setting from Android 7.1
+                else try { android.provider.Settings.Global.getString(context.contentResolver, android.provider.Settings.Global.DEVICE_NAME) } catch (e: Exception) { null }
             return name?.takeIf { it.isNotBlank() } ?: Build.MODEL ?: "Android"
         }
 

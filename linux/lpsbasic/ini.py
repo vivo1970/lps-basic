@@ -40,7 +40,7 @@ class IniFile:
         for i, raw in enumerate(lines):
             no = i + 1
             line = raw.strip()
-            if i == 0 and line.startswith("﻿"):
+            if i == 0 and line.startswith("\ufeff"):
                 line = line[1:].strip()
             if not line or line[0] in ";#":
                 continue

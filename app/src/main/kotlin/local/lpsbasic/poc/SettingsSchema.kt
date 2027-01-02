@@ -166,7 +166,7 @@ object SettingsSchema {
         var lastSetting = -1
         var sectionLine = -1
         for ((i, raw) in lines.withIndex()) {
-            val line = raw.trim().removePrefix("﻿")
+            val line = raw.trim().removePrefix("\uFEFF")
             if (line.startsWith("[")) {
                 if (inSection) break
                 inSection = line.removePrefix("[").removeSuffix("]").trim().equals(section, ignoreCase = true)

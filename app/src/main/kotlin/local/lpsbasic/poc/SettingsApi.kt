@@ -65,7 +65,7 @@ class SettingsApi(schemaJson: String, private val host: Host) {
 
     private fun ok(v: Any?) = json(200, v)
 
-    private fun current(): String = try { host.read().removePrefix("﻿") } catch (e: Exception) { DEFAULT_INI }
+    private fun current(): String = try { host.read().removePrefix("\uFEFF") } catch (e: Exception) { DEFAULT_INI }
 
     private fun cfgOf(text: String): Config = Config.check(text).let { (c, p) -> if (p.isEmpty()) c else Config() }
 
@@ -158,7 +158,7 @@ class SettingsApi(schemaJson: String, private val host: Host) {
 
     /** Expert mode: /api/check and /api/save-text of the whole file. A revision, when given, must be the file's. */
     private fun text(path: String, text: String, o: Map<*, *>): SettingsHttp.Reply {
-        val t = text.removePrefix("﻿")
+        val t = text.removePrefix("\uFEFF")
         val rep = report(t)
         if (path == "/api/check") return ok(rep + mapOf("values" to SettingsSchema.values(t, schema)))
         synchronized(lock) {
@@ -241,7 +241,7 @@ class SettingsApi(schemaJson: String, private val host: Host) {
 
     private fun readExport(name: String): String? {
         if (!EXPORT_NAME.matches(name) || name.contains("..")) return null
-        return try { File(host.exportFolder(), name).readText().removePrefix("﻿") } catch (e: Exception) { null }
+        return try { File(host.exportFolder(), name).readText().removePrefix("\uFEFF") } catch (e: Exception) { null }
     }
 
     companion object {

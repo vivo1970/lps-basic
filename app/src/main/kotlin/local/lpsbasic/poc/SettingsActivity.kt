@@ -16,14 +16,17 @@ import android.webkit.JsResult
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.window.OnBackInvokedDispatcher
 import android.widget.Toast
 
 /**
  * The settings form (assets/settings-form.html, the same page as on the Raspberry Pi and Windows) in a WebView,
  * served by SettingsServer inside the phone. The same page opens from a computer on the network, with the page
- * password. When the page cannot run, the plain text editor (ConfigActivity) opens instead.
+ * password. When the page cannot run (no settings server, a WebView too old: WebViewCheck), the plain text editor
+ * (ConfigActivity) opens instead.
  */
 class SettingsActivity : Activity() {
     private var web: WebView? = null
@@ -35,19 +38,22 @@ class SettingsActivity : Activity() {
         super.onCreate(savedInstanceState)
         SettingsServer.ensure(this)
         val url = SettingsServer.localUrl()
-        if (url == null) {
-            startActivity(Intent(this, ConfigActivity::class.java))
+        val agent = try { WebSettings.getDefaultUserAgent(this) } catch (e: Throwable) { null }   // no WebView: it throws
+        val why = WebViewCheck.refusal(agent)
+        val w = if (url == null || why.isNotEmpty()) null else try { WebView(this) } catch (e: Throwable) { null }
+        if (w == null || url == null) {
+            if (why.isNotEmpty()) Log.i("LPS", "Settings as text: $why ($agent)")
+            startActivity(Intent(this, ConfigActivity::class.java).putExtra(ConfigActivity.EXTRA_NOTE, why))
             finish()
             return
         }
-        val w = WebView(this)
         w.settings.javaScriptEnabled = true
         w.settings.domStorageEnabled = false
         w.settings.allowFileAccess = false
         w.settings.allowContentAccess = false
         // The passwords of the form are settings of this app, not logins of the user: without this, Android offers to
         // save them in the user's password manager, with the server address as the user name.
-        w.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+        if (Build.VERSION.SDK_INT >= 26) w.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         w.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val u = request.url
@@ -92,6 +98,9 @@ class SettingsActivity : Activity() {
         }
         setContentView(w)
         web = w
+        // Android 13 and later: the back button and gesture (enableOnBackInvokedCallback in the manifest)
+        if (Build.VERSION.SDK_INT >= 33)
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { leave() }
         title = "Live Photo Show Basic settings"
         w.loadUrl(url)                                     // the token changes at each start of the app: never a saved page
     }
@@ -186,10 +195,17 @@ class SettingsActivity : Activity() {
         runOnUiThread { web?.evaluateJavascript("photosDeleted(${Json.write(r)})", null) }
     }
 
+    /** Back before Android 13; from Android 13 the callback registered in onCreate calls leave(). */
     @Deprecated("Deprecated in Java")
+    @SuppressLint("GestureBackNavigation")
     override fun onBackPressed() {
-        val w = web
-        if (w == null) { @Suppress("DEPRECATION") super.onBackPressed(); return }
+        if (web == null) { @Suppress("DEPRECATION") super.onBackPressed(); return }
+        leave()
+    }
+
+    /** Back: leave the settings, asking first when there are changes not saved yet. */
+    private fun leave() {
+        val w = web ?: run { finish(); return }
         // changes not saved yet: ask first (the page knows: the form, or the text in expert mode)
         w.evaluateJavascript("(function(){try{return expert ? document.getElementById('text').value !== savedText : dirty();}catch(e){return false;}})()") { r ->
             if (r != "true") { finish(); return@evaluateJavascript }

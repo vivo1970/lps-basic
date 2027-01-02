@@ -38,7 +38,7 @@ try {
     & $java -cp $compiler org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect -jvm-target 17 `
         -classpath $stdlib -d $out "$main\Config.kt" "$main\ImageValidation.kt" "$main\Watcher.kt" `
         "$main\FolderSource.kt" "$main\FtpServer.kt" "$main\FtpClient.kt" "$main\RemoteSource.kt" "$main\PhotoCleaner.kt" "$main\StartMotion.kt" "$main\QrCode.kt" "$main\StartQr.kt" "$main\StartLayout.kt" "$main\Battery.kt" `
-        "$main\Json.kt" "$main\SettingsSchema.kt" "$main\SettingsApi.kt" "$main\SettingsHttp.kt" "$main\Discovery.kt" "$main\SettingsCopy.kt" $test
+        "$main\Json.kt" "$main\SettingsSchema.kt" "$main\SettingsApi.kt" "$main\SettingsHttp.kt" "$main\Discovery.kt" "$main\SettingsCopy.kt" "$main\WebViewCheck.kt" $test
     if ($LASTEXITCODE -ne 0) { throw 'Host checks compilation failed' }
     & $java -cp "$out;$stdlib" local.lpsbasic.poc.LogicChecksKt "$root\linux\lpsbasic\settings-schema.json"
     if ($LASTEXITCODE -ne 0) { throw 'Host checks failed' }

@@ -3,6 +3,7 @@
 #   app\src\main\res\drawable-nodpi\ic_launcher_fg.png     Android adaptive icon, letters on transparent (432 px)
 #   app\src\main\res\drawable-nodpi\ic_launcher_mono.png   Android 13+ themed icon layer (white letters)
 #   app\src\main\res\values\colors.xml                     Android icon background = logo background colour
+#   app\src\main\res\mipmap-*dpi\ic_launcher*.png         Android 5 to 7 launcher icons (scripts\make-legacy-icons.ps1)
 #   linux\lpsbasic\favicon.ico, linux\lpsbasic\icon-180.png  icon of the Raspberry Pi settings page in the browser
 #   linux\lpsbasic\logo.png, app\src\main\res\drawable-nodpi\lps_logo.png  logo on the start screens (letters on
 #                                                         transparent; Windows embeds the linux copy)
@@ -112,4 +113,5 @@ $logo.Save("$root\linux\lpsbasic\logo.png", [System.Drawing.Imaging.ImageFormat]
 $logo.Save("$res\drawable-nodpi\lps_logo.png", [System.Drawing.Imaging.ImageFormat]::Png)
 $logo.Dispose()
 $src.Dispose(); $letters.Dispose(); $mono.Dispose()
+& (Join-Path $PSScriptRoot 'make-legacy-icons.ps1') -Res $res
 Write-Host "Wrote windows\app.ico, Android icon layers, colors.xml, the icons of the settings page and the start screen logo"

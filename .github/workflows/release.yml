@@ -104,7 +104,7 @@ jobs:
             echo "- \`LPS-Basic-$V-windows-setup.exe\`: Windows 10/11 installer (guided, asks for confirmation; adds the firewall rule)."
             echo "- \`LPS-Basic-$V-windows.zip\`: the same Windows program without installation (unzip, then follow WINDOWS-USER-GUIDE.md inside)."
             if [ "$ANDROID" = "true" ]; then
-              echo "- \`LPS-Basic-$V-android.apk\`: Android 9 or later (install from the file; allow installing unknown apps)."
+              echo "- \`LPS-Basic-$V-android.apk\`: Android 5 or later (install from the file; allow installing unknown apps)."
             fi
             echo "- \`LPS-Basic-$V-linux.tar.gz\`: Raspberry Pi (Raspberry Pi OS Lite 64-bit; run setup-pi.sh inside, see RASPBERRY-PI-USER-GUIDE.md)."
             echo "- \`.sha256\` files: checksums."

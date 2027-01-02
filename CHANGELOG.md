@@ -4,10 +4,22 @@ All notable changes to Live Photo Show Basic are documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **Android 5 and later** (was 9): tested on a tablet with Android 5.0.2. Before Android 9 the photos are read with
+  BitmapFactory, turned by their EXIF orientation and decoded smaller when memory is short; HEIC photos are shown
+  from Android 9 only (set the camera to JPEG). Launcher icons for Android 5 to 7.
+- **Settings as text when the WebView is too old**: the settings page needs Android System WebView 86 or later (on
+  Android 7 to 9: Chrome); with an older one the plain text editor opens, saying so, and the page still opens from a
+  computer on the network.
+
 ### Fixed
 
 - **Copy the settings to other devices**: "Full screen" and "Hide the mouse pointer" are no longer copied, like the
   other screen and window settings (copying from a Pi in a window made the other Pi show the photos in a window).
+- **Settings page**: the chosen option of a group is highlighted also in older browsers and WebViews; the Restart
+  button no longer covers the other buttons on screens 600 to 760 pixels wide (tablets).
+- **Android**: the back button and gesture of Android 13 and later on the settings page.
 - **Raspberry Pi setup**: at the end it gives the page password `livephotoshow` (not the Wi-Fi password); without a
   USB Wi-Fi adapter it says whether the built-in Wi-Fi has 5 GHz (3 Model B+, 4, 5) instead of always "2.4 GHz".
 

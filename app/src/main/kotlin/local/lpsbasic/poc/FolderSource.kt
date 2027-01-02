@@ -71,7 +71,7 @@ object Subfolders {
         return parts.size <= MAX_DEPTH && parts.none { it.startsWith(".") }
     }
 
-    /** Android 9 has no RELATIVE_PATH column: the same value from the file path [data] under the shared storage [root]
+    /** Before Android 10 there is no RELATIVE_PATH column: the same value from the file path [data] under the shared storage [root]
      *  ("/storage/emulated/0/DCIM/CameraPort/a.jpg" -> "DCIM/CameraPort/"), or null when the file is not under it. */
     fun relativePathOf(data: String, root: String): String? {
         val r = root.trimEnd('/') + "/"

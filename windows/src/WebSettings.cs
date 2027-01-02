@@ -266,7 +266,7 @@ namespace LpsBasic
             try
             {
                 string text = File.ReadAllText(configPath, Encoding.UTF8);
-                return text.Length > 0 && text[0] == '﻿' ? text.Substring(1) : text;
+                return text.Length > 0 && text[0] == '\uFEFF' ? text.Substring(1) : text;
             }
             catch (Exception) { return ""; }
         }

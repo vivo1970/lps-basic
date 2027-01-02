@@ -15,7 +15,7 @@ import java.io.IOException
 /**
  * "Delete photos" with ftp_server = external: the photos in a folder of the phone such as DCIM/CameraPort, where Camera
  * Port or another FTP app stores them. The files belong to the other app, so Android asks the user on the phone before
- * deleting them (MediaStore.createDeleteRequest, Android 11 and later; not on Android 9 and 10): only the settings page on the phone
+ * deleting them (MediaStore.createDeleteRequest, Android 11 and later; not before): only the settings page on the phone
  * (SettingsActivity) can delete them. The rules are PhotoCleaner's (mediaRefusal, mediaWanted).
  */
 object MediaPhotos {
@@ -30,7 +30,7 @@ object MediaPhotos {
     fun refusal(context: Context, cfg: Config): String {
         PhotoCleaner.mediaRefusal(cfg.relativePath, Build.VERSION.SDK_INT).let { if (it.isNotEmpty()) return it }
         val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE
-        return if (context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) ""
+        return if (Build.VERSION.SDK_INT < 23 || context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) ""
         else "Live Photo Show Basic cannot see the photos in ${cfg.relativePath.trimEnd('/')} yet: start it and allow the access to the photos."
     }
 

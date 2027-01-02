@@ -10,7 +10,7 @@ android {
 
     defaultConfig {
         applicationId = "com.andreavivoda.lps.basic"
-        minSdk = 28
+        minSdk = 21
         targetSdk = 36
         versionCode = 10
         versionName = "0.3.5"

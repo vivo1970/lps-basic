@@ -25,6 +25,8 @@ class ConfigActivity : Activity() {
     companion object {
         /** Errors found in the file on disk, shown when the editor opens. */
         const val EXTRA_ERRORS = "local.lpsbasic.poc.CONFIG_ERRORS"
+        /** Why the settings page did not open (WebViewCheck), shown when the editor opens. */
+        const val EXTRA_NOTE = "local.lpsbasic.poc.CONFIG_NOTE"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -60,6 +62,11 @@ class ConfigActivity : Activity() {
         if (savedInstanceState == null) {
             intent.getStringArrayListExtra(EXTRA_ERRORS)?.takeIf { it.isNotEmpty() }?.let {
                 showErrors("The settings file has errors", "Photos are not shown until these are corrected:", it)
+            }
+            intent.getStringExtra(EXTRA_NOTE)?.takeIf { it.isNotEmpty() }?.let {
+                message("Settings as text", it + "\n\nTo use the settings page, update Android System WebView (on Android 7 to 9: Chrome) in Google Play. " +
+                    "Until then change the settings here, or open the settings page from a computer on the same network " +
+                    "(its address is on the start screen).")
             }
         }
     }
