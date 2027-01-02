@@ -15,7 +15,7 @@ import java.io.IOException
 /**
  * "Delete photos" with ftp_server = external: the photos in a folder of the phone such as DCIM/CameraPort, where Camera
  * Port or another FTP app stores them. The files belong to the other app, so Android asks the user on the phone before
- * deleting them (MediaStore.createDeleteRequest, Android 11 and later): only the settings page on the phone
+ * deleting them (MediaStore.createDeleteRequest, Android 11 and later; not on Android 9 and 10): only the settings page on the phone
  * (SettingsActivity) can delete them. The rules are PhotoCleaner's (mediaRefusal, mediaWanted).
  */
 object MediaPhotos {

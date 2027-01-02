@@ -30,6 +30,12 @@ All notable changes to Live Photo Show Basic are documented in this file.
 - **The settings page shows the name of the device being set up as its title** (every edition, and Live Photo
   Show Send), large at the top, with the program and its version below; it follows a new name after Save.
 
+- **Android 9 (Pie)**: the app now runs from Android 9 (before: Android 10). Android 9 has no folder column in its
+  photo library, so the photos of Camera Port's folder are found by their file path there; the settings page leaves
+  the bars alone (they do not overlap there). Delete photos in Camera Port's folder needs Android 11 or later.
+  Tested on a Huawei Y6 2019 (Android 9): photos from a folder, the built-in FTP server, the settings page, Delete
+  photos, Home.
+
 ### Fixed
 
 - A test of the settings page port failed at random when the system gave a port just below 50000: the FTP passive

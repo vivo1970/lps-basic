@@ -3,6 +3,8 @@ package local.lpsbasic.poc
 import android.content.ContentResolver
 import android.content.ContentUris
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
 import android.provider.MediaStore
 import java.io.IOException
 import java.util.Locale
@@ -10,25 +12,30 @@ import java.util.Locale
 /**
  * Image files in one MediaStore folder (default DCIM/CameraPort, where Camera Port stores the FTP uploads).
  * Camera Port publishes a file through MediaStore when it is complete, and MediaStore hides files that are
- * still pending; the stability and structure checks of the [Watcher] remain as a safety net. Read-only.
+ * still pending; the stability and structure checks of the [Watcher] remain as a safety net. Read-only. Android 9 has no
+ * RELATIVE_PATH column: there the folder comes from the file path (DATA).
  */
 class MediaStoreSource(private val resolver: ContentResolver, private val cfg: Config) : CandidateSource {
     private val collection: Uri = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
 
+    @Suppress("DEPRECATION")
     override fun list(): List<Candidate> {
         val path = cfg.relativePath
+        val legacy = Build.VERSION.SDK_INT < 29                  // Android 9: the file path instead of RELATIVE_PATH
+        val root = if (legacy) Environment.getExternalStorageDirectory().absolutePath.trimEnd('/') else ""
+        val folderColumn = if (legacy) MediaStore.MediaColumns.DATA else MediaStore.MediaColumns.RELATIVE_PATH
         val selection: String
         val args: Array<String>
-        if (cfg.includeSubfolders) {
-            selection = "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ? ESCAPE '\\'"
-            args = arrayOf(escapeLike(path) + "%")
+        if (legacy || cfg.includeSubfolders) {
+            selection = "$folderColumn LIKE ? ESCAPE '\\'"
+            args = arrayOf(escapeLike(if (legacy) "$root/$path" else path) + "%")
         } else {
-            selection = "${MediaStore.MediaColumns.RELATIVE_PATH} = ?"
+            selection = "$folderColumn = ?"
             args = arrayOf(path)
         }
         val projection = arrayOf(
             MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME,
-            MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DATE_MODIFIED, MediaStore.MediaColumns.RELATIVE_PATH
+            MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DATE_MODIFIED, folderColumn
         )
         val result = ArrayList<Candidate>()
         val cursor = resolver.query(collection, projection, selection, args, null)
@@ -38,7 +45,8 @@ class MediaStoreSource(private val resolver: ContentResolver, private val cfg: C
                 val name = it.getString(1) ?: continue
                 val dot = name.lastIndexOf('.')
                 if (dot < 0 || name.substring(dot + 1).lowercase(Locale.ROOT) !in cfg.extensions) continue
-                if (cfg.includeSubfolders && !Subfolders.mediaPathAllowed(path, it.getString(4) ?: "")) continue
+                val folder = (if (legacy) Subfolders.relativePathOf(it.getString(4) ?: "", root) else it.getString(4)) ?: continue
+                if (if (cfg.includeSubfolders) !Subfolders.mediaPathAllowed(path, folder) else folder != path) continue
                 val id = it.getLong(0)
                 result.add(Candidate(id, name, it.getLong(2), it.getLong(3), ContentUris.withAppendedId(collection, id)))
             }

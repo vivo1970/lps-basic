@@ -18,7 +18,7 @@ The photos can come from three places (`[Services] ftp_server` and `[Source] loc
 | **2. The FTP server of Live Photo Show Basic**: the camera uploads to the app itself | `ftp_server = builtin`, `location =` (empty) |
 | **3. Another FTP server**, for example a NAS that receives the camera's uploads | `ftp_server = external`, `location = ftp://192.168.1.10/photos`, `remote_user`, `remote_password` |
 
-Requirements: Android 10 or later, a screen with at least 720 pixels on the short side (almost every phone and
+Requirements: Android 9 or later, a screen with at least 720 pixels on the short side (almost every phone and
 tablet), a camera with FTP upload (for example Nikon Z: network menu, "Connect to FTP server").
 
 <!-- quick-start: this section is also copied into the release notes by .github/workflows/release.yml -->
@@ -218,8 +218,8 @@ ftp_server = external
    `extensions`); other files are kept. With Camera Port (`ftp_server = external`) the photos in its folder
    (`DCIM/CameraPort`, also in sub-folders) are deleted: they belong to Camera Port, so after the app's question
    Android asks too ("Allow ... to delete N photos?", with small pictures of them). This works only in the settings
-   page on the phone (from a computer the page says so), on Android 11 and later (on Android 10 delete them in the
-   Gallery), and never in a main folder of the phone (`DCIM`, `Pictures`...) or in the camera's `DCIM/Camera`.
+   page on the phone (from a computer the page says so), on Android 11 and later (on Android 9 and 10 delete them in
+   the Gallery), and never in a main folder of the phone (`DCIM`, `Pictures`...) or in the camera's `DCIM/Camera`.
    Deleted photos cannot be recovered.
 6. Back button: quit.
 

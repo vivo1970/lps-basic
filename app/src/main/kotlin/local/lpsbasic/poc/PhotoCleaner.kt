@@ -73,7 +73,7 @@ object PhotoCleaner {
 
     /** ftp_server = external: why nothing can be deleted in the phone folder [relativePath] ("DCIM/CameraPort/"), or "".
      *  Never a main folder of the phone (DCIM, Pictures...) or the folder of the phone's camera (DCIM/Camera): the user's
-     *  own photos are there. Android 10 ([sdk] 29) has no way to ask the user before deleting the photos of another app. */
+     *  own photos are there. Android 9 and 10 ([sdk] 28, 29) have no way to ask the user before deleting the photos of another app. */
     fun mediaRefusal(relativePath: String, sdk: Int): String {
         val folder = relativePath.trim('/')
         return when {
@@ -81,7 +81,7 @@ object PhotoCleaner {
                 "Live Photo Show Basic does not delete photos there. Choose a folder only for the photos, or delete them in the Gallery."
             folder.equals("DCIM/Camera", ignoreCase = true) -> "The photo folder is $folder, the folder of the phone's camera: " +
                 "Live Photo Show Basic does not delete photos there. Delete them in the Gallery."
-            sdk < 30 -> "The photos are in $folder, the folder of the other FTP app: on Android 10 Live Photo Show Basic cannot delete " +
+            sdk < 30 -> "The photos are in $folder, the folder of the other FTP app: on Android 9 and 10 Live Photo Show Basic cannot delete " +
                 "them. Delete them with that app or in the Gallery."
             else -> ""
         }

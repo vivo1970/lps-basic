@@ -590,7 +590,8 @@ fun main(args: Array<String>) {
     section("Delete photos in the folder of another FTP app") {
         // ftp_server = external: Android asks before the photos of the other app are deleted; never in a main folder
         check(PhotoCleaner.mediaRefusal("DCIM/CameraPort/", 30) == "", "DCIM/CameraPort on Android 11")
-        check(PhotoCleaner.mediaRefusal("DCIM/CameraPort/", 29).contains("on Android 10"), "not on Android 10")
+        check(PhotoCleaner.mediaRefusal("DCIM/CameraPort/", 29).contains("on Android 9 and 10"), "not on Android 10")
+        check(PhotoCleaner.mediaRefusal("DCIM/CameraPort/", 28).contains("on Android 9 and 10"), "not on Android 9")
         check(PhotoCleaner.mediaRefusal("DCIM/", 34).contains("a main folder of the phone"), "never in DCIM itself")
         check(PhotoCleaner.mediaRefusal("Pictures/", 34).contains("a main folder"), "never in Pictures itself")
         check(PhotoCleaner.mediaRefusal("/", 34).contains("a main folder"), "never in the main folder")
@@ -604,6 +605,11 @@ fun main(args: Array<String>) {
         check(!PhotoCleaner.mediaWanted(base, "DCIM/CameraPortOld/", "d.jpg", listOf("jpg")), "not in a folder with a longer name")
         check(!PhotoCleaner.mediaWanted(base, "DCIM/CameraPort/.thumbs/", "e.jpg", listOf("jpg")), "not in a hidden folder")
         check(!PhotoCleaner.mediaWanted(base, "DCIM/CameraPort/", "notes", listOf("jpg")), "not without an extension")
+        // Android 9: the folder from the file path (no RELATIVE_PATH column)
+        val root = "/storage/emulated/0"
+        check(Subfolders.relativePathOf("$root/DCIM/CameraPort/a.jpg", root) == "DCIM/CameraPort/", "Android 9: folder of a photo")
+        check(Subfolders.relativePathOf("$root/DCIM/CameraPort/2026-12-28/b.jpg", "$root/") == "DCIM/CameraPort/2026-12-28/", "Android 9: a sub-folder")
+        check(Subfolders.relativePathOf("/storage/1234-ABCD/DCIM/CameraPort/a.jpg", root) == null, "Android 9: not on the shared storage")
     }
 
     section("Delete photos") {
