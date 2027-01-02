@@ -35,7 +35,7 @@ Settings) that also drift sideways, from the middle apart, against burn-in (Rasp
 | Platform | Network for the camera | Status | Guide |
 | --- | --- | --- | --- |
 | Windows 10 / 11 | External Wi-Fi router or access point; Live Photo Show Basic runs the FTP server (and, if needed, a DHCP server) itself | 1.0 | [docs/WINDOWS-USER-GUIDE.md](docs/WINDOWS-USER-GUIDE.md) |
-| Android 5+ | Phone hotspot ("Router Wi-Fi") or Wi-Fi network; built-in FTP server (or the Camera Port FTP app, or a NAS) | 1.0 | [docs/ANDROID-USER-GUIDE.md](docs/ANDROID-USER-GUIDE.md) |
+| Android 5+ | Phone hotspot ("Router Wi-Fi") or Wi-Fi network; built-in FTP server (or other FTP server app, or a NAS) | 1.0 | [docs/ANDROID-USER-GUIDE.md](docs/ANDROID-USER-GUIDE.md) |
 | Raspberry Pi 3B and later | Its own Wi-Fi network (USB adapter such as the TP-Link Archer T2U Plus), built-in DHCP and FTP; JPEG only | 1.0 | [docs/RASPBERRY-PI-USER-GUIDE.md](docs/RASPBERRY-PI-USER-GUIDE.md) |
 | macOS, Linux (Ubuntu Studio) | | planned ([Phase B](docs/PHASE-B-SCOPE.md)) | |
 
