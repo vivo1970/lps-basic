@@ -7,7 +7,7 @@
 | Name | **Live Photo Show** |
 | Acronym | **LPS**: used in folder and file names (`LPS-Basic.exe`, `lps-basic.ini`, `Pictures\LPS-Basic`) and where the full name does not fit (the label under the Android icon) |
 | Edition | **Basic** (free, open source) |
-| Release | **0.3.5** (Android, Windows, Raspberry Pi / Linux) |
+| Release | **1.0.0** (Android, Windows, Raspberry Pi / Linux; Live Photo Show Manager for Windows and Linux) |
 
 <img src="assets/LPS%20logo%20quadro%20256.png" width="96" alt="Live Photo Show Basic logo">
 
@@ -35,9 +35,9 @@ Settings) that also drift sideways, from the middle apart, against burn-in (Rasp
 
 | Platform | Network for the camera | Status | Guide |
 | --- | --- | --- | --- |
-| Windows 10 / 11 | External Wi-Fi router or access point; Live Photo Show Basic runs the FTP server (and, if needed, a DHCP server) itself | 0.3, field test | [docs/WINDOWS-USER-GUIDE.md](docs/WINDOWS-USER-GUIDE.md) |
-| Android 5+ | Phone hotspot ("Router Wi-Fi") or Wi-Fi network; built-in FTP server (or the Camera Port FTP app, or a NAS) | 0.3, field test | [docs/ANDROID-USER-GUIDE.md](docs/ANDROID-USER-GUIDE.md) |
-| Raspberry Pi 3B and later | Its own Wi-Fi network (USB adapter such as the TP-Link Archer T2U Plus), built-in DHCP and FTP; JPEG only | 0.3, field test | [docs/RASPBERRY-PI-USER-GUIDE.md](docs/RASPBERRY-PI-USER-GUIDE.md) |
+| Windows 10 / 11 | External Wi-Fi router or access point; Live Photo Show Basic runs the FTP server (and, if needed, a DHCP server) itself | 1.0 | [docs/WINDOWS-USER-GUIDE.md](docs/WINDOWS-USER-GUIDE.md) |
+| Android 5+ | Phone hotspot ("Router Wi-Fi") or Wi-Fi network; built-in FTP server (or the Camera Port FTP app, or a NAS) | 1.0 | [docs/ANDROID-USER-GUIDE.md](docs/ANDROID-USER-GUIDE.md) |
+| Raspberry Pi 3B and later | Its own Wi-Fi network (USB adapter such as the TP-Link Archer T2U Plus), built-in DHCP and FTP; JPEG only | 1.0 | [docs/RASPBERRY-PI-USER-GUIDE.md](docs/RASPBERRY-PI-USER-GUIDE.md) |
 | macOS, Linux (Ubuntu Studio) | | planned ([Phase B](docs/PHASE-B-SCOPE.md)) | |
 
 Ready-made files for Windows, Android and the Raspberry Pi: see [Download](#download).

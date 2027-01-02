@@ -1,4 +1,4 @@
-# Live Photo Show Basic 0.3.4 for Windows - user guide
+# Live Photo Show Basic 1.0.0 for Windows - user guide
 
 Live Photo Show Basic shows, full screen, the newest photo that the camera sends to the PC by FTP.
 On Windows the program contains its own **FTP server** (and, when needed, a **DHCP server**); the **Wi-Fi network**
@@ -38,7 +38,7 @@ home or office network): two DHCP servers disturb every device on that network.
 
 ### 1. Install the program
 
-1. Download `LPS-Basic-0.3.4-windows-setup.exe` from the Releases page of the project and open it.
+1. Download `LPS-Basic-1.0.0-windows-setup.exe` from the Releases page of the project and open it.
 2. Windows may warn: "Windows protected your PC" (the installer is not signed with a paid certificate): click
    **More info**, then **Run anyway**. Then answer **Yes** to "Do you want to allow this app to make changes to your
    device?" (an administrator account is needed: the installer adds the firewall rule).
@@ -56,7 +56,7 @@ home or office network): two DHCP servers disturb every device on that network.
    first start). To remove the program: Windows Settings > Apps > Installed apps > **Live Photo Show Basic** >
    Uninstall. The settings file and the received photos are kept.
 
-Without installation: `LPS-Basic-0.3.4-windows.zip` holds the same program. Unzip it into a folder of its own, for
+Without installation: `LPS-Basic-1.0.0-windows.zip` holds the same program. Unzip it into a folder of its own, for
 example `C:\LPS-Basic`; the settings file is then created next to `LPS-Basic.exe`, and the firewall rule is added with
 `setup-network.ps1` (step 3).
 

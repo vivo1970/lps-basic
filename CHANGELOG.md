@@ -2,7 +2,10 @@
 
 All notable changes to Live Photo Show Basic are documented in this file.
 
-## [Unreleased]
+## [1.0.0] - 2027-01-02
+
+The first complete version. New: Live Photo Show Manager for Windows and Linux (all devices on the network, their
+state, settings copied between them, also of another kind); Android from version 5.
 
 ### Added
 
