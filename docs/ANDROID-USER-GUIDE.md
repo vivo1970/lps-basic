@@ -215,8 +215,12 @@ ftp_server = external
    many photos and how much space, and asks for confirmation. With the built-in FTP server these are the photos in
    `Android/data/com.andreavivoda.lps.basic/files/Received`; with `location = ftp://...` the downloaded copies in the
    app's cache (nothing is deleted on the NAS). Only photo files (JPEG, HEIC, RAW such as NEF, and the types in
-   `extensions`); other files are kept. With Camera Port (`ftp_server = external`) nothing is deleted: the photos
-   belong to Camera Port, delete them there or in the Gallery. Deleted photos cannot be recovered.
+   `extensions`); other files are kept. With Camera Port (`ftp_server = external`) the photos in its folder
+   (`DCIM/CameraPort`, also in sub-folders) are deleted: they belong to Camera Port, so after the app's question
+   Android asks too ("Allow ... to delete N photos?", with small pictures of them). This works only in the settings
+   page on the phone (from a computer the page says so), on Android 11 and later (on Android 10 delete them in the
+   Gallery), and never in a main folder of the phone (`DCIM`, `Pictures`...) or in the camera's `DCIM/Camera`.
+   Deleted photos cannot be recovered.
 6. Back button: quit.
 
 The screen stays on while Live Photo Show Basic is in front. Keep the phone on the charger for long events.

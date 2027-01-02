@@ -8,7 +8,9 @@ import java.util.Locale
  * the cache of the photos downloaded from another FTP server). Same rules as linux/lpsbasic/photos.py and
  * windows/src/Photos.cs: only photo files (the extensions of [Source] plus common photo and RAW types, and temporary
  * files of uploads that ended long ago), also in sub-folders; empty sub-folders are removed afterwards; other files
- * are kept. Plain Java file API (no Android classes).
+ * are kept. Plain Java file API (no Android classes). With ftp_server = external (a folder of the phone such as
+ * DCIM/CameraPort) the photos belong to the other FTP app: MediaPhotos deletes them after Android's question, with the
+ * rules [mediaRefusal] and [mediaWanted].
  */
 object PhotoCleaner {
     val PHOTO_EXTENSIONS = setOf(
@@ -67,6 +69,30 @@ object PhotoCleaner {
     private fun removeEmptySubfolders(dir: File, isRoot: Boolean) {
         for (d in dir.listFiles() ?: return) if (d.isDirectory && !isLink(d)) removeEmptySubfolders(d, false)
         if (!isRoot && (dir.list()?.isEmpty() == true)) dir.delete()
+    }
+
+    /** ftp_server = external: why nothing can be deleted in the phone folder [relativePath] ("DCIM/CameraPort/"), or "".
+     *  Never a main folder of the phone (DCIM, Pictures...) or the folder of the phone's camera (DCIM/Camera): the user's
+     *  own photos are there. Android 10 ([sdk] 29) has no way to ask the user before deleting the photos of another app. */
+    fun mediaRefusal(relativePath: String, sdk: Int): String {
+        val folder = relativePath.trim('/')
+        return when {
+            !folder.contains('/') -> "The photo folder is ${folder.ifEmpty { "/" }}, a main folder of the phone: " +
+                "Live Photo Show Basic does not delete photos there. Choose a folder only for the photos, or delete them in the Gallery."
+            folder.equals("DCIM/Camera", ignoreCase = true) -> "The photo folder is $folder, the folder of the phone's camera: " +
+                "Live Photo Show Basic does not delete photos there. Delete them in the Gallery."
+            sdk < 30 -> "The photos are in $folder, the folder of the other FTP app: on Android 10 Live Photo Show Basic cannot delete " +
+                "them. Delete them with that app or in the Gallery."
+            else -> ""
+        }
+    }
+
+    /** ftp_server = external: is the photo [name] in the phone folder [relativePath] one that Delete photos deletes in
+     *  [base] ("DCIM/CameraPort/")? Photo files, also in sub-folders (as [delete]). */
+    fun mediaWanted(base: String, relativePath: String, name: String, extensions: List<String>): Boolean {
+        val ext = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+        return ext.isNotEmpty() && (ext in PHOTO_EXTENSIONS || extensions.any { it.lowercase(Locale.ROOT) == ext }) &&
+            Subfolders.mediaPathAllowed(base, relativePath)
     }
 
     fun sizeText(n: Long): String = when {

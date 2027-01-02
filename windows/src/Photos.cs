@@ -7,10 +7,11 @@ namespace LpsBasic
 {
     /// <summary>
     /// The photos stored by Live Photo Show Basic, for "Delete photos" of the settings page. Same rules as
-    /// linux/lpsbasic/photos.py: only the folders of the program (the built-in FTP server's folder, or the cache of the
-    /// photos downloaded from another FTP server) and only photo files (the extensions of [Source] plus common photo and
-    /// RAW types, and temporary files of uploads that ended long ago), also in sub-folders; empty sub-folders are
-    /// removed afterwards. Other files are kept. A folder of another FTP program (ftp_server = external) is not touched.
+    /// linux/lpsbasic/photos.py: the folder of the photos shown (the built-in FTP server's folder, the folder of another
+    /// FTP program with ftp_server = external, or the cache of the photos downloaded from another FTP server), never a
+    /// main folder (the root of a disk, or the user's profile folder), and only photo files (the extensions of [Source]
+    /// plus common photo and RAW types, and temporary files of uploads that ended long ago), also in sub-folders; empty
+    /// sub-folders are removed afterwards. Other files are kept. The page shows the number and the folder and asks first.
     /// </summary>
     public static class Photos
     {
@@ -33,16 +34,32 @@ namespace LpsBasic
             public int Failed;
         }
 
-        /// <summary>The folders that hold the program's photos; note = why nothing can be deleted.</summary>
+        /// <summary>The folders that hold the photos shown; note = why nothing can be deleted.</summary>
         public static List<string> Folders(Config cfg, string remoteCache, out string note)
         {
             note = "";
             List<string> list = new List<string>();
             if (cfg.RemoteSource) list.Add(remoteCache);
-            else if (cfg.BuiltinFtpServer) list.Add(cfg.SourceFolder);
-            else note = "The photos are in " + cfg.SourceFolder + ", the folder of the other FTP program (ftp_server = external): " +
-                        "Live Photo Show Basic does not delete them. Delete them with that program.";
+            else if (MainFolder(cfg.SourceFolder))
+                note = "The photo folder is " + cfg.SourceFolder + ", a main folder of this computer: Live Photo Show Basic does not " +
+                       "delete photos there. Choose a folder only for the photos, or delete them by hand.";
+            else list.Add(cfg.SourceFolder);
             return list;
+        }
+
+        /// <summary>The root of a disk or a share, or the user's profile folder: Delete photos never deletes there.</summary>
+        public static bool MainFolder(string folder)
+        {
+            if (string.IsNullOrEmpty(folder)) return true;
+            try
+            {
+                string d = Path.GetFullPath(folder).TrimEnd('\\', '/');
+                string root = Path.GetPathRoot(Path.GetFullPath(folder)) ?? "";
+                if (d.Length <= root.TrimEnd('\\', '/').Length) return true;
+                string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile).TrimEnd('\\', '/');
+                return profile.Length > 0 && string.Equals(d, profile, StringComparison.OrdinalIgnoreCase);
+            }
+            catch (Exception) { return true; }
         }
 
         public sealed class Space

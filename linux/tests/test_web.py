@@ -103,17 +103,31 @@ class WebEditorTest(unittest.TestCase):
         self.assertEqual(self.call("GET", "/api/photos")[1]["count"], 0)
 
     def test_delete_photos_external_folder(self):
+        # ftp_server = external: the folder of the other FTP program, with the same rules
         photos = self._photos_setup()
+        os.environ.pop(webedit.PHOTOS_SERVICE_ENV, None)
         with open(self.path) as f:
             text = f.read()
         with open(self.path, "w", newline="\n") as f:
             f.write(set_value(text, "Services", "ftp_server", "external"))
         status, c = self.call("GET", "/api/photos")
-        self.assertEqual((status, c["count"], c["folders"]), (200, 0, []))
-        self.assertIn("other FTP program", c["note"])
+        self.assertEqual((status, c["count"], c["folders"], c["note"]), (200, 4, [photos], ""))
         status, d = self.call("POST", "/api/delete-photos", {})
-        self.assertEqual((status, d["deleted"]), (200, 0))
-        self.assertTrue(os.path.exists(os.path.join(photos, "a.jpg")))
+        self.assertEqual((status, d["deleted"], d["failed"]), (200, 4, 0))
+        self.assertEqual(sorted(os.listdir(photos)), [".d.jpg.1234abcd.lps-part", "notes.txt"])
+
+    def test_delete_photos_never_in_main_folders(self):
+        from lpsbasic import photos as P
+        self.assertTrue(P.main_folder(os.path.expanduser("~")))
+        self.assertTrue(P.main_folder(os.path.abspath(os.sep)))
+        self.assertFalse(P.main_folder(os.path.join(os.path.expanduser("~"), "Pictures", "CameraPort")))
+        with open(self.path) as f:
+            text = f.read()
+        with open(self.path, "w", newline="\n") as f:
+            f.write(set_value(set_value(text, "Services", "ftp_server", "external"), "Source", "location", os.path.expanduser("~")))
+        status, c = self.call("GET", "/api/photos")
+        self.assertEqual((status, c["count"], c["folders"]), (200, 0, []))
+        self.assertIn("a main folder of this device", c["note"])
 
     def test_device_name_space_export_import(self):
         with open(self.path) as f:

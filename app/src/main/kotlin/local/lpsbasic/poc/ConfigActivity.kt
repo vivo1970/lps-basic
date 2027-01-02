@@ -97,8 +97,8 @@ class ConfigActivity : Activity() {
             SourceMode.BUILTIN_FTP -> listOf(MainActivity.receivedFolder(this)) to ""
             SourceMode.REMOTE_FTP -> listOf(MainActivity.remoteCache(this)) to ""
             SourceMode.MEDIA_FOLDER -> emptyList<File>() to "The photos are in ${cfg.relativePath.trimEnd('/')}, the folder of the other " +
-                "FTP app (ftp_server = external, for example Camera Port): Live Photo Show Basic does not delete them. " +
-                "Delete them with that app or in the Gallery."
+                "FTP app (ftp_server = external, for example Camera Port): the settings page deletes them, after Android's question. " +
+                "Here, delete them with that app or in the Gallery."
         }
     }
 

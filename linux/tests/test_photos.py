@@ -29,9 +29,12 @@ class PhotosTest(unittest.TestCase):
         self.assertEqual(photos.folders(c), (["/x/received"], ""))
         c.source_folder = ""
         self.assertEqual(photos.folders(c)[0], [photos.default_photo_folder()])
-        c.builtin_ftp_server, c.source_folder = False, "/srv/ftp"
+        c.builtin_ftp_server, c.source_folder = False, "/srv/ftp"           # the folder of another FTP program
+        self.assertEqual(photos.folders(c), (["/srv/ftp"], ""))
+        c.source_folder = os.path.expanduser("~")                          # never a main folder
         self.assertEqual(photos.folders(c)[0], [])
-        self.assertIn("/srv/ftp", photos.folders(c)[1])
+        self.assertIn("a main folder", photos.folders(c)[1])
+        c.source_folder = "/srv/ftp"
         c.remote_host = "192.168.1.10"
         with mock.patch("lpsbasic.remote.default_cache_folder", return_value="/cache"):
             self.assertEqual(photos.folders(c), (["/cache"], ""))

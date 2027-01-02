@@ -17,7 +17,7 @@ runs on a Linux desktop and, for tests, on Windows.
 | `lpsbasic/remote.py` | `location = ftp://...`: downloads the newest photo from another FTP server (NAS) into a cache folder |
 | `lpsbasic/netsetup.py` | Pi only, root service `lps-basic-network`: Wi-Fi access point (hostapd) and DHCP (dnsmasq) |
 | `lpsbasic/webedit.py`, `settings-form.html` | Pi only, root service `lps-basic-web`: the settings form (also embedded by the Windows edition, with `settings-schema.json`) in the browser (password, checked while typing, never saved with an error, expert mode, defaults, Export / Import, Delete photos) and its API (`/api/schema`, `/api/values`, `/api/validate`, `/api/save` ...) |
-| `lpsbasic/photos.py` | "Delete photos": the program's photo folders, count and delete (only photo files); on the Pi run by `lps-basic-photos@count` / `@delete` as the player's user |
+| `lpsbasic/photos.py` | "Delete photos": the folders of the photos shown (never a main folder), count and delete (only photo files); on the Pi run by `lps-basic-photos@count` / `@delete` as the player's user |
 | `lpsbasic/qr.py` | QR code of the settings page on the start screen (same encoder as `windows/src/QrCode.cs`) |
 | `lpsbasic/single.py` | only one copy of the player at a time (flock on `/run/lock/lps-basic.lock`) |
 | `setup/setup-pi.sh` | installation on Raspberry Pi OS Lite, Archer T2U Plus driver, systemd services, system log kept across restarts |

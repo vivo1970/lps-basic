@@ -587,6 +587,25 @@ fun main(args: Array<String>) {
         check(near(StartMotion.offset(1.0, 500.0, 700.0), -200.0), "taller than its space: it scrolls")
     }
 
+    section("Delete photos in the folder of another FTP app") {
+        // ftp_server = external: Android asks before the photos of the other app are deleted; never in a main folder
+        check(PhotoCleaner.mediaRefusal("DCIM/CameraPort/", 30) == "", "DCIM/CameraPort on Android 11")
+        check(PhotoCleaner.mediaRefusal("DCIM/CameraPort/", 29).contains("on Android 10"), "not on Android 10")
+        check(PhotoCleaner.mediaRefusal("DCIM/", 34).contains("a main folder of the phone"), "never in DCIM itself")
+        check(PhotoCleaner.mediaRefusal("Pictures/", 34).contains("a main folder"), "never in Pictures itself")
+        check(PhotoCleaner.mediaRefusal("/", 34).contains("a main folder"), "never in the main folder")
+        check(PhotoCleaner.mediaRefusal("dcim/camera/", 34).contains("the folder of the phone's camera"), "never in the camera's folder")
+        check(PhotoCleaner.mediaRefusal("DCIM/Camera/Port/", 34) == "", "a folder inside it is allowed")
+        val base = "DCIM/CameraPort/"
+        check(PhotoCleaner.mediaWanted(base, "DCIM/CameraPort/", "a.JPG", listOf("jpg")), "photo in the folder")
+        check(PhotoCleaner.mediaWanted(base, "DCIM/CameraPort/2026-12-28/", "b.heic", listOf("jpg")), "photo in a sub-folder, common type")
+        check(PhotoCleaner.mediaWanted(base, "dcim/cameraport/", "c.xyz", listOf("jpg", "XYZ")), "an extension of [Source]")
+        check(!PhotoCleaner.mediaWanted(base, "DCIM/Camera/", "d.jpg", listOf("jpg")), "not in another folder")
+        check(!PhotoCleaner.mediaWanted(base, "DCIM/CameraPortOld/", "d.jpg", listOf("jpg")), "not in a folder with a longer name")
+        check(!PhotoCleaner.mediaWanted(base, "DCIM/CameraPort/.thumbs/", "e.jpg", listOf("jpg")), "not in a hidden folder")
+        check(!PhotoCleaner.mediaWanted(base, "DCIM/CameraPort/", "notes", listOf("jpg")), "not without an extension")
+    }
+
     section("Delete photos") {
         val root = tempDir("delete")
         File(root, "100NZ6").mkdirs()

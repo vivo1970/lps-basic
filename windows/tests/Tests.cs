@@ -1053,10 +1053,16 @@ namespace LpsBasic.Tests
                 foreach (string f in Directory.GetFileSystemEntries(photos)) left.Add(Path.GetFileName(f));
                 left.Sort(StringComparer.Ordinal);
                 Check(string.Join("|", left.ToArray()) == ".d.jpg.1234abcd.lps-upload|notes.txt", "other files and the upload in progress kept, empty sub-folder removed: " + string.Join("|", left.ToArray()));
-                c.BuiltinFtpServer = false;
+                c.BuiltinFtpServer = false;                                                            // the folder of another FTP program: the same rules
                 File.WriteAllBytes(Path.Combine(photos, "x.jpg"), new byte[10]);
-                Check(Http(port, "POST", "/api/delete-photos", "secret123", null, true, out text) == 200 && text.Contains("\"deleted\":0") &&
-                    text.Contains("other FTP program") && File.Exists(Path.Combine(photos, "x.jpg")), "folder of another FTP program not touched");
+                Check(Http(port, "POST", "/api/delete-photos", "secret123", null, true, out text) == 200 && text.Contains("\"deleted\":1,\"bytes\":10,") &&
+                    !File.Exists(Path.Combine(photos, "x.jpg")) && File.Exists(Path.Combine(photos, "notes.txt")), "photos deleted in the folder of another FTP program: " + text);
+                c.SourceFolder = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);    // never in a main folder
+                Check(Http(port, "GET", "/api/photos", "secret123", null, false, out text) == 200 && text.Contains("\"count\":0") &&
+                    text.Contains("a main folder of this computer"), "no photos deleted in the profile folder: " + text);
+                Check(Photos.MainFolder("C:\\") && Photos.MainFolder("D:\\") && Photos.MainFolder("\\\\server\\share") && Photos.MainFolder("") &&
+                    !Photos.MainFolder("C:\\Camera") && !Photos.MainFolder(photos), "main folders");
+                c.SourceFolder = photos;
                 c.BuiltinFtpServer = true;
 
                 // device name, free space, Export / Import

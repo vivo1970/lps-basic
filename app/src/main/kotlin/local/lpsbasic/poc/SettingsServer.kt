@@ -102,12 +102,11 @@ object SettingsServer {
 
     private fun asset(app: Context, name: String): ByteArray = app.assets.open(name).use { it.readBytes() }
 
-    /** The folders of the photos stored by the app for these settings, or why there is nothing to delete. */
-    fun photoFolders(context: Context, cfg: Config): Pair<List<File>, String> = when (cfg.sourceMode) {
-        SourceMode.BUILTIN_FTP -> listOf(MainActivity.receivedFolder(context)) to ""
-        SourceMode.REMOTE_FTP -> listOf(MainActivity.remoteCache(context)) to ""
-        SourceMode.MEDIA_FOLDER -> emptyList<File>() to "The photos are in ${cfg.relativePath.trimEnd('/')}, the folder of the other " +
-            "FTP app (for example Camera Port): Live Photo Show Basic does not delete them. Delete them with that app or in the Gallery."
+    /** The folders of the photos stored by the app for these settings (built-in FTP server, other FTP server). */
+    private fun photoFolders(context: Context, cfg: Config): List<File> = when (cfg.sourceMode) {
+        SourceMode.BUILTIN_FTP -> listOf(MainActivity.receivedFolder(context))
+        SourceMode.REMOTE_FTP -> listOf(MainActivity.remoteCache(context))
+        SourceMode.MEDIA_FOLDER -> emptyList()
     }
 
     private fun create(app: Context): SettingsHttp {
@@ -134,8 +133,18 @@ object SettingsServer {
                 val errors = ArrayList<String>()
                 val cfg = Config.parse(read(), errors)
                 if (errors.isNotEmpty()) return mapOf("error" to "the settings file has errors: correct them first")
-                val (folders, note) = photoFolders(app, cfg)
-                if (note.isNotEmpty()) return mapOf("note" to note)
+                if (cfg.sourceMode == SourceMode.MEDIA_FOLDER) {
+                    // the photos of the other FTP app (DCIM/CameraPort...): Android asks on the phone before deleting them,
+                    // so the page on the phone deletes them (SettingsActivity, "phone": true), never a computer's page
+                    val why = MediaPhotos.refusal(app, cfg)
+                    if (why.isNotEmpty()) return mapOf("note" to why)
+                    val where = listOf(cfg.relativePath.trimEnd('/'))
+                    if (kind == "delete") return mapOf("note" to "These photos belong to the other FTP app: Android asks on the phone before " +
+                        "deleting them. Open the settings on the phone and press Delete photos there.")
+                    val items = MediaPhotos.list(app.contentResolver, cfg)
+                    return mapOf("count" to items.size, "bytes" to items.sumOf { it.size }, "folders" to where, "phone" to true)
+                }
+                val folders = photoFolders(app, cfg)
                 val where = folders.map { it.path }
                 return if (kind == "delete") {
                     val r = PhotoCleaner.delete(folders, cfg.extensions)

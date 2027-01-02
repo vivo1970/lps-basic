@@ -252,12 +252,12 @@ start screen). The page is a **form**, the same as on the Raspberry Pi:
   if something seems stuck. The screen shows the start screen until the next photo arrives. Changes not saved yet
   are not used.
 - **Delete photos** deletes the photos stored by Live Photo Show Basic, to free space: it shows how many photos and
-  how much space, and asks for confirmation. Only the program's own folders are touched: the folder of the built-in
-  FTP server (`[Source] location`, empty = `Pictures\LPS-Basic`) or, with `location = ftp://...`, the cache of the
-  downloaded photos (nothing is deleted on the NAS). Only photo files (JPEG, HEIC, RAW such as NEF, and the types in
-  `extensions`), also in sub-folders; other files are kept. With `ftp_server = external` and a folder of another FTP
-  program, nothing is deleted. Deleted photos cannot be recovered (they do not go to the Recycle Bin); the photo on
-  the screen stays until the next one arrives.
+  how much space, and asks for confirmation. The folder of the photos shown is touched: the folder of the built-in
+  FTP server (`[Source] location`, empty = `Pictures\LPS-Basic`), the folder of another FTP program with
+  `ftp_server = external`, or, with `location = ftp://...`, the cache of the downloaded photos (nothing is deleted on
+  the NAS). Never a main folder (the root of a disk, your user folder). Only photo files (JPEG, HEIC, RAW such as
+  NEF, and the types in `extensions`), also in sub-folders; other files are kept. Deleted photos cannot be recovered
+  (they do not go to the Recycle Bin); the photo on the screen stays until the next one arrives.
 - **Export** saves the saved settings to a text file: **Save to this device** (the phone or computer of the
   browser) suggests the name
   `LPS-Basic_Settings_20261231_153000.ini` (date and time) and, where the browser allows it (Chrome or Edge on a

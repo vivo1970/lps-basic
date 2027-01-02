@@ -27,6 +27,7 @@ import android.widget.Toast
 class SettingsActivity : Activity() {
     private var web: WebView? = null
     private var fileCallback: ValueCallback<Array<Uri>>? = null   // Import: the file chosen for the page
+    private var pendingDelete: Pair<Config, List<MediaPhotos.Item>>? = null   // Delete photos: waiting for Android's question
 
     @SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -94,8 +95,36 @@ class SettingsActivity : Activity() {
     }
 
     /** window.LPSNative of the page: Export > "Send to another device" with the Android share sheet (e-mail, Google
-     *  Drive, another cloud, Bluetooth...); the file is handed over by ShareProvider. */
+     *  Drive, another cloud, Bluetooth...); the file is handed over by ShareProvider. Delete photos of another FTP app. */
     inner class Native {
+        /** Delete photos with ftp_server = external (DCIM/CameraPort...): the photos of the other FTP app, after Android's
+         *  question (the page asked first). The result goes to photosDeleted() of the page. */
+        @JavascriptInterface
+        fun deletePhotos() {
+            Thread {
+                try {
+                    val errors = ArrayList<String>()
+                    val cfg = Config.parse(MainActivity.configFile(this@SettingsActivity).readText(), errors)
+                    val why = if (errors.isNotEmpty()) "the settings file has errors: correct them first" else MediaPhotos.refusal(this@SettingsActivity, cfg)
+                    if (why.isNotEmpty()) { photosDeleted(mapOf("error" to why)); return@Thread }
+                    val items = MediaPhotos.list(contentResolver, cfg).take(MediaPhotos.MAX_PER_REQUEST)
+                    if (items.isEmpty()) { photosDeleted(mapOf("deleted" to 0, "bytes" to 0, "failed" to 0, "left" to 0)); return@Thread }
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        try {
+                            pendingDelete = cfg to items
+                            @Suppress("DEPRECATION")
+                            startIntentSenderForResult(MediaPhotos.deleteRequest(contentResolver, items), REQUEST_DELETE, null, 0, 0, 0)
+                        } catch (e: Exception) {
+                            pendingDelete = null
+                            photosDeleted(mapOf("error" to e.toString()))
+                        }
+                    }
+                } catch (e: Exception) { photosDeleted(mapOf("error" to e.toString())) }
+            }.start()
+        }
+
+
         /** The Home button of the page: back to the main screen of the app (the page asked first about changes). */
         @JavascriptInterface
         fun close() {
@@ -130,7 +159,29 @@ class SettingsActivity : Activity() {
                 fileCallback?.onReceiveValue(uri?.let { arrayOf(it) })
                 fileCallback = null
             }
+            REQUEST_DELETE -> {
+                val (cfg, items) = pendingDelete ?: return
+                pendingDelete = null
+                val asked = resultCode == RESULT_OK
+                Thread {
+                    // what is gone now: the user may have said no, or some photos could not be deleted
+                    val r = try {
+                        val left = MediaPhotos.list(contentResolver, cfg)
+                        val leftUris = left.mapTo(HashSet()) { it.uri }
+                        val gone = items.filter { it.uri !in leftUris }
+                        mapOf("deleted" to gone.size, "bytes" to gone.sumOf { it.size }, "failed" to (if (asked) items.size - gone.size else 0),
+                            "left" to left.size, "cancelled" to (!asked && gone.isEmpty()))
+                    } catch (e: Exception) { mapOf("error" to e.toString()) }
+                    Log.i("LPS", "Delete photos in ${cfg.relativePath}: $r")
+                    photosDeleted(r)
+                }.start()
+            }
         }
+    }
+
+    /** The result of Delete photos for the page. */
+    private fun photosDeleted(r: Map<String, Any?>) {
+        runOnUiThread { web?.evaluateJavascript("photosDeleted(${Json.write(r)})", null) }
     }
 
     @Deprecated("Deprecated in Java")
@@ -159,5 +210,6 @@ class SettingsActivity : Activity() {
 
     companion object {
         private const val REQUEST_IMPORT = 11
+        private const val REQUEST_DELETE = 12
     }
 }

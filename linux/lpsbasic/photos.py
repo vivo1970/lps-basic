@@ -1,10 +1,11 @@
 """The photos stored by Live Photo Show Basic, and "Delete photos" of the settings page.
 
-Only folders that belong to the program are touched:
+The folders of the photos shown:
   - ftp_server = builtin: the folder where the built-in FTP server stores the received photos;
+  - ftp_server = external: the folder where the other FTP program stores them (the photo folder of [Source]);
   - location = ftp://...: the cache of the photos downloaded from the other FTP server.
-With ftp_server = external and a folder of this device, that folder belongs to the other FTP program: nothing is
-deleted there. Only photo files are deleted (the extensions of [Source] plus common photo and RAW types, and
+Never a main folder (the root of a disk, or the home folder): there the photos may be the user's own. The page
+shows the number of photos and the folder, and asks before deleting. Only photo files are deleted (the extensions of [Source] plus common photo and RAW types, and
 temporary files of uploads that ended long ago), also in sub-folders; empty sub-folders are removed afterwards.
 Other files are kept. Same rules as windows/src/Photos.cs and app/.../PhotoCleaner.kt.
 
@@ -33,15 +34,22 @@ def default_photo_folder():
     return os.path.join(os.path.expanduser("~"), "Pictures", "LPS-Basic")
 
 
+def main_folder(folder):
+    """Is the folder the root of a disk or the home folder? Delete photos never deletes there."""
+    d = os.path.normcase(os.path.abspath(os.path.expanduser(folder)))
+    return os.path.dirname(d) == d or d == os.path.normcase(os.path.abspath(os.path.expanduser("~")))
+
+
 def folders(cfg):
-    """(folders that hold the program's photos, note). The note explains why nothing can be deleted."""
+    """(folders that hold the photos shown, note). The note explains why nothing can be deleted."""
     if cfg.remote_source:
         from .remote import default_cache_folder
         return [default_cache_folder()], ""
-    if cfg.builtin_ftp_server:
-        return [cfg.source_folder or default_photo_folder()], ""
-    return [], ("The photos are in %s, the folder of the other FTP program (ftp_server = external): "
-                "Live Photo Show Basic does not delete them. Delete them with that program." % cfg.source_folder)
+    folder = cfg.source_folder or default_photo_folder()
+    if main_folder(folder):
+        return [], ("The photo folder is %s, a main folder of this device: Live Photo Show Basic does not delete photos "
+                    "there. Choose a folder only for the photos, or delete them by hand." % folder)
+    return [folder], ""
 
 
 def space_folder(cfg):

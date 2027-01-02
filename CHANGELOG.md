@@ -55,6 +55,13 @@ All notable changes to Live Photo Show Basic are documented in this file.
   are the app's own dialogs, without the page address above them.
 - **Android: a Home button** (a house) at the top left of the settings page closes it and goes back to the main
   screen of the app, after asking when there are changes not saved.
+- **Delete photos also with another FTP program** (`ftp_server = external`, every edition): the photos in the folder
+  where the other program stores them (Camera Port's `DCIM/CameraPort` on Android) are deleted too, with the same
+  rules (only photo files, also in sub-folders) and after the same confirmation. On Android those photos belong to
+  the other app: Android asks once more on the phone, so they are deleted from the settings page on the phone only
+  (Android 11 and later); a computer's page says so. Never in a main folder (the root of a disk, the home folder;
+  on Android `DCIM`, `Pictures`... and the camera's `DCIM/Camera`). When nothing can be deleted, the reason now
+  appears in a box instead of the status line.
 
 ## [0.3.4] - 2026-12-31
 
