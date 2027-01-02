@@ -4,6 +4,13 @@ All notable changes to Live Photo Show Basic are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Copy the settings to other devices**: "Full screen" and "Hide the mouse pointer" are no longer copied, like the
+  other screen and window settings (copying from a Pi in a window made the other Pi show the photos in a window).
+- **Raspberry Pi setup**: at the end it gives the page password `livephotoshow` (not the Wi-Fi password); without a
+  USB Wi-Fi adapter it says whether the built-in Wi-Fi has 5 GHz (3 Model B+, 4, 5) instead of always "2.4 GHz".
+
 ## [0.3.5] - 2027-01-02
 
 All editions: the Devices list and copying the settings to other devices, Export / Import to another device, Delete

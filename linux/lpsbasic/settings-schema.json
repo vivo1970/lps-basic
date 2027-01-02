@@ -128,12 +128,12 @@
           "help": "Auto: the screen turns with the phone.\nThe others keep the screen in that position."
         },
         {
-          "key": "fullscreen", "type": "bool", "default": "true", "level": "basic", "platforms": ["pi", "linux", "windows"],
+          "key": "fullscreen", "copy": false, "type": "bool", "default": "true", "level": "basic", "platforms": ["pi", "linux", "windows"],
           "label": "Full screen",
           "help": "On: full screen.\nOff: a normal window (for example for tests)."
         },
         {
-          "key": "hide_cursor", "type": "bool", "default": "true", "level": "basic", "platforms": ["pi", "linux", "windows"],
+          "key": "hide_cursor", "copy": false, "type": "bool", "default": "true", "level": "basic", "platforms": ["pi", "linux", "windows"],
           "label": "Hide the mouse pointer",
           "help": "",
           "active_when": { "field": "Display.fullscreen", "is": "true" }

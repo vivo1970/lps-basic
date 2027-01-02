@@ -144,6 +144,10 @@ class CopyTest(unittest.TestCase):
                 self.assertIn(must, keep, platform)
             self.assertNotIn(("Transition", "type"), keep)
         pi = S.for_platform("pi")
+        pi_keep = [(sec["name"], x["key"]) for sec in pi["sections"] for x in sec["settings"]
+                   if sec.get("copy") is False or x.get("copy") is False]
+        for screen in ("fullscreen", "hide_cursor", "window_width", "window_height", "screen_rotation", "monitor"):
+            self.assertIn(("Display", screen), pi_keep)     # its screen or window: each device keeps its own
         self.assertIn(("AccessPoint", "ssid"), [(sec["name"], x["key"]) for sec in pi["sections"] for x in sec["settings"] if sec.get("copy") is False])
 
 

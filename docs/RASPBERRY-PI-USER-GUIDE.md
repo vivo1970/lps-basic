@@ -82,7 +82,7 @@ DHCP server: gives the camera an address from 192.168.50.100 to 192.168.50.199
 
 Camera FTP settings:  server 192.168.50.1   port 21   user camera   password camera
 
-Settings in the browser:  http://192.168.50.1  (Wi-Fi LPS-Basic)  or  http://192.168.1.20   (Password: the Wi-Fi password)
+Settings in the browser:  http://192.168.50.1  (Wi-Fi LPS-Basic)  or  http://192.168.1.20   (Password: livephotoshow, still the default: change it in the settings)
 
 Settings: /boot/firmware/lps-basic.ini
 ```
@@ -90,7 +90,8 @@ Settings: /boot/firmware/lps-basic.ini
 and the contact address info@andreavivoda.com below them. On the settings page in the browser the same address,
 top right, opens the website https://www.andreavivoda.com/ (where you can also send an e-mail).
 
-Without a USB adapter (or when the adapter has no 5 GHz) it says so and uses 2.4 GHz.
+Without a USB adapter it uses the built-in Wi-Fi: 5 GHz on the 3 Model B+, 4 and 5. When the Wi-Fi used has no
+5 GHz, it says so and uses 2.4 GHz.
 
 **QR codes** open the settings page (section 6). On the left, "Settings - Wi-Fi LPS-Basic": for a phone connected
 to `LPS-Basic`. On the right, with the Pi's address on your home network (shown only when the Pi is connected to
@@ -333,7 +334,7 @@ the channel.
 | What you see | What to do |
 |---|---|
 | `Wi-Fi network not running: no Wi-Fi interface found` | Plug the USB adapter in. Without an adapter, check that the built-in Wi-Fi is not switched off. |
-| `This Wi-Fi interface has no 5 GHz: using 2.4 GHz` | The USB adapter is missing or its driver is not installed: run `sudo ./setup-pi.sh` again with the adapter plugged in. |
+| `This Wi-Fi interface has no 5 GHz: using 2.4 GHz` | The built-in Wi-Fi of this Pi has only 2.4 GHz, or the USB adapter is missing or its driver is not installed: run `sudo ./setup-pi.sh` again with the adapter plugged in. |
 | `the Wi-Fi adapter ... refused the access point settings` | Try `band = 2.4`, or another `channel`. |
 | The camera loses the connection often, photos arrive slowly | Too many networks around on the same channel: with `channel = auto` open Expert mode on the settings page and press Save to choose again; or try the other `band`. |
 | The camera does not see the network | Check the country code. Try `band = 2.4`. Move the camera closer to the adapter's antenna. |

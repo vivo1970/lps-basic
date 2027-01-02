@@ -102,7 +102,9 @@ for id in $(usb_ids); do
 done
 if [ -z "$RTL" ]; then
     if usb_wifi_up; then echo "A USB Wi-Fi adapter is working."
-    else warn "No USB Wi-Fi adapter found: the Pi's built-in Wi-Fi will be used (2.4 GHz). Plug in the adapter and run setup-pi.sh again."
+    elif iw list 2>/dev/null | grep -qE '\b5[1-8][0-9][0-9](\.[0-9])? MHz'; then
+        echo "No USB Wi-Fi adapter: the Pi's built-in Wi-Fi will be used (it has 5 GHz)."
+    else warn "No USB Wi-Fi adapter found: the Pi's built-in Wi-Fi will be used (2.4 GHz only). For 5 GHz plug in a USB adapter and run setup-pi.sh again."
     fi
 elif usb_wifi_up; then
     echo "RTL8821AU adapter ($RTL) found and working."
@@ -302,7 +304,7 @@ systemctl enable lps-basic-network.service lps-basic.service lps-basic-web.servi
 
 say "Done."
 echo "Settings:  $CONFIG"
-echo "           in a browser: http://192.168.50.1 on the Pi's Wi-Fi, or http://$(hostname).local (password: the Wi-Fi password)"
+echo "           in a browser: http://192.168.50.1 on the Pi's Wi-Fi, or http://$(hostname).local (password: livephotoshow, until you change it)"
 echo "           or on a computer (SD card, boot partition), or here: sudo nano $CONFIG"
 echo "Photos:    ~$RUN_USER/Pictures/LPS-Basic"
 echo "Log:       journalctl -u lps-basic -u lps-basic-network -u lps-basic-web"
