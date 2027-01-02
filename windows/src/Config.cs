@@ -11,7 +11,7 @@ namespace LpsBasic
     public static class AppInfo
     {
         public const string Name = "Live Photo Show Basic";
-        public const string Version = "0.3.4";
+        public const string Version = "0.3.5";
         public const string Contact = "info@andreavivoda.com";
         public const string Website = "https://www.andreavivoda.com/";   // the contact address on the start screen opens it
     }

@@ -4,6 +4,12 @@ All notable changes to Live Photo Show Basic are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.5] - 2027-01-02
+
+All editions: the Devices list and copying the settings to other devices, Export / Import to another device, Delete
+photos also with another FTP program. Android: from Android 9, battery warnings, a Home button. Raspberry Pi: waits
+for the screen.
+
 ### Added
 
 - **Devices** on the settings page (every edition): the Live Photo Show programs on the same network (other
